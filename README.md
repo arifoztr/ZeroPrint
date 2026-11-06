@@ -52,10 +52,12 @@ ZeroPrint/
 
 ## 🖨️ Sıfır-İndirme Sessiz Yazdırma (Zero-Download Silent Print)
 
-Geleneksel yazdırma süreçlerinin aksine, ZeroPrint dosyaları dosya sistemine kalıcı olarak yazmaz:
-1. **In-Memory Streaming:** İstemciden gelen PDF bayt dizisi doğrudan bellek üzerinde (`io.BytesIO`) ayrıştırılır.
-2. **Windows Spooler Entegrasyonu:** Windows yazdırma alt yapısı (`win32print`) kullanılarak yazdırma işi (`DOCINFO`, `StartDocPrinter`, `WritePrinter`, `EndDocPrinter`) doğrudan yazıcı portuna iletilir.
-3. **Anında Bellek Temizliği (Instant Eviction):** Yazdırma işlemi tamamlandığında veya hata aldığında bellek blokları sıfırlanır, çöp toplayıcı (garbage collector) tetiklenir.
+Geleneksel yazdırma süreçlerinin aksine, ZeroPrint dosyaları hiçbir zaman dosya sistemine veya diske yazmaz:
+1. **In-Memory Streaming:** İstemciden gelen PDF bayt dizisi doğrudan bellek üzerinde ayrıştırılır ve sayfa aralıkları filtrelenir.
+2. **RAM Rasterizasyonu & Windows GDI:** PDF sayfaları PyMuPDF (`pymupdf`) ile doğrudan RAM içerisinde rasterize edilir (gri tonlama veya RGB renk desteğiyle bitmap'e dönüştürülür). Elde edilen sayfa görüntüleri Windows GDI (`win32ui`, `win32con`, Pillow `ImageWin`) aracılığıyla yazıcı Device Context'ine (DC) aktarılır. Bu yöntem, sürücü veya donanım kısıtlaması olmaksızın **tüm Windows yazıcılarında** sorunsuz ve sessiz yazdırma sağlar.
+3. **Düşük Seviye RAW Desteği:** `raw_print_bytes` fonksiyonu, doğrudan RAW/ESC-POS/PCL bayt akışı basmak isteyen senaryolar için düşük seviyeli yardımcı fonksiyon olarak korunmaktadır.
+4. **DOCX / PPTX Desteği Durumu:** DOCX ve PPTX dosyaları bellek içi güvenlik denetimlerinden geçirilerek kuyruğa kabul edilir; ancak doğrudan GDI yazdırma şu an yalnızca PDF için geçerlidir (sunucu taraflı dönüştürme planlanmaktadır). DOCX/PPTX işleri yazdırılmak istendiğinde sistem 415 HTTP kodu (`"Bu format henuz yazdirilamiyor"`) döner ve iş kuyrukta tutularak işletmecinin dilerse işi iptal edebilmesine olanak tanır.
+5. **Anında Bellek Sıfırlama (Instant Eviction & Zeroization):** Yazdırma işlemi tamamlandığında veya hata alındığında bellek blokları güvenli şekilde sıfırlanır (`shred_job`), yazıcı DC kaynakları serbest bırakılır ve çöp toplayıcı tetiklenir.
 
 ---
 

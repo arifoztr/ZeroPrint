@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import unittest
 from unittest.mock import MagicMock, call, patch
+
+from pypdf import PdfWriter
 
 from spooler.win_spooler import PrinterInfo, WindowsSpooler
 
@@ -267,6 +270,197 @@ class TestWindowsSpooler(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             self.spooler.raw_print_bytes("HP_LaserJet", "Job", b"data")
         self.assertIn("win32print", str(ctx.exception).lower())
+
+    @patch("spooler.win_spooler.ImageWin")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_real_pdf_page_count_matches_start_end_page(
+        self, mock_win32ui: MagicMock, mock_imagewin: MagicMock
+    ) -> None:
+        """print_pdf rasterizes real PDF pages and drives StartPage/EndPage per page."""
+        writer = PdfWriter()
+        for _ in range(3):
+            writer.add_blank_page(width=100, height=100)
+        buf = io.BytesIO()
+        writer.write(buf)
+        pdf_bytes = buf.getvalue()
+
+        mock_dc = MagicMock()
+        mock_dc.GetDeviceCaps.side_effect = lambda cap: 4961 if cap == 8 else 7016
+        mock_dc.GetHandleOutput.return_value = 9999
+        mock_win32ui.CreateDC.return_value = mock_dc
+
+        self.spooler.print_pdf(
+            printer_name="Office_GDI",
+            job_title="Report_Q3",
+            pdf_data=pdf_bytes,
+            color=False,
+            dpi=150,
+        )
+
+        mock_win32ui.CreateDC.assert_called_once()
+        mock_dc.CreatePrinterDC.assert_called_once_with("Office_GDI")
+        mock_dc.StartDoc.assert_called_once_with("Report_Q3")
+        self.assertEqual(mock_dc.StartPage.call_count, 3)
+        self.assertEqual(mock_dc.EndPage.call_count, 3)
+        mock_dc.EndDoc.assert_called_once()
+        mock_dc.DeleteDC.assert_called_once()
+        mock_dc.AbortDoc.assert_not_called()
+        self.assertEqual(mock_imagewin.Dib.return_value.draw.call_count, 3)
+
+    @patch("spooler.win_spooler.ImageWin")
+    @patch("spooler.win_spooler.Image")
+    @patch("spooler.win_spooler.pymupdf")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_colorspace_grayscale_vs_color(
+        self,
+        mock_win32ui: MagicMock,
+        mock_pymupdf: MagicMock,
+        mock_image: MagicMock,
+        mock_imagewin: MagicMock,
+    ) -> None:
+        """print_pdf passes csGRAY for grayscale and csRGB for color."""
+        mock_dc = MagicMock()
+        mock_dc.GetDeviceCaps.return_value = 1000
+        mock_win32ui.CreateDC.return_value = mock_dc
+
+        mock_doc = MagicMock()
+        mock_page = MagicMock()
+        mock_doc.__iter__.return_value = [mock_page]
+        mock_pymupdf.open.return_value = mock_doc
+
+        mock_pix = MagicMock(width=100, height=100, samples=b"\x00" * 100)
+        mock_page.get_pixmap.return_value = mock_pix
+        mock_img = MagicMock(size=(100, 100))
+        mock_image.frombytes.return_value = mock_img
+
+        # Test grayscale (color=False)
+        self.spooler.print_pdf("P1", "GrayJob", b"%PDF-dummy", color=False, dpi=100)
+        mock_page.get_pixmap.assert_called_with(dpi=100, colorspace=mock_pymupdf.csGRAY)
+        mock_image.frombytes.assert_called_with("L", (100, 100), mock_pix.samples)
+
+        # Test color (color=True)
+        mock_doc.__iter__.return_value = [mock_page]
+        self.spooler.print_pdf("P1", "ColorJob", b"%PDF-dummy", color=True, dpi=300)
+        mock_page.get_pixmap.assert_called_with(dpi=300, colorspace=mock_pymupdf.csRGB)
+        mock_image.frombytes.assert_called_with("RGB", (100, 100), mock_pix.samples)
+
+    @patch("spooler.win_spooler.ImageWin")
+    @patch("spooler.win_spooler.Image")
+    @patch("spooler.win_spooler.pymupdf")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_abort_doc_on_mid_print_error(
+        self,
+        mock_win32ui: MagicMock,
+        mock_pymupdf: MagicMock,
+        mock_image: MagicMock,
+        mock_imagewin: MagicMock,
+    ) -> None:
+        """When an exception occurs during drawing, AbortDoc and DeleteDC must both be called."""
+        mock_dc = MagicMock()
+        mock_dc.GetDeviceCaps.return_value = 1000
+        mock_win32ui.CreateDC.return_value = mock_dc
+
+        mock_doc = MagicMock()
+        mock_page = MagicMock()
+        mock_doc.__iter__.return_value = [mock_page]
+        mock_pymupdf.open.return_value = mock_doc
+
+        mock_image.frombytes.return_value = MagicMock(size=(100, 100))
+
+        mock_dib = MagicMock()
+        mock_dib.draw.side_effect = RuntimeError("GDI StretchDIBits failed")
+        mock_imagewin.Dib.return_value = mock_dib
+
+        with self.assertRaises(RuntimeError) as ctx:
+            self.spooler.print_pdf("P1", "FailJob", b"%PDF-dummy")
+        self.assertIn("GDI StretchDIBits failed", str(ctx.exception))
+
+        mock_dc.StartDoc.assert_called_once()
+        mock_dc.AbortDoc.assert_called_once()
+        mock_dc.EndDoc.assert_not_called()
+        mock_dc.DeleteDC.assert_called_once()
+        mock_doc.close.assert_called_once()
+
+    @patch("spooler.win_spooler.pymupdf")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_delete_dc_called_when_printer_dc_fails(
+        self, mock_win32ui: MagicMock, mock_pymupdf: MagicMock
+    ) -> None:
+        """If CreatePrinterDC fails, DeleteDC is still invoked and AbortDoc is not called."""
+        mock_dc = MagicMock()
+        mock_dc.CreatePrinterDC.side_effect = RuntimeError("Printer not found")
+        mock_win32ui.CreateDC.return_value = mock_dc
+        mock_doc = MagicMock()
+        mock_pymupdf.open.return_value = mock_doc
+
+        with self.assertRaises(RuntimeError):
+            self.spooler.print_pdf("InvalidPrinter", "Job", b"%PDF-dummy")
+
+        mock_dc.DeleteDC.assert_called_once()
+        mock_dc.AbortDoc.assert_not_called()
+        mock_doc.close.assert_called_once()
+
+    def test_print_pdf_rejects_empty_and_invalid_inputs(self) -> None:
+        """print_pdf must validate empty payload, bad types, and blank printer name."""
+        # Empty payload
+        with self.assertRaises(ValueError):
+            self.spooler.print_pdf("Printer", "Job", b"")
+        with self.assertRaises(ValueError):
+            self.spooler.print_pdf("Printer", "Job", bytearray())
+        with self.assertRaises(ValueError):
+            self.spooler.print_pdf("Printer", "Job", None)  # type: ignore[arg-type]
+
+        # Non-bytes payload
+        with self.assertRaises(TypeError):
+            self.spooler.print_pdf("Printer", "Job", "not bytes")  # type: ignore[arg-type]
+
+        # Blank printer name
+        with self.assertRaises(ValueError):
+            self.spooler.print_pdf("", "Job", b"%PDF-dummy")
+        with self.assertRaises(ValueError):
+            self.spooler.print_pdf("   ", "Job", b"%PDF-dummy")
+
+    @patch("spooler.win_spooler.win32ui", None)
+    def test_print_pdf_raises_when_win32ui_missing(self) -> None:
+        """print_pdf raises RuntimeError when win32ui is None."""
+        with self.assertRaises(RuntimeError) as ctx:
+            self.spooler.print_pdf("Printer", "Job", b"%PDF-dummy")
+        self.assertIn("win32ui", str(ctx.exception).lower())
+
+    @patch("spooler.win_spooler.pymupdf", None)
+    def test_print_pdf_raises_when_pymupdf_missing(self) -> None:
+        """print_pdf raises RuntimeError when pymupdf is None."""
+        with self.assertRaises(RuntimeError) as ctx:
+            self.spooler.print_pdf("Printer", "Job", b"%PDF-dummy")
+        self.assertIn("pymupdf", str(ctx.exception).lower())
+
+    @patch("spooler.win_spooler.Image", None)
+    def test_print_pdf_raises_when_pil_missing(self) -> None:
+        """print_pdf raises RuntimeError when PIL is None."""
+        with self.assertRaises(RuntimeError) as ctx:
+            self.spooler.print_pdf("Printer", "Job", b"%PDF-dummy")
+        self.assertIn("pil", str(ctx.exception).lower())
+
+    @patch("spooler.win_spooler.ImageWin")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_accepts_bytearray(
+        self, mock_win32ui: MagicMock, mock_imagewin: MagicMock
+    ) -> None:
+        """print_pdf accepts bytearray inputs without error."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=50, height=50)
+        buf = io.BytesIO()
+        writer.write(buf)
+        data = bytearray(buf.getvalue())
+
+        mock_dc = MagicMock()
+        mock_dc.GetDeviceCaps.return_value = 1000
+        mock_win32ui.CreateDC.return_value = mock_dc
+
+        self.spooler.print_pdf("Printer", "Bytearray Job", data)
+        mock_dc.StartDoc.assert_called_once_with("Bytearray Job")
+        mock_dc.EndDoc.assert_called_once()
+        mock_dc.DeleteDC.assert_called_once()
 
 
 if __name__ == "__main__":

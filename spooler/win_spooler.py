@@ -18,6 +18,31 @@ try:
 except ImportError:  # pragma: no cover
     win32print = None  # type: ignore[assignment]
 
+try:
+    import win32ui
+except ImportError:  # pragma: no cover
+    win32ui = None  # type: ignore[assignment]
+
+try:
+    import win32con
+except ImportError:  # pragma: no cover
+    win32con = None  # type: ignore[assignment]
+
+try:
+    import pymupdf
+    csGRAY = pymupdf.csGRAY
+    csRGB = pymupdf.csRGB
+except ImportError:  # pragma: no cover
+    pymupdf = None  # type: ignore[assignment]
+    csGRAY = None  # type: ignore[assignment]
+    csRGB = None  # type: ignore[assignment]
+
+try:
+    from PIL import Image, ImageWin
+except ImportError:  # pragma: no cover
+    Image = None  # type: ignore[assignment]
+    ImageWin = None  # type: ignore[assignment]
+
 
 @dataclass
 class PrinterInfo:
@@ -209,3 +234,135 @@ class WindowsSpooler:
                 return 1
         finally:
             win32print.ClosePrinter(h_printer)
+
+    def print_pdf(
+        self,
+        printer_name: str,
+        job_title: str,
+        pdf_data: Union[bytes, bytearray],
+        color: bool = False,
+        dpi: int = 200,
+    ) -> None:
+        """Renders and prints a PDF document directly in RAM via Windows GDI.
+
+        Conforms to the zero-trace in-RAM requirement by rasterizing PDF pages
+        entirely in memory using PyMuPDF and drawing page bitmaps directly to the
+        printer device context via Windows GDI (win32ui / win32con / PIL ImageWin)
+        without creating temporary files or writing to disk.
+
+        Args:
+            printer_name: Name of the target Windows printer.
+            job_title: Document title shown in the print queue.
+            pdf_data: In-memory binary PDF payload.
+            color: If True, renders in RGB color space; otherwise grayscale (DeviceGray).
+            dpi: Rendering resolution for rasterization (default: 200).
+
+        Raises:
+            ValueError: If `pdf_data` is empty or `printer_name` is blank.
+            TypeError: If `pdf_data` is not a bytes or bytearray instance.
+            RuntimeError: If required printing modules (win32ui, pymupdf, PIL) are missing
+                or an unrecoverable GDI/Spooler error occurs.
+        """
+        if pdf_data is None or len(pdf_data) == 0:
+            raise ValueError("Print payload data cannot be empty.")
+        if not isinstance(pdf_data, (bytes, bytearray)):
+            raise TypeError(f"pdf_data must be bytes or bytearray, got {type(pdf_data).__name__}")
+        if not printer_name or not printer_name.strip():
+            raise ValueError("printer_name cannot be empty.")
+        if not job_title or not job_title.strip():
+            job_title = "ZeroPrint Document"
+
+        if win32ui is None:
+            raise RuntimeError("win32ui module is not available in the current environment.")
+        if pymupdf is None:
+            raise RuntimeError("pymupdf module is not available in the current environment.")
+        if Image is None or ImageWin is None:
+            raise RuntimeError("PIL module is not available in the current environment.")
+
+        doc = None
+        dc = None
+        doc_started = False
+
+        try:
+            doc = pymupdf.open(stream=bytes(pdf_data), filetype="pdf")
+
+            dc = win32ui.CreateDC()
+            dc.CreatePrinterDC(printer_name)
+
+            horzres_cap = getattr(win32con, "HORZRES", 8) if win32con is not None else 8
+            vertres_cap = getattr(win32con, "VERTRES", 10) if win32con is not None else 10
+            try:
+                printable_w = int(dc.GetDeviceCaps(horzres_cap))
+                printable_h = int(dc.GetDeviceCaps(vertres_cap))
+            except (TypeError, ValueError):
+                printable_w = 4961
+                printable_h = 7016
+
+            if printable_w <= 0:
+                printable_w = 4961
+            if printable_h <= 0:
+                printable_h = 7016
+
+            hdc = dc.GetHandleOutput()
+
+            dc.StartDoc(job_title)
+            doc_started = True
+
+            target_cs = getattr(pymupdf, "csRGB", csRGB) if color else getattr(pymupdf, "csGRAY", csGRAY)
+            mode = "RGB" if color else "L"
+
+            for page in doc:
+                pix = None
+                img = None
+                dib = None
+                try:
+                    pix = page.get_pixmap(dpi=dpi, colorspace=target_cs)
+                    img = Image.frombytes(mode, (pix.width, pix.height), pix.samples)
+
+                    try:
+                        img_w, img_h = img.size
+                    except (ValueError, TypeError):
+                        img_w, img_h = (0, 0)
+                    if img_w > 0 and img_h > 0 and printable_w > 0 and printable_h > 0:
+                        scale = min(printable_w / img_w, printable_h / img_h)
+                        target_w = int(img_w * scale)
+                        target_h = int(img_h * scale)
+                        x = (printable_w - target_w) // 2
+                        y = (printable_h - target_h) // 2
+                        rect = (x, y, x + target_w, y + target_h)
+                    else:
+                        rect = (0, 0, printable_w, printable_h)
+
+                    dc.StartPage()
+                    try:
+                        dib = ImageWin.Dib(img)
+                        dib.draw(hdc, rect)
+                    finally:
+                        dc.EndPage()
+                finally:
+                    del dib
+                    del img
+                    del pix
+
+            dc.EndDoc()
+            doc_started = False
+
+        except Exception:
+            if doc_started and dc is not None:
+                try:
+                    dc.AbortDoc()
+                except Exception as abort_exc:
+                    logger.warning("AbortDoc error on '%s': %s", printer_name, abort_exc)
+            raise
+        finally:
+            if dc is not None:
+                try:
+                    dc.DeleteDC()
+                except Exception as del_exc:
+                    logger.warning("DeleteDC error on '%s': %s", printer_name, del_exc)
+            if doc is not None:
+                try:
+                    doc.close()
+                except Exception:
+                    pass
+
