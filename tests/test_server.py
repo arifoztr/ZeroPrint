@@ -622,7 +622,7 @@ def test_websocket_receives_job_added() -> None:
 
 def test_cleanup_expired_jobs() -> None:
     """State TTL cleanup purges jobs older than TTL and releases reserved quota."""
-    client, state, _ = make_test_environment()
+    _client, state, _ = make_test_environment()
     now = time.time()
     job = state.store.add_job("expired.pdf", b"%PDF-1.4 Data", created_at=now - 200.0)
     state.job_clients[job.job_id] = "10.0.0.99"
@@ -633,3 +633,27 @@ def test_cleanup_expired_jobs() -> None:
     assert shredded_count == 1
     assert state.store.get_job(job.job_id) is None
     assert state.quota_manager.active_count("10.0.0.99") == 0
+
+
+def test_convenience_redirects() -> None:
+    """Root, kiosk, and mobile endpoints redirect to proper client pages."""
+    client, _, _ = make_test_environment()
+
+    res_root = client.get("/", follow_redirects=False)
+    assert res_root.status_code == 307
+    assert res_root.headers["location"] == "/client/kiosk/index.html"
+
+    res_kiosk = client.get("/kiosk", follow_redirects=False)
+    assert res_kiosk.status_code == 307
+    assert res_kiosk.headers["location"] == "/client/kiosk/index.html"
+
+    res_mobile_with_token = client.get("/mobile/?t=xyz123", follow_redirects=False)
+    assert res_mobile_with_token.status_code == 307
+    assert (
+        res_mobile_with_token.headers["location"]
+        == "/client/mobile/index.html?t=xyz123"
+    )
+
+    res_mobile_bare = client.get("/mobile", follow_redirects=False)
+    assert res_mobile_bare.status_code == 307
+    assert res_mobile_bare.headers["location"] == "/client/mobile/index.html"

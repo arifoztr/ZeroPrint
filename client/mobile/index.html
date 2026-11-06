@@ -2,24 +2,712 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZeroPrint — Mobil Yükleme</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ZeroPrint — Mobil Belge Yükleme</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-base: #0b0f19;
+            --bg-surface: #121827;
+            --bg-card: #1a2236;
+            --border: #2a3756;
+            --accent-cyan: #06b6d4;
+            --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 1.25rem 1rem 2rem 1rem;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .brand-container {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .brand-logo {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .brand-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .security-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            padding: 0.2rem 0.5rem;
+            border-radius: 12px;
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-green);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 1.4rem;
+            margin-bottom: 1.25rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .token-warning {
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid var(--accent-red);
+            color: #fca5a5;
+            padding: 1rem;
+            border-radius: 12px;
+            margin-bottom: 1.25rem;
+            font-size: 0.9rem;
+            display: none;
+        }
+
+        /* File Upload Drop Area */
+        .drop-area {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 2rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--bg-card);
+            position: relative;
+        }
+
+        .drop-area.dragover {
+            border-color: var(--accent-cyan);
+            background: rgba(6, 182, 212, 0.08);
+        }
+
+        .drop-icon {
+            font-size: 2.8rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .drop-title {
+            font-size: 1.05rem;
+            font-weight: 600;
+            margin-bottom: 0.3rem;
+        }
+
+        .drop-subtitle {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        #file-input {
+            display: none;
+        }
+
+        .file-selected-badge {
+            display: none;
+            margin-top: 1rem;
+            background: rgba(6, 182, 212, 0.15);
+            border: 1px solid var(--accent-cyan);
+            padding: 0.6rem 0.9rem;
+            border-radius: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--accent-cyan);
+            word-break: break-all;
+        }
+
+        /* Form Options */
+        .form-group {
+            margin-top: 1.25rem;
+        }
+
+        .form-label {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+            display: block;
+        }
+
+        .stepper-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .btn-stepper {
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: #fff;
+            font-size: 1.3rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .stepper-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.3rem;
+            font-weight: 700;
+            width: 50px;
+            text-align: center;
+        }
+
+        .toggle-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+        }
+
+        .toggle-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.75rem;
+            border-radius: 10px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+        }
+
+        .toggle-btn.active {
+            background: rgba(6, 182, 212, 0.15);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            font-weight: 700;
+        }
+
+        .input-text {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            color: #fff;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.95rem;
+            outline: none;
+        }
+
+        .input-text:focus {
+            border-color: var(--accent-cyan);
+        }
+
+        /* Submit Button */
+        .btn-submit {
+            margin-top: 1.5rem;
+            width: 100%;
+            background: linear-gradient(135deg, #06b6d4, #0284c7);
+            color: #fff;
+            border: none;
+            padding: 1rem;
+            border-radius: 12px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-submit:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            filter: grayscale(1);
+        }
+
+        /* Result View */
+        #result-view {
+            display: none;
+            text-align: center;
+        }
+
+        .success-icon {
+            font-size: 3.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .tag-display-card {
+            background: var(--bg-card);
+            border: 2px dashed var(--accent-cyan);
+            border-radius: 16px;
+            padding: 1.5rem 1rem;
+            margin: 1.25rem 0;
+        }
+
+        .tag-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 0.25rem;
+        }
+
+        .tag-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 3.2rem;
+            font-weight: 800;
+            color: var(--accent-cyan);
+            letter-spacing: 2px;
+            text-shadow: 0 0 20px var(--accent-cyan-glow);
+        }
+
+        .result-notice {
+            font-size: 0.9rem;
+            line-height: 1.5;
+            color: var(--text-muted);
+            margin-bottom: 1.25rem;
+        }
+
+        .ttl-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(245, 158, 11, 0.15);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+            color: #fbbf24;
+            padding: 0.4rem 0.8rem;
+            border-radius: 20px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .btn-reset {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 0.8rem 1.5rem;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            cursor: pointer;
+            width: 100%;
+        }
+
+        /* Progress Modal */
+        #progress-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(4px);
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+            padding: 1rem;
+        }
+
+        .modal-content {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 2rem;
+            text-align: center;
+            max-width: 340px;
+            width: 100%;
+        }
+
+        .spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid var(--border);
+            border-top-color: var(--accent-cyan);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 1.25rem auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .modal-status {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+
+        .modal-sub {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+    </style>
 </head>
 <body>
-    <div id="mobile-app">
-        <header>
-            <h1>ZeroPrint Mobil</h1>
-            <p>Hızlı ve Sıfır-İzli Belge Gönderimi</p>
-        </header>
-        <main>
-            <section id="upload-section">
-                <input type="file" id="file-input" accept="application/pdf">
-                <button type="button" id="upload-btn">Yazdır</button>
-            </section>
-            <section id="status-section">
-                <p id="status-message">Dosya bekleniyor...</p>
-            </section>
-        </main>
+    <header>
+        <div class="brand-container">
+            <div class="brand-logo">Z</div>
+            <div>
+                <h1 class="brand-title">ZeroPrint</h1>
+            </div>
+        </div>
+        <span class="security-badge">🔒 0-İzli / Ephemeral</span>
+    </header>
+
+    <div id="token-warning" class="token-warning">
+        ⚠️ <strong>Oturum Belirteci Eksik!</strong> Lütfen kiosk ekranındaki dinamik QR kodu telefonunuzla okutarak bu sayfayı açın.
     </div>
+
+    <!-- Upload Form Card -->
+    <div id="upload-view" class="card">
+        <div id="drop-area" class="drop-area">
+            <div class="drop-icon">📄</div>
+            <div class="drop-title">Belgenizi Seçin</div>
+            <div class="drop-subtitle">PDF dosyaları desteklenir (Maks. 30 MB)</div>
+            <input type="file" id="file-input" accept="application/pdf,.pdf">
+            <div id="file-badge" class="file-selected-badge"></div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">Kopya Sayısı</label>
+            <div class="stepper-wrap">
+                <button type="button" class="btn-stepper" id="btn-minus">-</button>
+                <div class="stepper-val" id="copies-val">1</div>
+                <button type="button" class="btn-stepper" id="btn-plus">+</button>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">Baskı Türü</label>
+            <div class="toggle-group">
+                <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah-Beyaz</button>
+                <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">Sayfa Aralığı (Örn: Tümü veya 1-3, 5)</label>
+            <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
+        </div>
+
+        <button type="button" id="btn-submit" class="btn-submit" disabled>
+            🚀 Baskıya Gönder
+        </button>
+    </div>
+
+    <!-- Result / Confirmation Card -->
+    <div id="result-view" class="card">
+        <div class="success-icon">🎉</div>
+        <h2>Belgeniz Kuyrukta!</h2>
+        <p class="result-notice">Fotokopicideki Kiosk ekranına sıranız anlık olarak iletildi.</p>
+
+        <div class="tag-display-card">
+            <div class="tag-label">SIRA NUMARANIZ</div>
+            <div id="tag-number" class="tag-value">#---</div>
+        </div>
+
+        <div class="ttl-badge">
+            ⏱️ Otomatik imhaya kalan: <span id="ttl-countdown">03:00</span>
+        </div>
+
+        <p class="result-notice" style="font-size: 0.8rem;">
+            Gizliliğiniz için belgeniz diske kaydedilmez. Yazdırıldıktan veya 3 dakika geçtikten sonra RAM'den güvenle silinir.
+        </p>
+
+        <button type="button" id="btn-reset" class="btn-reset">Başka Belge Gönder</button>
+    </div>
+
+    <!-- Progress Modal -->
+    <div id="progress-modal">
+        <div class="modal-content">
+            <div class="spinner"></div>
+            <div id="modal-status" class="modal-status">İşlem Başlatılıyor...</div>
+            <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
+        </div>
+    </div>
+
+    <script>
+        // Pure JS SHA-256 implementation (works everywhere, HTTP & HTTPS)
+        function sha256Words(ascii) {
+            function rightRotate(value, amount) { return (value >>> amount) | (value << (32 - amount)); }
+            let i, j;
+            const words = [];
+            const asciiBitLength = ascii.length * 8;
+            const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+            const k = [
+                0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+                0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+                0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+                0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+                0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+                0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+                0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+                0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+            ];
+            words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
+            words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
+            for (i = 0; i < ascii.length; i++) { words[i >> 2] |= ascii.charCodeAt(i) << (24 - ((i % 4) * 8)); }
+            const w = new Array(64);
+            for (i = 0; i < words.length; i += 16) {
+                let a = hash[0], b = hash[1], c = hash[2], d = hash[3];
+                let e = hash[4], f = hash[5], g = hash[6], h = hash[7];
+                for (j = 0; j < 64; j++) {
+                    if (j < 16) { w[j] = words[i + j] | 0; }
+                    else {
+                        const s0 = rightRotate(w[j - 15], 7) ^ rightRotate(w[j - 15], 18) ^ (w[j - 15] >>> 3);
+                        const s1 = rightRotate(w[j - 2], 17) ^ rightRotate(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+                        w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+                    }
+                    const ch = (e & f) ^ (~e & g);
+                    const maj = (a & b) ^ (a & c) ^ (b & c);
+                    const temp1 = (h + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ch + k[j] + w[j]) | 0;
+                    const temp2 = ((rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + maj) | 0;
+                    h = g; g = f; f = e; e = (d + temp1) | 0; d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+                }
+                hash[0] = (hash[0] + a) | 0; hash[1] = (hash[1] + b) | 0; hash[2] = (hash[2] + c) | 0; hash[3] = (hash[3] + d) | 0;
+                hash[4] = (hash[4] + e) | 0; hash[5] = (hash[5] + f) | 0; hash[6] = (hash[6] + g) | 0; hash[7] = (hash[7] + h) | 0;
+            }
+            return hash;
+        }
+
+        function countLeadingZeroBits(words) {
+            let count = 0;
+            for (let i = 0; i < words.length; i++) {
+                const val = words[i] >>> 0;
+                if (val === 0) { count += 32; }
+                else { count += Math.clz32(val); break; }
+            }
+            return count;
+        }
+
+        async function solvePoWAsync(challenge, targetDifficulty) {
+            return new Promise((resolve) => {
+                let nonce = 0;
+                function batch() {
+                    const limit = nonce + 3000;
+                    while (nonce < limit) {
+                        const words = sha256Words(challenge + nonce);
+                        if (countLeadingZeroBits(words) >= targetDifficulty) {
+                            resolve(nonce.toString());
+                            return;
+                        }
+                        nonce++;
+                    }
+                    setTimeout(batch, 0);
+                }
+                batch();
+            });
+        }
+
+        // State
+        const urlParams = new URLSearchParams(window.location.search);
+        let token = urlParams.get("t");
+        let selectedFile = null;
+        let copies = 1;
+        let isColor = false;
+        let countdownTimer = null;
+
+        // Elements
+        const tokenWarning = document.getElementById("token-warning");
+        const dropArea = document.getElementById("drop-area");
+        const fileInput = document.getElementById("file-input");
+        const fileBadge = document.getElementById("file-badge");
+        const btnMinus = document.getElementById("btn-minus");
+        const btnPlus = document.getElementById("btn-plus");
+        const copiesVal = document.getElementById("copies-val");
+        const btnColorBw = document.getElementById("btn-color-bw");
+        const btnColorColor = document.getElementById("btn-color-color");
+        const pageRangeInput = document.getElementById("page-range-input");
+        const btnSubmit = document.getElementById("btn-submit");
+        const uploadView = document.getElementById("upload-view");
+        const resultView = document.getElementById("result-view");
+        const tagNumber = document.getElementById("tag-number");
+        const ttlCountdown = document.getElementById("ttl-countdown");
+        const btnReset = document.getElementById("btn-reset");
+        const progressModal = document.getElementById("progress-modal");
+        const modalStatus = document.getElementById("modal-status");
+        const modalSub = document.getElementById("modal-sub");
+
+        if (!token) {
+            tokenWarning.style.display = "block";
+        }
+
+        // File Selection Handlers
+        dropArea.addEventListener("click", () => fileInput.click());
+        fileInput.addEventListener("change", (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        ["dragenter", "dragover"].forEach(name => {
+            dropArea.addEventListener(name, (e) => {
+                e.preventDefault();
+                dropArea.classList.add("dragover");
+            });
+        });
+
+        ["dragleave", "drop"].forEach(name => {
+            dropArea.addEventListener(name, (e) => {
+                e.preventDefault();
+                dropArea.classList.remove("dragover");
+            });
+        });
+
+        dropArea.addEventListener("drop", (e) => {
+            if (e.dataTransfer.files.length > 0) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        function handleFile(file) {
+            selectedFile = file;
+            const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+            fileBadge.textContent = `📎 ${file.name} (${sizeMb} MB)`;
+            fileBadge.style.display = "inline-block";
+            btnSubmit.disabled = false;
+        }
+
+        // Stepper
+        btnMinus.addEventListener("click", () => {
+            if (copies > 1) {
+                copies--;
+                copiesVal.textContent = copies;
+            }
+        });
+        btnPlus.addEventListener("click", () => {
+            if (copies < 99) {
+                copies++;
+                copiesVal.textContent = copies;
+            }
+        });
+
+        // Color toggles
+        btnColorBw.addEventListener("click", () => {
+            isColor = false;
+            btnColorBw.classList.add("active");
+            btnColorColor.classList.remove("active");
+        });
+        btnColorColor.addEventListener("click", () => {
+            isColor = true;
+            btnColorColor.classList.add("active");
+            btnColorBw.classList.remove("active");
+        });
+
+        // Submit Flow
+        btnSubmit.addEventListener("click", async () => {
+            if (!selectedFile) return;
+
+            // Show progress modal
+            progressModal.style.display = "flex";
+            modalStatus.textContent = "🛡️ DoS Kalkanı Doğrulanıyor...";
+            modalSub.textContent = "Proof-of-Work bulmacası hesaplanıyor...";
+
+            try {
+                // 1. Fetch PoW challenge
+                const chalRes = await fetch("/api/challenge");
+                if (!chalRes.ok) throw new Error("PoW meydan okuması alınamadı");
+                const chalData = await chalRes.json();
+                
+                // 2. Solve PoW
+                const nonce = await solvePoWAsync(chalData.challenge, chalData.difficulty || 16);
+
+                // 3. Upload File via FormData
+                modalStatus.textContent = "🚀 Belge RAM'e İletiliyor...";
+                modalSub.textContent = "AES-256 şifreli bellek transferi";
+
+                const formData = new FormData();
+                formData.append("file", selectedFile);
+                formData.append("token", token || "");
+                formData.append("pow_challenge", chalData.challenge);
+                formData.append("pow_nonce", nonce);
+                formData.append("copies", copies);
+                formData.append("color", isColor);
+                formData.append("page_range", pageRangeInput.value.trim() || "all");
+
+                const upRes = await fetch("/api/upload", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (!upRes.ok) {
+                    const err = await upRes.json().catch(() => ({}));
+                    throw new Error(err.detail || "Yükleme başarısız");
+                }
+
+                const upData = await upRes.json();
+                
+                // Success!
+                progressModal.style.display = "none";
+                uploadView.style.display = "none";
+                resultView.style.display = "block";
+                tagNumber.textContent = upData.tag || "#---";
+
+                // Start 180s countdown timer
+                let remSec = 180;
+                if (countdownTimer) clearInterval(countdownTimer);
+                countdownTimer = setInterval(() => {
+                    remSec--;
+                    if (remSec <= 0) {
+                        clearInterval(countdownTimer);
+                        ttlCountdown.textContent = "Süre doldu (Silindi)";
+                    } else {
+                        const m = Math.floor(remSec / 60);
+                        const s = remSec % 60;
+                        ttlCountdown.textContent = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+                    }
+                }, 1000);
+
+            } catch (err) {
+                progressModal.style.display = "none";
+                alert("Hata: " + err.message);
+            }
+        });
+
+        // Reset
+        btnReset.addEventListener("click", () => {
+            selectedFile = null;
+            fileInput.value = "";
+            fileBadge.style.display = "none";
+            btnSubmit.disabled = true;
+            resultView.style.display = "none";
+            uploadView.style.display = "block";
+            if (countdownTimer) clearInterval(countdownTimer);
+        });
+    </script>
 </body>
 </html>

@@ -8,7 +8,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 
 from .routes import router
 from .state import get_state
@@ -84,6 +84,21 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
         @app.get("/", include_in_schema=False)
         async def root_redirect():
             return RedirectResponse(url="/client/kiosk/index.html")
+
+        @app.get("/kiosk", include_in_schema=False)
+        async def kiosk_redirect():
+            return RedirectResponse(url="/client/kiosk/index.html")
+
+        @app.get("/mobile", include_in_schema=False)
+        @app.get("/mobile/", include_in_schema=False)
+        async def mobile_redirect(request: Request):
+            query = request.url.query
+            url = (
+                f"/client/mobile/index.html?{query}"
+                if query
+                else "/client/mobile/index.html"
+            )
+            return RedirectResponse(url=url)
 
     # Expose WebSocket route for print-shop kiosk dashboard
     @app.websocket("/ws/kiosk")

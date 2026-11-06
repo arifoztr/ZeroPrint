@@ -3,24 +3,866 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZeroPrint — Kiosk Panel</title>
+    <title>ZeroPrint — Kiosk Paneli</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-base: #0b0f19;
+            --bg-surface: #121827;
+            --bg-card: #1a2236;
+            --bg-card-hover: #222d47;
+            --border: #2a3756;
+            --accent-cyan: #06b6d4;
+            --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --text-dim: #6b7280;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        /* Header */
+        header {
+            background-color: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 2rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1.5rem;
+        }
+
+        .brand-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .brand-logo {
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: 700;
+            box-shadow: 0 0 16px var(--accent-cyan-glow);
+        }
+
+        .brand-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            color: #fff;
+        }
+
+        .brand-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            padding: 0.2rem 0.6rem;
+            border-radius: 20px;
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            text-transform: uppercase;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        .printer-selector-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+        }
+
+        .printer-selector-wrap label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        select.printer-select {
+            background: transparent;
+            color: #fff;
+            border: none;
+            outline: none;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+
+        select.printer-select option {
+            background-color: var(--bg-surface);
+            color: #fff;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+            transition: all 0.3s;
+        }
+
+        .status-dot.offline {
+            background-color: var(--accent-red);
+            box-shadow: 0 0 8px var(--accent-red);
+        }
+
+        /* Layout Grid */
+        main {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 380px 1fr;
+            gap: 1.5rem;
+            padding: 1.5rem 2rem;
+            max-width: 1600px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 1024px) {
+            main {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Panels */
+        .panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.25rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.85rem;
+        }
+
+        .panel-title {
+            font-size: 1.15rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* QR Station */
+        .qr-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            flex: 1;
+            justify-content: center;
+        }
+
+        .qr-frame {
+            background: #ffffff;
+            padding: 1rem;
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            margin-bottom: 1.25rem;
+            position: relative;
+            min-width: 240px;
+            min-height: 240px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .qr-frame img {
+            width: 220px;
+            height: 220px;
+            display: block;
+        }
+
+        .qr-timer-bar {
+            width: 100%;
+            height: 6px;
+            background: var(--bg-card);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 0.75rem;
+        }
+
+        .qr-timer-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
+            transition: width 1s linear;
+        }
+
+        .qr-timer-text {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+        }
+
+        .manual-url-box {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.6rem 0.8rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            color: var(--accent-cyan);
+            word-break: break-all;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+        }
+
+        .btn-copy {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 0.3rem 0.6rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-family: inherit;
+            white-space: nowrap;
+        }
+
+        .btn-copy:hover {
+            background: var(--border);
+        }
+
+        .instructions-list {
+            margin-top: 1.25rem;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+            text-align: left;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .instruction-item {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .instruction-num {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--border);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: 700;
+        }
+
+        /* Queue Table & Cards */
+        .queue-container {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+
+        .queue-count-badge {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            color: var(--accent-cyan);
+        }
+
+        .empty-queue {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--text-dim);
+            padding: 3rem;
+        }
+
+        .empty-icon {
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            opacity: 0.4;
+        }
+
+        .jobs-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            overflow-y: auto;
+        }
+
+        .job-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            transition: transform 0.15s, border-color 0.15s;
+        }
+
+        .job-card:hover {
+            border-color: var(--accent-cyan);
+            transform: translateY(-2px);
+        }
+
+        .job-left {
+            display: flex;
+            align-items: center;
+            gap: 1.2rem;
+        }
+
+        .job-tag {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.4rem;
+            font-weight: 700;
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--accent-cyan);
+            border: 1px solid var(--accent-cyan);
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+            min-width: 75px;
+            text-align: center;
+        }
+
+        .job-details {
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem;
+        }
+
+        .job-filename {
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #fff;
+            max-width: 320px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .job-meta {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .meta-pill {
+            background: var(--bg-surface);
+            padding: 0.15rem 0.45rem;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+        }
+
+        .job-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .btn-print {
+            background: linear-gradient(135deg, #06b6d4, #0284c7);
+            color: #fff;
+            border: none;
+            padding: 0.65rem 1.25rem;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
+        }
+
+        .btn-print:hover {
+            filter: brightness(1.15);
+            transform: scale(1.02);
+        }
+
+        .btn-print:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            filter: grayscale(1);
+        }
+
+        .btn-cancel {
+            background: transparent;
+            color: var(--accent-red);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            padding: 0.65rem 0.9rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s;
+        }
+
+        .btn-cancel:hover {
+            background: rgba(239, 68, 68, 0.15);
+        }
+
+        /* Toast Container */
+        #toast-container {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 9999;
+        }
+
+        .toast {
+            background: var(--bg-card);
+            border: 1px solid var(--accent-cyan);
+            color: #fff;
+            padding: 0.9rem 1.4rem;
+            border-radius: 10px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 0.92rem;
+            animation: slideIn 0.25s ease-out;
+        }
+
+        .toast.success { border-color: var(--accent-green); }
+        .toast.error { border-color: var(--accent-red); }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
 </head>
 <body>
-    <div id="kiosk-app">
-        <header>
-            <h1>ZeroPrint Kiosk</h1>
-            <p>Sıfır-İzli Ephemeral Baskı İstasyonu</p>
-        </header>
-        <main>
-            <section id="qr-container">
-                <h2>Yazdırmak için QR Kodu Okutun</h2>
-                <div id="qr-code"></div>
-            </section>
-            <section id="queue-container">
-                <h2>Baskı Kuyruğu</h2>
-                <ul id="print-queue"></ul>
-            </section>
-        </main>
-    </div>
+    <header>
+        <div class="brand-container">
+            <div class="brand-logo">Z</div>
+            <div>
+                <h1 class="brand-title">ZeroPrint Kiosk</h1>
+            </div>
+            <span class="brand-badge">Sıfır-İzli / In-RAM</span>
+        </div>
+
+        <div class="header-actions">
+            <div class="printer-selector-wrap">
+                <label for="printer-select">🖨️ Yazıcı:</label>
+                <select id="printer-select" class="printer-select">
+                    <option value="">Yazıcılar taranıyor...</option>
+                </select>
+            </div>
+
+            <div class="status-pill">
+                <span id="ws-dot" class="status-dot"></span>
+                <span id="ws-status">Bağlı</span>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Sol: Dinamik QR İstasyonu -->
+        <section class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">📱 Belge Yükleme İstasyonu</h2>
+                <span class="brand-badge">Dinamik Token</span>
+            </div>
+
+            <div class="qr-card">
+                <div class="qr-frame">
+                    <img id="qr-img" src="" alt="QR Kod Yükleniyor...">
+                </div>
+
+                <div class="qr-timer-bar">
+                    <div id="qr-timer-fill" class="qr-timer-fill"></div>
+                </div>
+                <div class="qr-timer-text">
+                    Yenilenmeye kalan süre: <span id="qr-timer-sec">--</span>s
+                </div>
+
+                <div class="manual-url-box">
+                    <span id="mobile-url-text">http://...</span>
+                    <button id="btn-copy-url" class="btn-copy">Kopyala</button>
+                </div>
+
+                <div class="instructions-list">
+                    <div class="instruction-item">
+                        <span class="instruction-num">1</span>
+                        <span>Telefonunuzun kamerasıyla QR kodu taratın.</span>
+                    </div>
+                    <div class="instruction-item">
+                        <span class="instruction-num">2</span>
+                        <span>Belgenizi seçin (PDF) ve kopya sayısını belirleyin.</span>
+                    </div>
+                    <div class="instruction-item">
+                        <span class="instruction-num">3</span>
+                        <span>Aldığınız <strong>#Sıra</strong> kodunu buradan basılmak üzere takip edin.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Sağ: Aktif Baskı Kuyruğu -->
+        <section class="panel queue-container">
+            <div class="panel-header">
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <h2 class="panel-title">📋 Canlı Baskı Kuyruğu</h2>
+                    <span id="queue-badge" class="queue-count-badge">0 İş</span>
+                </div>
+                <button id="btn-refresh-queue" class="btn-copy">Yenile ⟳</button>
+            </div>
+
+            <div id="empty-queue-view" class="empty-queue">
+                <div class="empty-icon">🖨️</div>
+                <h3>Bekleyen baskı işi yok</h3>
+                <p>Müşteriler QR kodu okutarak belge yüklediğinde işler anlık olarak burada belirir.</p>
+            </div>
+
+            <div id="jobs-list" class="jobs-list" style="display: none;"></div>
+        </section>
+    </main>
+
+    <div id="toast-container"></div>
+
+    <script>
+        // State
+        let currentToken = null;
+        let qrTimeRemaining = 45;
+        let qrStepTotal = 45;
+        let qrTimerInterval = null;
+        let ws = null;
+        let selectedPrinter = "";
+
+        // Elements
+        const qrImg = document.getElementById("qr-img");
+        const qrTimerFill = document.getElementById("qr-timer-fill");
+        const qrTimerSec = document.getElementById("qr-timer-sec");
+        const mobileUrlText = document.getElementById("mobile-url-text");
+        const btnCopyUrl = document.getElementById("btn-copy-url");
+        const printerSelect = document.getElementById("printer-select");
+        const wsDot = document.getElementById("ws-dot");
+        const wsStatus = document.getElementById("ws-status");
+        const queueBadge = document.getElementById("queue-badge");
+        const emptyQueueView = document.getElementById("empty-queue-view");
+        const jobsList = document.getElementById("jobs-list");
+        const btnRefreshQueue = document.getElementById("btn-refresh-queue");
+
+        // Toast Helper
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toast-container");
+            const toast = document.createElement("div");
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span> <span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Fetch Printers
+        async function loadPrinters() {
+            try {
+                const res = await fetch("/api/printers");
+                if (!res.ok) throw new Error("Yazıcılar alınamadı");
+                const printers = await res.json();
+                printerSelect.innerHTML = "";
+                
+                if (printers.length === 0) {
+                    printerSelect.innerHTML = `<option value="">Yazıcı Bulunamadı</option>`;
+                    return;
+                }
+
+                printers.forEach(p => {
+                    const opt = document.createElement("option");
+                    opt.value = p.name;
+                    opt.textContent = p.name + (p.is_default ? " (Varsayılan)" : "");
+                    if (p.is_default) {
+                        opt.selected = true;
+                        selectedPrinter = p.name;
+                    }
+                    printerSelect.appendChild(opt);
+                });
+
+                if (!selectedPrinter && printers.length > 0) {
+                    selectedPrinter = printers[0].name;
+                }
+            } catch (err) {
+                console.error("Yazıcı listeleme hatası:", err);
+            }
+        }
+
+        printerSelect.addEventListener("change", (e) => {
+            selectedPrinter = e.target.value;
+        });
+
+        // Load Dynamic QR
+        async function fetchQR() {
+            try {
+                const res = await fetch("/api/kiosk/qr");
+                if (!res.ok) throw new Error("QR alınamadı");
+                const data = await res.json();
+                
+                currentToken = data.token;
+                qrTimeRemaining = data.seconds_remaining || 45;
+                qrStepTotal = 45;
+
+                qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
+                const mobileUrl = `${window.location.origin}/mobile/?t=${currentToken}`;
+                mobileUrlText.textContent = mobileUrl;
+                mobileUrlText.title = mobileUrl;
+            } catch (err) {
+                console.error("QR yükleme hatası:", err);
+            }
+        }
+
+        // QR Timer Countdown Loop
+        function startQRCountdown() {
+            if (qrTimerInterval) clearInterval(qrTimerInterval);
+            qrTimerInterval = setInterval(() => {
+                qrTimeRemaining--;
+                if (qrTimeRemaining <= 0) {
+                    fetchQR();
+                } else {
+                    qrTimerSec.textContent = qrTimeRemaining;
+                    const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
+                    qrTimerFill.style.width = pct + "%";
+                }
+            }, 1000);
+        }
+
+        btnCopyUrl.addEventListener("click", () => {
+            navigator.clipboard.writeText(mobileUrlText.textContent);
+            showToast("Mobil yükleme bağlantısı panoya kopyalandı!", "success");
+        });
+
+        // Load Jobs Queue
+        async function fetchJobs() {
+            try {
+                const res = await fetch("/api/jobs");
+                if (!res.ok) throw new Error("İş kuyruğu alınamadı");
+                const jobs = await res.json();
+                renderJobs(jobs);
+            } catch (err) {
+                console.error("Kuyruk alma hatası:", err);
+            }
+        }
+
+        function renderJobs(jobs) {
+            queueBadge.textContent = `${jobs.length} İş`;
+            if (jobs.length === 0) {
+                emptyQueueView.style.display = "flex";
+                jobsList.style.display = "none";
+                jobsList.innerHTML = "";
+                return;
+            }
+
+            emptyQueueView.style.display = "none";
+            jobsList.style.display = "flex";
+            jobsList.innerHTML = "";
+
+            jobs.forEach(job => {
+                const card = document.createElement("div");
+                card.className = "job-card";
+                card.id = `job-${job.job_id}`;
+
+                const pagesText = job.pages ? `${job.pages} Sayfa` : "Belirsiz";
+                const colorText = job.color ? "Renkli" : "S/B";
+                const ageText = `${job.age || 0}s önce`;
+
+                card.innerHTML = `
+                    <div class="job-left">
+                        <div class="job-tag">${job.tag || '#---'}</div>
+                        <div class="job-details">
+                            <div class="job-filename" title="${job.filename}">${job.filename}</div>
+                            <div class="job-meta">
+                                <span class="meta-pill">${pagesText}</span>
+                                <span class="meta-pill">${job.copies || 1} Kopya</span>
+                                <span class="meta-pill">${colorText}</span>
+                                <span class="meta-pill">${ageText}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="job-actions">
+                        <button class="btn-print" onclick="printJob('${job.job_id}', '${job.tag}')">
+                            🖨️ Yazdır
+                        </button>
+                        <button class="btn-cancel" onclick="cancelJob('${job.job_id}')" title="İptal et & RAM'den sil">
+                            Sil
+                        </button>
+                    </div>
+                `;
+                jobsList.appendChild(card);
+            });
+        }
+
+        // Print Trigger
+        window.printJob = async function(jobId, tag) {
+            if (!selectedPrinter) {
+                showToast("Lütfen önce bir yazıcı seçin!", "error");
+                return;
+            }
+
+            const btn = document.querySelector(`#job-${jobId} .btn-print`);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "Yazdırılıyor...";
+            }
+
+            try {
+                showToast(`${tag} yazıcıya gönderiliyor (${selectedPrinter})...`, "info");
+                const res = await fetch(`/api/jobs/${jobId}/print`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ printer: selectedPrinter })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "Yazdırma başarısız");
+                }
+
+                showToast(`✅ ${tag} başarıyla basıldı & RAM'den imha edildi!`, "success");
+                fetchJobs();
+            } catch (err) {
+                showToast(`Yazdırma hatası: ${err.message}`, "error");
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = "🖨️ Yazdır";
+                }
+            }
+        };
+
+        // Cancel Job
+        window.cancelJob = async function(jobId) {
+            try {
+                const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+                if (res.ok) {
+                    showToast("İş iptal edildi ve bellekten silindi.", "info");
+                    fetchJobs();
+                }
+            } catch (err) {
+                showToast("İptal hatası: " + err.message, "error");
+            }
+        };
+
+        btnRefreshQueue.addEventListener("click", () => {
+            fetchJobs();
+            showToast("Kuyruk güncellendi.", "info");
+        });
+
+        // WebSocket Setup
+        function setupWebSocket() {
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            const wsUrl = `${protocol}//${window.location.host}/ws/kiosk`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                wsDot.classList.remove("offline");
+                wsStatus.textContent = "Canlı Bağlantı";
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.event === "job_added") {
+                        showToast(`Yeni belge geldi: ${data.tag} (${data.filename})`, "success");
+                        fetchJobs();
+                    } else if (data.event === "job_done" || data.event === "job_cancelled") {
+                        fetchJobs();
+                    }
+                } catch (e) {
+                    console.error("WS parse error:", e);
+                }
+            };
+
+            ws.onclose = () => {
+                wsDot.classList.add("offline");
+                wsStatus.textContent = "Yeniden Bağlanıyor...";
+                setTimeout(setupWebSocket, 3000);
+            };
+
+            ws.onerror = (err) => {
+                console.error("WebSocket hatası:", err);
+                ws.close();
+            };
+        }
+
+        // Init
+        window.addEventListener("DOMContentLoaded", async () => {
+            await loadPrinters();
+            await fetchQR();
+            startQRCountdown();
+            await fetchJobs();
+            setupWebSocket();
+
+            // Resilient queue poll every 5s
+            setInterval(fetchJobs, 5000);
+        });
+    </script>
 </body>
 </html>
