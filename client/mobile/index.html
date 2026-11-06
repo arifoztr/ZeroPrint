@@ -3,22 +3,30 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ZeroPrint — Mobil Belge Yükleme</title>
+    <title>ZeroPrint — Mobil Belge Yükleme Terminali</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-base: #0b0f19;
-            --bg-surface: #121827;
-            --bg-card: #1a2236;
-            --border: #2a3756;
-            --accent-cyan: #06b6d4;
-            --accent-cyan-glow: rgba(6, 182, 212, 0.25);
-            --accent-green: #10b981;
-            --accent-red: #ef4444;
-            --text-main: #f3f4f6;
-            --text-muted: #9ca3af;
+            --bg-base: #0A0B0D;
+            --bg-surface: #111317;
+            --bg-card: #161920;
+            --border: #242832;
+            --border-strong: #323846;
+            --accent-orange: #FF5500;
+            --accent-orange-hover: #F97316;
+            --accent-orange-dim: rgba(255, 85, 0, 0.12);
+            --accent-green: #10B981;
+            --accent-green-dim: rgba(16, 185, 129, 0.12);
+            --accent-red: #EF4444;
+            --accent-amber: #F59E0B;
+            --paper-white: #F4F4F0;
+            --paper-ink: #0A0B0D;
+            --paper-muted: #525866;
+            --text-main: #F4F4F0;
+            --text-muted: #8E95A5;
+            --text-dim: #5A6070;
         }
 
         * {
@@ -29,107 +37,168 @@
         }
 
         body {
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             background-color: var(--bg-base);
+            background-image:
+                linear-gradient(to right, rgba(36, 40, 50, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(36, 40, 50, 0.25) 1px, transparent 1px);
+            background-size: 24px 24px;
             color: var(--text-main);
             min-height: 100vh;
             display: flex;
             flex-direction: column;
-            padding: 1.25rem 1rem 2rem 1rem;
+            padding: 0.85rem 0.85rem 1.75rem 0.85rem;
+            max-width: 520px;
+            margin: 0 auto;
+            width: 100%;
         }
 
         header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 1.5rem;
-            padding-bottom: 0.8rem;
-            border-bottom: 1px solid var(--border);
+            margin-bottom: 1rem;
+            padding: 0.75rem 0.9rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 2px;
         }
 
         .brand-container {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
+            gap: 0.65rem;
         }
 
         .brand-logo {
-            width: 36px;
-            height: 36px;
-            border-radius: 8px;
-            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+            width: 32px;
+            height: 32px;
+            border: 1px solid var(--accent-orange);
+            background: var(--bg-card);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
-            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            font-weight: 800;
+            color: var(--accent-orange);
+            border-radius: 2px;
+        }
+
+        .brand-meta {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .brand-code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.62rem;
+            color: var(--accent-orange);
+            letter-spacing: 1px;
         }
 
         .brand-title {
-            font-size: 1.2rem;
+            font-size: 1rem;
             font-weight: 700;
+            letter-spacing: -0.2px;
         }
 
         .security-badge {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            padding: 0.2rem 0.5rem;
-            border-radius: 12px;
-            background: rgba(16, 185, 129, 0.15);
+            font-size: 0.66rem;
+            font-weight: 600;
+            padding: 0.25rem 0.5rem;
+            border-radius: 2px;
+            background: var(--accent-green-dim);
             color: var(--accent-green);
-            border: 1px solid rgba(16, 185, 129, 0.3);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            letter-spacing: 0.3px;
+        }
+
+        .token-warning {
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid var(--accent-red);
+            border-left: 4px solid var(--accent-red);
+            color: #FCA5A5;
+            padding: 0.85rem 1rem;
+            border-radius: 2px;
+            margin-bottom: 1rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            line-height: 1.45;
+            display: none;
         }
 
         .card {
             background: var(--bg-surface);
             border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 1.4rem;
-            margin-bottom: 1.25rem;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            border-radius: 2px;
+            padding: 1.15rem;
+            margin-bottom: 1rem;
         }
 
-        .token-warning {
-            background: rgba(239, 68, 68, 0.15);
-            border: 1px solid var(--accent-red);
-            color: #fca5a5;
-            padding: 1rem;
-            border-radius: 12px;
-            margin-bottom: 1.25rem;
-            font-size: 0.9rem;
-            display: none;
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.65rem;
+            margin-bottom: 1rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            letter-spacing: 0.8px;
         }
 
         /* File Upload Drop Area */
         .drop-area {
-            border: 2px dashed var(--border);
-            border-radius: 12px;
-            padding: 2rem 1rem;
+            border: 1px dashed var(--border-strong);
+            border-radius: 2px;
+            padding: 1.5rem 1rem;
             text-align: center;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: border-color 0.15s, background-color 0.15s;
             background: var(--bg-card);
             position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
         }
 
-        .drop-area.dragover {
-            border-color: var(--accent-cyan);
-            background: rgba(6, 182, 212, 0.08);
+        .drop-area.dragover,
+        .drop-area:active {
+            border-color: var(--accent-orange);
+            border-style: solid;
+            background: rgba(255, 85, 0, 0.06);
         }
 
-        .drop-icon {
-            font-size: 2.8rem;
-            margin-bottom: 0.75rem;
+        .drop-icon-svg {
+            width: 32px;
+            height: 32px;
+            color: var(--accent-orange);
+            margin-bottom: 0.6rem;
+        }
+
+        .drop-spec {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.66rem;
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            background: var(--bg-surface);
+            padding: 0.15rem 0.45rem;
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.6px;
         }
 
         .drop-title {
-            font-size: 1.05rem;
-            font-weight: 600;
-            margin-bottom: 0.3rem;
+            font-size: 0.98rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 0.25rem;
         }
 
         .drop-subtitle {
-            font-size: 0.8rem;
+            font-size: 0.76rem;
             color: var(--text-muted);
         }
 
@@ -139,115 +208,151 @@
 
         .file-selected-badge {
             display: none;
-            margin-top: 1rem;
-            background: rgba(6, 182, 212, 0.15);
-            border: 1px solid var(--accent-cyan);
-            padding: 0.6rem 0.9rem;
-            border-radius: 8px;
+            margin-top: 0.85rem;
+            background: var(--bg-base);
+            border: 1px solid var(--accent-green);
+            padding: 0.5rem 0.75rem;
+            border-radius: 2px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.85rem;
-            color: var(--accent-cyan);
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--accent-green);
             word-break: break-all;
+            width: 100%;
+            text-align: left;
         }
 
         /* Form Options */
+        .control-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            margin-top: 1rem;
+        }
+
         .form-group {
-            margin-top: 1.25rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 0.75rem 0.85rem;
+            border-radius: 2px;
         }
 
         .form-label {
-            font-size: 0.88rem;
-            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 700;
             color: var(--text-muted);
             margin-bottom: 0.5rem;
-            display: block;
+            display: flex;
+            justify-content: space-between;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
         }
 
         .stepper-wrap {
-            display: flex;
+            display: grid;
+            grid-template-columns: 48px 1fr 48px;
             align-items: center;
-            gap: 0.75rem;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: 2px;
+            height: 44px;
         }
 
         .btn-stepper {
-            width: 44px;
-            height: 44px;
-            border-radius: 10px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            color: #fff;
-            font-size: 1.3rem;
+            height: 100%;
+            background: var(--bg-surface);
+            border: none;
+            color: var(--text-main);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.25rem;
+            font-weight: 700;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
         }
 
+        .btn-stepper:first-child {
+            border-right: 1px solid var(--border);
+        }
+
+        .btn-stepper:last-child {
+            border-left: 1px solid var(--border);
+        }
+
+        .btn-stepper:active {
+            background: var(--accent-orange);
+            color: #0A0B0D;
+        }
+
         .stepper-val {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 1.3rem;
+            font-size: 1.15rem;
             font-weight: 700;
-            width: 50px;
             text-align: center;
+            color: var(--text-main);
         }
 
         .toggle-group {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 0.75rem;
+            gap: 0.5rem;
         }
 
         .toggle-btn {
-            background: var(--bg-card);
+            background: var(--bg-base);
             border: 1px solid var(--border);
             color: var(--text-muted);
-            padding: 0.75rem;
-            border-radius: 10px;
-            font-family: inherit;
-            font-size: 0.9rem;
-            font-weight: 500;
+            padding: 0.7rem 0.4rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.76rem;
+            font-weight: 600;
             cursor: pointer;
             text-align: center;
-            transition: all 0.2s;
+            transition: all 0.15s;
         }
 
         .toggle-btn.active {
-            background: rgba(6, 182, 212, 0.15);
-            border-color: var(--accent-cyan);
-            color: var(--accent-cyan);
+            background: var(--accent-orange-dim);
+            border-color: var(--accent-orange);
+            color: var(--accent-orange);
             font-weight: 700;
         }
 
         .input-text {
             width: 100%;
-            background: var(--bg-card);
+            height: 42px;
+            background: var(--bg-base);
             border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 0.75rem 1rem;
-            color: #fff;
+            border-radius: 2px;
+            padding: 0 0.85rem;
+            color: var(--text-main);
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.95rem;
+            font-size: 0.9rem;
             outline: none;
         }
 
         .input-text:focus {
-            border-color: var(--accent-cyan);
+            border-color: var(--accent-orange);
         }
 
         /* Submit Button */
         .btn-submit {
-            margin-top: 1.5rem;
+            margin-top: 1.1rem;
             width: 100%;
-            background: linear-gradient(135deg, #06b6d4, #0284c7);
-            color: #fff;
-            border: none;
+            background: var(--accent-orange);
+            color: #0A0B0D;
+            border: 1px solid var(--accent-orange);
             padding: 1rem;
-            border-radius: 12px;
-            font-size: 1.1rem;
-            font-weight: 700;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.92rem;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
             cursor: pointer;
-            box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);
-            transition: all 0.2s;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -255,75 +360,111 @@
         }
 
         .btn-submit:disabled {
-            opacity: 0.5;
+            background: var(--bg-card);
+            border-color: var(--border);
+            color: var(--text-dim);
             cursor: not-allowed;
-            filter: grayscale(1);
         }
 
-        /* Result View */
+        /* Result View: Digital Thermal Queue Receipt */
         #result-view {
             display: none;
-            text-align: center;
         }
 
-        .success-icon {
-            font-size: 3.5rem;
-            margin-bottom: 0.5rem;
+        .thermal-ticket {
+            background: var(--paper-white);
+            color: var(--paper-ink);
+            border-radius: 2px;
+            border: 1px solid #D0D0C8;
+            border-top: 5px solid var(--accent-orange);
+            padding: 1.25rem;
+            font-family: 'JetBrains Mono', monospace;
+            margin-bottom: 1rem;
         }
 
-        .tag-display-card {
-            background: var(--bg-card);
-            border: 2px dashed var(--accent-cyan);
-            border-radius: 16px;
-            padding: 1.5rem 1rem;
-            margin: 1.25rem 0;
+        .ticket-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.68rem;
+            color: var(--paper-muted);
+            border-bottom: 1px dashed #B8BDC8;
+            padding-bottom: 0.5rem;
+            margin-bottom: 0.85rem;
+        }
+
+        .ticket-confirmed {
+            display: inline-block;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: #047857;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid #059669;
+            padding: 0.2rem 0.5rem;
+            margin-bottom: 0.75rem;
         }
 
         .tag-label {
-            font-size: 0.85rem;
-            color: var(--text-muted);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--paper-muted);
             text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 0.25rem;
+            letter-spacing: 1.2px;
         }
 
         .tag-value {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 3.2rem;
+            font-size: 3.6rem;
             font-weight: 800;
-            color: var(--accent-cyan);
+            color: var(--paper-ink);
             letter-spacing: 2px;
-            text-shadow: 0 0 20px var(--accent-cyan-glow);
+            line-height: 1.05;
+            margin: 0.3rem 0 0.75rem 0;
         }
 
-        .result-notice {
-            font-size: 0.9rem;
-            line-height: 1.5;
-            color: var(--text-muted);
-            margin-bottom: 1.25rem;
+        .ticket-footer {
+            font-family: 'IBM Plex Sans', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--paper-ink);
+            border-top: 1px dashed #B8BDC8;
+            padding-top: 0.75rem;
+            line-height: 1.4;
         }
 
         .ttl-badge {
-            display: inline-flex;
+            display: flex;
             align-items: center;
-            gap: 0.5rem;
-            background: rgba(245, 158, 11, 0.15);
-            border: 1px solid rgba(245, 158, 11, 0.3);
-            color: #fbbf24;
-            padding: 0.4rem 0.8rem;
-            border-radius: 20px;
+            justify-content: space-between;
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid rgba(245, 158, 11, 0.4);
+            color: var(--accent-amber);
+            padding: 0.65rem 0.85rem;
+            border-radius: 2px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.8rem;
-            margin-bottom: 1.5rem;
+            font-size: 0.76rem;
+            margin-bottom: 0.85rem;
+        }
+
+        .result-notice {
+            font-size: 0.76rem;
+            line-height: 1.45;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+            font-family: 'JetBrains Mono', monospace;
         }
 
         .btn-reset {
             background: var(--bg-card);
-            border: 1px solid var(--border);
-            color: #fff;
-            padding: 0.8rem 1.5rem;
-            border-radius: 10px;
-            font-size: 0.95rem;
+            border: 1px solid var(--accent-orange);
+            color: var(--accent-orange);
+            padding: 0.85rem 1rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
             cursor: pointer;
             width: 100%;
         }
@@ -333,8 +474,7 @@
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.75);
-            backdrop-filter: blur(4px);
+            background: rgba(10, 11, 13, 0.88);
             align-items: center;
             justify-content: center;
             z-index: 999;
@@ -343,36 +483,58 @@
 
         .modal-content {
             background: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 2rem;
-            text-align: center;
+            border: 1px solid var(--accent-orange);
+            border-radius: 2px;
+            padding: 1.5rem;
+            text-align: left;
             max-width: 340px;
             width: 100%;
         }
 
-        .spinner {
-            width: 48px;
-            height: 48px;
-            border: 4px solid var(--border);
-            border-top-color: var(--accent-cyan);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            margin: 0 auto 1.25rem auto;
+        .modal-tag {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            color: var(--accent-orange);
+            letter-spacing: 1px;
+            margin-bottom: 0.6rem;
+            display: block;
         }
 
-        @keyframes spin {
-            to { transform: rotate(360deg); }
+        .spinner-bar {
+            width: 100%;
+            height: 4px;
+            background: var(--bg-card);
+            overflow: hidden;
+            margin-bottom: 1rem;
+            position: relative;
+        }
+
+        .spinner-bar::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: -40%;
+            width: 40%;
+            height: 100%;
+            background: var(--accent-orange);
+            animation: slideBar 1s linear infinite;
+        }
+
+        @keyframes slideBar {
+            to { left: 100%; }
         }
 
         .modal-status {
-            font-size: 1rem;
-            font-weight: 600;
-            margin-bottom: 0.5rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 0.35rem;
         }
 
         .modal-sub {
-            font-size: 0.8rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.74rem;
             color: var(--text-muted);
         }
     </style>
@@ -380,90 +542,126 @@
 <body>
     <header>
         <div class="brand-container">
-            <div class="brand-logo">Z</div>
-            <div>
+            <div class="brand-logo">ZP</div>
+            <div class="brand-meta">
+                <span class="brand-code">MOBILE // UPLINK</span>
                 <h1 class="brand-title">ZeroPrint</h1>
             </div>
         </div>
-        <span class="security-badge">🔒 0-İzli / Ephemeral</span>
+        <span class="security-badge">[ZERO-TRACE // RAM]</span>
     </header>
 
     <div id="token-warning" class="token-warning">
-        ⚠️ <strong>Oturum Belirteci Eksik!</strong> Lütfen kiosk ekranındaki dinamik QR kodu telefonunuzla okutarak bu sayfayı açın.
+        [ERR: MISSING_TOKEN] Oturum anahtarı algılanmadı. Lütfen terminal ekranındaki dinamik QR kodu okutarak bağlanın.
     </div>
 
     <!-- Upload Form Card -->
     <div id="upload-view" class="card">
+        <div class="card-header">
+            <span>CH.01 // DOCUMENT INGEST</span>
+            <span>[AES-256]</span>
+        </div>
+
         <div id="drop-area" class="drop-area">
-            <div class="drop-icon">📄</div>
-            <div class="drop-title">Belgenizi veya Fotoğrafınızı Seçin</div>
-            <div class="drop-subtitle">PDF, PNG veya JPG desteklenir (Maks. 30 MB)</div>
+            <svg class="drop-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="12" y1="18" x2="12" y2="12"/>
+                <polyline points="9 15 12 12 15 15"/>
+            </svg>
+            <span class="drop-spec">[PDF / PNG / JPG — MAX 30 MB]</span>
+            <div class="drop-title">Belge veya Fotoğraf Seçin</div>
+            <div class="drop-subtitle">Dosya seçmek için bu bloğa dokunun</div>
             <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg">
             <div id="file-badge" class="file-selected-badge"></div>
         </div>
 
-        <div class="form-group">
-            <label class="form-label">Kopya Sayısı</label>
-            <div class="stepper-wrap">
-                <button type="button" class="btn-stepper" id="btn-minus">-</button>
-                <div class="stepper-val" id="copies-val">1</div>
-                <button type="button" class="btn-stepper" id="btn-plus">+</button>
+        <div class="control-grid">
+            <div class="form-group">
+                <label class="form-label">
+                    <span>KOPYA ADEDİ</span>
+                    <span>[1-99]</span>
+                </label>
+                <div class="stepper-wrap">
+                    <button type="button" class="btn-stepper" id="btn-minus">-</button>
+                    <div class="stepper-val" id="copies-val">1</div>
+                    <button type="button" class="btn-stepper" id="btn-plus">+</button>
+                </div>
             </div>
-        </div>
 
-        <div class="form-group">
-            <label class="form-label">Baskı Türü</label>
-            <div class="toggle-group">
-                <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah-Beyaz</button>
-                <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
+            <div class="form-group">
+                <label class="form-label">
+                    <span>RENK MODU</span>
+                    <span>[COLOR]</span>
+                </label>
+                <div class="toggle-group">
+                    <button type="button" class="toggle-btn active" id="btn-color-bw">S/B [MONO]</button>
+                    <button type="button" class="toggle-btn" id="btn-color-color">RENKLİ [CMYK]</button>
+                </div>
             </div>
-        </div>
 
-        <div class="form-group">
-            <label class="form-label">Baskı Yönü</label>
-            <div class="toggle-group">
-                <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yön</button>
-                <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı-Önlü (Çift Yön)</button>
+            <div class="form-group">
+                <label class="form-label">
+                    <span>KAĞIT YÖNÜ</span>
+                    <span>[DUPLEX]</span>
+                </label>
+                <div class="toggle-group">
+                    <button type="button" class="toggle-btn active" id="btn-duplex-single">TEK YÜZ [1S]</button>
+                    <button type="button" class="toggle-btn" id="btn-duplex-double">ARKALI ÖNLÜ [2S]</button>
+                </div>
             </div>
-        </div>
 
-        <div class="form-group">
-            <label class="form-label">Sayfa Aralığı (Örn: Tümü veya 1-3, 5)</label>
-            <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
+            <div class="form-group">
+                <label class="form-label">
+                    <span>SAYFA ARALIĞI</span>
+                    <span>[ALL / 1-3]</span>
+                </label>
+                <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
+            </div>
         </div>
 
         <button type="button" id="btn-submit" class="btn-submit" disabled>
-            🚀 Baskıya Gönder
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+            [ BASKIYA GÖNDER ]
         </button>
     </div>
 
-    <!-- Result / Confirmation Card -->
+    <!-- Result / Digital Thermal Ticket Card -->
     <div id="result-view" class="card">
-        <div class="success-icon">🎉</div>
-        <h2>Belgeniz Kuyrukta!</h2>
-        <p class="result-notice">Fotokopicideki Kiosk ekranına sıranız anlık olarak iletildi.</p>
-
-        <div class="tag-display-card">
-            <div class="tag-label">SIRA NUMARANIZ</div>
-            <div id="tag-number" class="tag-value">#---</div>
+        <div class="thermal-ticket">
+            <div class="ticket-meta">
+                <span>ZEROPRINT // MOBILE</span>
+                <span>DIGITAL QUEUE TICKET</span>
+            </div>
+            <div class="ticket-confirmed">[STATUS: QUEUED IN RAM]</div>
+            <div class="tag-label">SIRA KODUNUZ // QUEUE TAG</div>
+            <div id="tag-number" class="tag-value" data-role="tagCodeDisplay">#---</div>
+            <div class="ticket-footer">
+                Lütfen bu sıra kodunu kasa operatörüne bildirin.
+            </div>
         </div>
 
         <div class="ttl-badge">
-            ⏱️ Otomatik imhaya kalan: <span id="ttl-countdown">03:00</span>
+            <span>[RAM AUTO-SHRED TTL]</span>
+            <strong id="ttl-countdown">03:00</strong>
         </div>
 
-        <p class="result-notice" style="font-size: 0.8rem;">
-            Gizliliğiniz için belgeniz diske kaydedilmez. Yazdırıldıktan veya 3 dakika geçtikten sonra RAM'den güvenle silinir.
+        <p class="result-notice">
+            [ZERO-TRACE] Belgeniz diske kaydedilmez. Yazdırıldıktan veya 180s sonunda RAM'den sıfırlanarak silinir.
         </p>
 
-        <button type="button" id="btn-reset" class="btn-reset">Başka Belge Gönder</button>
+        <button type="button" id="btn-reset" class="btn-reset">[ + YENİ BELGE GÖNDER ]</button>
     </div>
 
     <!-- Progress Modal -->
     <div id="progress-modal">
         <div class="modal-content">
-            <div class="spinner"></div>
-            <div id="modal-status" class="modal-status">İşlem Başlatılıyor...</div>
+            <span class="modal-tag">SYS.UPLINK // POW &amp; TRANSFER</span>
+            <div class="spinner-bar"></div>
+            <div id="modal-status" class="modal-status">İŞLEM BAŞLATILIYOR...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
         </div>
     </div>
@@ -608,8 +806,8 @@
         function handleFile(file) {
             selectedFile = file;
             const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-            fileBadge.textContent = `📎 ${file.name} (${sizeMb} MB)`;
-            fileBadge.style.display = "inline-block";
+            fileBadge.textContent = `[READY] ${file.name} (${sizeMb} MB)`;
+            fileBadge.style.display = "block";
             btnSubmit.disabled = false;
         }
 
@@ -657,7 +855,7 @@
 
             // Show progress modal
             progressModal.style.display = "flex";
-            modalStatus.textContent = "🛡️ DoS Kalkanı Doğrulanıyor...";
+            modalStatus.textContent = "[POW-SHIELD] DOĞRULANIYOR...";
             modalSub.textContent = "Proof-of-Work bulmacası hesaplanıyor...";
 
             try {
@@ -670,7 +868,7 @@
                 const nonce = await solvePoWAsync(chalData.challenge, chalData.difficulty || 16);
 
                 // 3. Upload File via FormData
-                modalStatus.textContent = "🚀 Belge RAM'e İletiliyor...";
+                modalStatus.textContent = "[TRANSMIT] BELGE RAM'E İLETİLİYOR...";
                 modalSub.textContent = "AES-256 şifreli bellek transferi";
 
                 const formData = new FormData();
@@ -708,7 +906,7 @@
                     remSec--;
                     if (remSec <= 0) {
                         clearInterval(countdownTimer);
-                        ttlCountdown.textContent = "Süre doldu (Silindi)";
+                        ttlCountdown.textContent = "EXPIRED [SHREDDED]";
                     } else {
                         const m = Math.floor(remSec / 60);
                         const s = remSec % 60;
