@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
-from core.sanitizer import SecurityViolationError
+from core.sanitizer import FileSanitizer, SecurityViolationError
 from server.state import get_state
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ async def get_challenge() -> dict[str, Any]:
 @router.post("/upload")
 async def upload_document(
     request: Request,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     token: str = Form(...),
     pow_challenge: str = Form(...),
     pow_nonce: str = Form(...),
@@ -132,7 +132,7 @@ async def upload_document(
     duplex: bool = Form(False),
     page_range: str = Form("all"),
 ) -> dict[str, Any]:
-    """Accept and validate uploaded print document entirely in volatile RAM."""
+    """Accept and validate uploaded print document(s) entirely in volatile RAM."""
     state = get_state()
 
     # 1. Verify dynamic QR token
@@ -154,66 +154,151 @@ async def upload_document(
     if copies < 1 or copies > 99:
         raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
 
-    # 3. Read file with a hard 30MB cap
-    chunk_size = 64 * 1024
-    content = bytearray()
-    while True:
-        chunk = await file.read(chunk_size)
-        if not chunk:
-            break
-        content.extend(chunk)
-        if len(content) > MAX_FILE_SIZE:
-            content.clear()
-            raise HTTPException(
-                status_code=413,
-                detail="File size exceeds maximum permitted limit (30MB)",
-            )
+    # 3. Retrieve and read file(s) with a hard 30MB combined cap
+    form = await request.form()
+    uploaded_raw = form.getlist("files") or form.getlist("file")
+    uploaded_files = [
+        f for f in uploaded_raw if hasattr(f, "read") and hasattr(f, "filename")
+    ]
+    if not uploaded_files and file is not None:
+        uploaded_files = [file]
 
-    data = bytes(content)
+    if not uploaded_files:
+        raise HTTPException(status_code=422, detail="No file uploaded")
+
+    chunk_size = 64 * 1024
+    read_items: list[tuple[str, bytes]] = []
+    total_size = 0
+
+    for upload_item in uploaded_files:
+        content = bytearray()
+        while True:
+            chunk = await upload_item.read(chunk_size)
+            if not chunk:
+                break
+            content.extend(chunk)
+            if total_size + len(content) > MAX_FILE_SIZE:
+                content.clear()
+                raise HTTPException(
+                    status_code=413,
+                    detail="File size exceeds maximum permitted limit (30MB)",
+                )
+        total_size += len(content)
+        read_items.append((upload_item.filename or "document", bytes(content)))
 
     # 4. Quota reservation keyed by client IP
     client_ip = request.client.host if request.client else "127.0.0.1"
     try:
-        state.quota_manager.check_and_reserve(client_ip, len(data))
+        state.quota_manager.check_and_reserve(client_ip, total_size)
     except Exception as exc:
         raise HTTPException(status_code=429, detail=f"Quota exceeded: {exc}")
 
     quota_reserved = True
     try:
-        filename = file.filename or "document"
+        if len(read_items) == 1:
+            filename, data = read_items[0]
 
-        # 5. Magic bytes sanitizer (400/415)
-        lower_fn = filename.lower().strip()
-        if data.startswith(b"\x89PNG\r\n\x1a\n") and lower_fn.endswith(".png"):
-            file_type = "png"
-        elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith((".jpg", ".jpeg")):
-            file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
+            # 5. Magic bytes sanitizer (400/415)
+            lower_fn = filename.lower().strip()
+            if data.startswith(b"\x89PNG\r\n\x1a\n") and lower_fn.endswith(".png"):
+                file_type = "png"
+            elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith(
+                (".jpg", ".jpeg")
+            ):
+                file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
+            else:
+                try:
+                    file_type = state.sanitizer.validate_magic_bytes(data, filename)
+                except SecurityViolationError as exc:
+                    msg = str(exc).lower()
+                    if "unsupported" in msg or "permitted" in msg:
+                        raise HTTPException(status_code=415, detail=str(exc))
+                    raise HTTPException(status_code=400, detail=str(exc))
+
+            # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
+            pages: int | None = None
+            if file_type == "pdf":
+                try:
+                    from core.pdf_engine import inspect_pdf, parse_page_range
+
+                    pages = inspect_pdf(data)
+                    parse_page_range(page_range, pages)
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"PDF validation error: {exc}"
+                    )
+            elif file_type in ("png", "jpg", "jpeg"):
+                pages = 1
+            else:
+                # DOCX/PPTX have no page count (pages=null)
+                pages = None
+
         else:
-            try:
-                file_type = state.sanitizer.validate_magic_bytes(data, filename)
-            except SecurityViolationError as exc:
-                msg = str(exc).lower()
-                if "unsupported" in msg or "permitted" in msg:
-                    raise HTTPException(status_code=415, detail=str(exc))
-                raise HTTPException(status_code=400, detail=str(exc))
+            # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG)
+            for item_name, item_data in read_items:
+                if not item_data:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"File '{item_name}' is empty (0 bytes).",
+                    )
 
-        # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
-        pages: int | None = None
-        if file_type == "pdf":
-            try:
-                from core.pdf_engine import inspect_pdf, parse_page_range
+                for sig, desc in FileSanitizer.DANGEROUS_SIGNATURES:
+                    if item_data.startswith(sig):
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Security violation: {desc} detected in '{item_name}'",
+                        )
 
-                pages = inspect_pdf(data)
+                lower_fn = (item_name or "").lower().strip()
+                is_pdf = item_data.startswith(b"%PDF-")
+                is_png = item_data.startswith(b"\x89PNG\r\n\x1a\n") and (
+                    not lower_fn or lower_fn.endswith(".png")
+                )
+                is_jpg = item_data.startswith(b"\xff\xd8\xff") and (
+                    not lower_fn or lower_fn.endswith((".jpg", ".jpeg"))
+                )
+
+                if is_pdf:
+                    if lower_fn.endswith(
+                        (
+                            ".exe",
+                            ".dll",
+                            ".so",
+                            ".bin",
+                            ".bat",
+                            ".cmd",
+                            ".vbs",
+                            ".ps1",
+                            ".sh",
+                        )
+                    ):
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Executable file extension disguised as PDF: '{item_name}'",
+                        )
+                elif not (is_png or is_jpg):
+                    raise HTTPException(
+                        status_code=415,
+                        detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, PNG, JPG/JPEG permitted)",
+                    )
+
+            from core.pdf_engine import (
+                PdfPolicyError,
+                merge_documents_in_ram,
+                parse_page_range,
+            )
+
+            try:
+                filename, data, pages = merge_documents_in_ram(read_items)
                 parse_page_range(page_range, pages)
-            except Exception as exc:
+            except PdfPolicyError as exc:
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
                 )
-        elif file_type in ("png", "jpg", "jpeg"):
-            pages = 1
-        else:
-            # DOCX/PPTX have no page count (pages=null)
-            pages = None
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"PDF merge error: {exc}")
+
+            file_type = "pdf"
 
         # 7. Store in ephemeral volatile memory
         job = state.store.add_job(

@@ -34,6 +34,7 @@ from core.pdf_engine import (
     extract_pages,
     image_to_pdf_bytes,
     inspect_pdf,
+    merge_documents_in_ram,
     parse_page_range,
 )
 
@@ -504,3 +505,83 @@ class TestImageToPdfBytes:
 
         with pytest.raises(PdfPolicyError, match="Failed to convert image"):
             image_to_pdf_bytes(b"not a valid image stream at all")
+
+
+class TestMergeDocumentsInRam:
+    """Tests for in-memory merging of multiple PDFs and images."""
+
+    def test_merge_multiple_pdfs(self) -> None:
+        """Multiple valid PDFs should be merged into a single multi-page PDF in RAM."""
+        pdf1 = _make_pdf(num_pages=2)
+        pdf2 = _make_pdf(num_pages=3)
+        items = [("doc1.pdf", pdf1), ("doc2.pdf", pdf2)]
+
+        name, merged_bytes, pages = merge_documents_in_ram(items)
+
+        assert name == "doc1.pdf (+1 dosya)"
+        assert pages == 5
+        assert inspect_pdf(merged_bytes) == 5
+
+    def test_merge_images_and_pdf(self) -> None:
+        """PDF and PNG/JPEG images should be combined into a single document."""
+        pdf = _make_pdf(num_pages=1)
+        png = _make_test_image_bytes("PNG")
+        jpg = _make_test_image_bytes("JPEG")
+        items = [("contract.pdf", pdf), ("photo1.png", png), ("photo2.jpg", jpg)]
+
+        name, merged_bytes, pages = merge_documents_in_ram(items)
+
+        assert name == "contract.pdf (+2 dosya)"
+        assert pages == 3
+        assert inspect_pdf(merged_bytes) == 3
+
+    def test_merge_single_document_naming(self) -> None:
+        """Single document passed to merge should retain original filename."""
+        pdf = _make_pdf(num_pages=1)
+        name, _merged_bytes, pages = merge_documents_in_ram([("single.pdf", pdf)])
+        assert name == "single.pdf"
+        assert pages == 1
+
+    def test_merge_unnamed_multiple_files(self) -> None:
+        """Multiple unnamed files should get default paket naming."""
+        png = _make_test_image_bytes("PNG")
+        jpg = _make_test_image_bytes("JPEG")
+        name, _, pages = merge_documents_in_ram([("", png), ("", jpg)])
+        assert name == "paket_2_dosya.pdf"
+        assert pages == 2
+
+    def test_merge_empty_list_rejected(self) -> None:
+        """Empty items list should raise PdfPolicyError."""
+        with pytest.raises(PdfPolicyError, match="No documents provided"):
+            merge_documents_in_ram([])
+
+    def test_merge_empty_file_rejected(self) -> None:
+        """Any 0-byte item in the merge list should raise PdfPolicyError."""
+        pdf = _make_pdf(1)
+        with pytest.raises(PdfPolicyError, match="is empty"):
+            merge_documents_in_ram([("doc.pdf", pdf), ("empty.pdf", b"")])
+
+    def test_merge_dangerous_pdf_rejected(self) -> None:
+        """A PDF containing JavaScript in the merge list should be rejected."""
+        safe_pdf = _make_pdf(1)
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_js("app.alert('pwned');")
+        bio = io.BytesIO()
+        writer.write(bio)
+        js_pdf = bio.getvalue()
+
+        with pytest.raises(PdfPolicyError, match="PDF policy violation"):
+            merge_documents_in_ram([("safe.pdf", safe_pdf), ("danger.pdf", js_pdf)])
+
+    def test_merge_exceeding_max_pages_rejected(self) -> None:
+        """Total pages exceeding MAX_PAGES should be rejected."""
+        pdf1 = _make_pdf(num_pages=30)
+        pdf2 = _make_pdf(num_pages=25)
+        with pytest.raises(PdfPolicyError, match="exceeds maximum allowed"):
+            merge_documents_in_ram([("p1.pdf", pdf1), ("p2.pdf", pdf2)])
+
+    def test_merge_unsupported_format_rejected(self) -> None:
+        """Unsupported format like plain text should be rejected."""
+        with pytest.raises(PdfPolicyError, match="Unsupported document format"):
+            merge_documents_in_ram([("note.txt", b"plain text data here")])

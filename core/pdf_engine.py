@@ -377,3 +377,106 @@ def image_to_pdf_bytes(image_data: bytes | bytearray) -> bytes:
         raise
     except Exception as e:
         raise PdfPolicyError(f"Failed to convert image to PDF in RAM: {e}") from e
+
+
+def merge_documents_in_ram(
+    items: list[tuple[str, bytes | bytearray]],
+) -> tuple[str, bytes, int]:
+    """
+    Merge multiple PDF documents or PNG/JPG/JPEG images into a single in-memory PDF.
+
+    Operates strictly in volatile RAM using PyMuPDF streams without writing
+    any temporary files to disk.
+
+    Args:
+        items: List of (filename, raw_bytes) tuples to merge.
+
+    Returns:
+        A tuple of (combined_filename, merged_pdf_bytes, total_page_count).
+
+    Raises:
+        PdfPolicyError: If items is empty, any item is empty or invalid,
+            an input PDF is encrypted or violates policy, or total pages exceeds MAX_PAGES.
+    """
+    if not items:
+        raise PdfPolicyError("No documents provided to merge")
+
+    first_name = (items[0][0] or "").strip()
+    if len(items) == 1:
+        combined_filename = first_name or "document.pdf"
+    else:
+        if first_name:
+            combined_filename = f"{first_name} (+{len(items) - 1} dosya)"
+        else:
+            combined_filename = f"paket_{len(items)}_dosya.pdf"
+
+    import pymupdf
+
+    doc = pymupdf.open()
+    try:
+        for name, data in items:
+            if isinstance(data, (bytearray, memoryview)):
+                raw_bytes = bytes(data)
+            elif isinstance(data, bytes):
+                raw_bytes = data
+            else:
+                raise PdfPolicyError(
+                    f"Document data must be bytes or bytearray, got {type(data).__name__}"
+                )
+
+            if not raw_bytes:
+                raise PdfPolicyError(f"Document '{name}' is empty (0 bytes)")
+
+            lower_name = (name or "").lower().strip()
+            is_pdf = raw_bytes.startswith(b"%PDF-")
+            is_png = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+            is_jpg = raw_bytes.startswith(b"\xff\xd8\xff")
+
+            if is_pdf or lower_name.endswith(".pdf"):
+                try:
+                    inspect_pdf(raw_bytes)
+                except PdfPolicyError as pe:
+                    raise PdfPolicyError(
+                        f"PDF policy violation in '{name}': {pe}"
+                    ) from pe
+
+                try:
+                    sub_doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+                except Exception as e:
+                    raise PdfPolicyError(f"Failed to open PDF '{name}': {e}") from e
+
+                try:
+                    if getattr(sub_doc, "is_encrypted", False):
+                        raise PdfPolicyError(f"Encrypted PDF '{name}' is not permitted")
+                    doc.insert_pdf(sub_doc)
+                except PdfPolicyError:
+                    raise
+                except Exception as e:
+                    raise PdfPolicyError(f"Failed to insert PDF '{name}': {e}") from e
+                finally:
+                    sub_doc.close()
+
+            elif is_png or is_jpg or lower_name.endswith((".png", ".jpg", ".jpeg")):
+                try:
+                    page = doc.new_page(width=595, height=842)
+                    page.insert_image(page.rect, stream=raw_bytes, keep_proportion=True)
+                except Exception as e:
+                    raise PdfPolicyError(f"Failed to insert image '{name}': {e}") from e
+
+            else:
+                raise PdfPolicyError(
+                    f"Unsupported document format for merging: '{name}'"
+                )
+
+        total_pages = doc.page_count
+        if total_pages == 0:
+            raise PdfPolicyError("Merged PDF contains 0 pages")
+        if total_pages > MAX_PAGES:
+            raise PdfPolicyError(
+                f"Merged PDF page count ({total_pages}) exceeds maximum allowed ({MAX_PAGES})"
+            )
+
+        merged_pdf_bytes = bytes(doc.tobytes())
+        return combined_filename, merged_pdf_bytes, total_pages
+    finally:
+        doc.close()

@@ -231,6 +231,48 @@
             color: var(--text-muted);
         }
 
+        .pos-summary-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+
+        .pos-summary-bar .pos-val {
+            font-weight: 700;
+            color: var(--paper-white);
+        }
+
+        .pos-summary-bar .pos-val.highlight {
+            color: var(--phosphor-green);
+        }
+
+        .btn-terminal {
+            height: 24px;
+            padding: 0 0.45rem;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            border-radius: 0;
+            text-transform: uppercase;
+            transition: all 0.15s;
+        }
+
+        .btn-terminal:hover {
+            color: var(--signal-red);
+            border-color: var(--signal-red);
+            background-color: var(--signal-red-dim);
+        }
+
         .printer-module {
             display: flex;
             align-items: center;
@@ -949,6 +991,13 @@
         </div>
 
         <div class="telemetry-group right">
+            <!-- Mini POS Telemetry Counter -->
+            <div class="telemetry-cell" title="Günlük Kasa / Ciro Özeti (Mini POS)">
+                <div class="pos-summary-bar">
+                    [KASA GÜNLÜK] S/B: <span id="posMono" class="pos-val">0</span> sf | RENKLİ: <span id="posColor" class="pos-val">0</span> sf | CİRO: <span id="posRevenue" class="pos-val highlight">₺0.00</span> <button type="button" id="btnResetPos" class="btn-terminal">[SIFIRLA]</button>
+                </div>
+            </div>
+
             <!-- Unit Price Matrix -->
             <div class="telemetry-cell" title="Sayfa başı birim fiyat matrisi (Otomatik kaydedilir)">
                 <div class="price-matrix">
@@ -1375,20 +1424,29 @@
                     return;
                 }
 
+                const savedPrinter = localStorage.getItem("zeroprint_selected_printer");
+                const printerExists = savedPrinter && printers.some(p => p.name === savedPrinter);
+
+                let targetPrinter = "";
+                if (printerExists) {
+                    targetPrinter = savedPrinter;
+                } else {
+                    const defaultPrinter = printers.find(p => p.is_default);
+                    targetPrinter = defaultPrinter ? defaultPrinter.name : printers[0].name;
+                }
+
                 printers.forEach(p => {
                     const opt = document.createElement("option");
                     opt.value = p.name;
                     opt.textContent = p.name + (p.is_default ? " [DEFAULT]" : "");
-                    if (p.is_default) {
+                    if (p.name === targetPrinter) {
                         opt.selected = true;
-                        selectedPrinter = p.name;
                     }
                     printerSelect.appendChild(opt);
                 });
 
-                if (!selectedPrinter && printers.length > 0) {
-                    selectedPrinter = printers[0].name;
-                }
+                selectedPrinter = targetPrinter;
+                localStorage.setItem("zeroprint_selected_printer", selectedPrinter);
             } catch (err) {
                 console.error("Printer discovery error:", err);
                 showToast("Yazıcı tarama hatası", "error");
@@ -1398,6 +1456,7 @@
 
         printerSelect.addEventListener("change", (e) => {
             selectedPrinter = e.target.value;
+            localStorage.setItem("zeroprint_selected_printer", e.target.value);
         });
 
         btnRefreshPrinters.addEventListener("click", async () => {
@@ -1572,6 +1631,67 @@
         const renderJobs = renderQueue;
 
         // =========================================================================
+        // DAILY POS TELEMETRY & PERSISTENCE
+        // =========================================================================
+        function getPosKey() {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, "0");
+            const dd = String(now.getDate()).padStart(2, "0");
+            return `zeroprint_pos_stats_${yyyy}_${mm}_${dd}`;
+        }
+
+        let posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
+
+        function loadPosStats() {
+            try {
+                const raw = localStorage.getItem(getPosKey());
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    posStats.mono_pages = Number(parsed.mono_pages) || 0;
+                    posStats.color_pages = Number(parsed.color_pages) || 0;
+                    posStats.ciro = Number(parsed.ciro) || 0.0;
+                } else {
+                    posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
+                }
+            } catch (e) {
+                posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
+            }
+            renderPosStats();
+        }
+
+        function savePosStats() {
+            try {
+                localStorage.setItem(getPosKey(), JSON.stringify(posStats));
+            } catch (e) {
+                console.error("POS stats save error:", e);
+            }
+        }
+
+        function renderPosStats() {
+            const elMono = document.getElementById("posMono");
+            const elColor = document.getElementById("posColor");
+            const elRevenue = document.getElementById("posRevenue");
+            if (elMono) elMono.textContent = String(posStats.mono_pages);
+            if (elColor) elColor.textContent = String(posStats.color_pages);
+            if (elRevenue) elRevenue.textContent = `₺${posStats.ciro.toFixed(2)}`;
+        }
+
+        function resetPosStats() {
+            if (confirm("Günlük kasa sayacı sıfırlansın mı?")) {
+                posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
+                savePosStats();
+                renderPosStats();
+                showToast("GÜNLÜK KASA SAYACI SIFIRLANDI", "info");
+            }
+        }
+
+        const btnResetPos = document.getElementById("btnResetPos");
+        if (btnResetPos) {
+            btnResetPos.addEventListener("click", resetPosStats);
+        }
+
+        // =========================================================================
         // PRINT & SHRED ACTIONS
         // =========================================================================
         window.printJob = async function(jobId, tag) {
@@ -1579,6 +1699,8 @@
                 showToast("LÜTFEN ÖNCE HEDEF YAZICI SEÇİN", "error");
                 return;
             }
+
+            const targetJob = cachedJobs.find(j => String(j.job_id) === String(jobId));
 
             const btn = document.querySelector(`#job-${CSS.escape(jobId)} .btn-print`);
             if (btn) {
@@ -1602,6 +1724,24 @@
                 sessionPrintedCount++;
                 sessionWipedCount++;
                 updateTelemetryCounters();
+
+                // Update Mini POS telemetry
+                const jobPages = (targetJob && targetJob.pages) ? targetJob.pages : 1;
+                const jobCopies = (targetJob && targetJob.copies) ? targetJob.copies : 1;
+                const adet = jobPages * jobCopies;
+
+                const colorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
+                const monoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
+
+                if (targetJob && targetJob.color) {
+                    posStats.color_pages += adet;
+                    posStats.ciro += adet * colorPrice;
+                } else {
+                    posStats.mono_pages += adet;
+                    posStats.ciro += adet * monoPrice;
+                }
+                savePosStats();
+                renderPosStats();
 
                 showToast(`${tag} BASILDI VE RAM'DEN İMHA EDİLDİ`, "success");
                 fetchJobs();
@@ -1683,6 +1823,7 @@
         // BOOTSTRAP
         // =========================================================================
         window.addEventListener("DOMContentLoaded", async () => {
+            loadPosStats();
             await fetchPrinters();
             await fetchQR();
             startQRCountdown();

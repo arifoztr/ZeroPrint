@@ -907,7 +907,7 @@
                         <span class="drop-spec-tag">[PDF / PNG / JPG // 30 MB LIMIT]</span>
                         <div class="drop-title">E-Devlet Belgesini veya Dosyayı Buraya Bırakın</div>
                         <div class="drop-subtitle">veya dosya gezgininden seçmek için bu alana tıklayın</div>
-                        <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg">
+                        <input type="file" id="file-input" multiple accept=".pdf,.png,.jpg,.jpeg">
                         <div id="file-badge" class="file-selected-badge"></div>
                     </div>
 
@@ -1082,6 +1082,7 @@
         let qrTimeRemaining = 45;
         let qrStepTotal = 45;
         let qrTimerInterval = null;
+        let selectedFiles = [];
         let selectedFile = null;
         let copies = 1;
         let isColor = false;
@@ -1146,8 +1147,8 @@
         // Dosya Seçimi & Sürükle-Bırak
         dropArea.addEventListener("click", () => fileInput.click());
         fileInput.addEventListener("change", (e) => {
-            if (e.target.files.length > 0) {
-                handleFile(e.target.files[0]);
+            if (e.target.files && e.target.files.length > 0) {
+                handleFiles(e.target.files);
             }
         });
 
@@ -1166,15 +1167,25 @@
         });
 
         dropArea.addEventListener("drop", (e) => {
-            if (e.dataTransfer.files.length > 0) {
-                handleFile(e.dataTransfer.files[0]);
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFiles(e.dataTransfer.files);
             }
         });
 
-        function handleFile(file) {
-            selectedFile = file;
-            const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-            fileBadge.textContent = `[FILE READY] ${file.name} (${sizeMb} MB)`;
+        function handleFiles(files) {
+            selectedFiles = Array.from(files || []);
+            if (selectedFiles.length === 0) return;
+            selectedFile = selectedFiles[0];
+
+            const totalBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
+            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+
+            if (selectedFiles.length > 1) {
+                fileBadge.textContent = `${selectedFiles.length} DOSYA SEÇİLDİ (TOPLAM: ${totalMb} MB)`;
+            } else {
+                const singleMb = (selectedFiles[0].size / (1024 * 1024)).toFixed(2);
+                fileBadge.textContent = `[FILE READY] ${selectedFiles[0].name} (${singleMb} MB)`;
+            }
             fileBadge.style.display = "block";
             btnSubmit.disabled = false;
         }
@@ -1220,6 +1231,7 @@
                 clearInterval(autoResetTimer);
                 autoResetTimer = null;
             }
+            selectedFiles = [];
             selectedFile = null;
             fileInput.value = "";
             fileBadge.style.display = "none";
@@ -1241,7 +1253,7 @@
 
         // Gönderim Akışı (Otomatik Token + PoW + Upload)
         btnSubmit.addEventListener("click", async () => {
-            if (!selectedFile) return;
+            if (!selectedFiles || selectedFiles.length === 0) return;
 
             progressModal.style.display = "flex";
             modalStatus.textContent = "[POW-AUTH] GÜVENLİK ANAHTARI ALINIYOR...";
@@ -1262,10 +1274,15 @@
 
                 // 3. Belgeyi RAM kuyruğuna yükle
                 modalStatus.textContent = "[TRANSMIT] BELGE KASAYA AKTARILIYOR...";
-                modalSub.textContent = "AES-256 şifreli RAM transferi";
+                modalSub.textContent = selectedFiles.length > 1
+                    ? `${selectedFiles.length} dosya AES-256 şifreli aktarılıyor`
+                    : "AES-256 şifreli RAM transferi";
 
                 const formData = new FormData();
-                formData.append("file", selectedFile);
+                selectedFiles.forEach((f) => {
+                    formData.append("files", f);
+                });
+                formData.append("file", selectedFiles[0]);
                 formData.append("token", freshToken);
                 formData.append("pow_challenge", chalData.challenge);
                 formData.append("pow_nonce", nonce);

@@ -906,3 +906,194 @@ def test_app_state_public_url_from_env(monkeypatch) -> None:
     monkeypatch.setenv("ZEROPRINT_PUBLIC_URL", "https://tunnel.example.com/")
     st = AppState()
     assert st.public_base_url == "https://tunnel.example.com"
+
+
+def test_multi_file_upload_and_merge_files_field() -> None:
+    """Multi-file upload via 'files' form field merges in RAM to a single PDF job."""
+    from PIL import Image
+
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf1 = create_valid_pdf_bytes(num_pages=2)
+    pdf2 = create_valid_pdf_bytes(num_pages=3)
+    img = Image.new("RGB", (100, 100), color=(10, 20, 30))
+    png_buf = io.BytesIO()
+    img.save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    files = [
+        ("files", ("contract.pdf", pdf1, "application/pdf")),
+        ("files", ("addendum.pdf", pdf2, "application/pdf")),
+        ("files", ("id_card.png", png_bytes, "image/png")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "copies": 1,
+        "color": "true",
+        "page_range": "all",
+    }
+
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 200
+    res_data = res.json()
+    assert "job_id" in res_data
+    assert res_data["tag"] == "#01"
+    job_id = res_data["job_id"]
+
+    # Verify active jobs: single job with 6 total pages
+    jobs = client.get("/api/jobs").json()
+    assert len(jobs) == 1
+    assert jobs[0]["job_id"] == job_id
+    assert jobs[0]["tag"] == "#01"
+    assert jobs[0]["filename"] == "contract.pdf (+2 dosya)"
+    assert jobs[0]["pages"] == 6
+
+    # Print the merged job
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 200
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+    assert spooler.printed_pdf_jobs[0][1] == "contract.pdf (+2 dosya)"
+
+
+def test_multi_file_upload_with_file_field_list() -> None:
+    """Multi-file upload using multiple 'file' field entries merges in RAM."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf1 = create_valid_pdf_bytes(num_pages=1)
+    pdf2 = create_valid_pdf_bytes(num_pages=2)
+
+    files = [
+        ("file", ("part1.pdf", pdf1, "application/pdf")),
+        ("file", ("part2.pdf", pdf2, "application/pdf")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 200
+    job_id = res.json()["job_id"]
+
+    jobs = client.get("/api/jobs").json()
+    assert len(jobs) == 1
+    assert jobs[0]["job_id"] == job_id
+    assert jobs[0]["filename"] == "part1.pdf (+1 dosya)"
+    assert jobs[0]["pages"] == 3
+
+
+def test_multi_file_upload_combined_oversize_413() -> None:
+    """Multi-file upload exceeding combined 30MB limit must be rejected with 413."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    # 16 MB + 15 MB = 31 MB > 30 MB
+    chunk_16mb = b"%PDF-" + b"0" * (16 * 1024 * 1024)
+    chunk_15mb = b"%PDF-" + b"0" * (15 * 1024 * 1024)
+
+    files = [
+        ("files", ("big1.pdf", chunk_16mb, "application/pdf")),
+        ("files", ("big2.pdf", chunk_15mb, "application/pdf")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 413
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_multi_file_upload_unsupported_format_415() -> None:
+    """Multi-file upload containing non-PDF/image (e.g. text/docx) must return 415."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf = create_valid_pdf_bytes(1)
+    text_data = b"This is a text document not supported for merge"
+
+    files = [
+        ("files", ("doc.pdf", pdf, "application/pdf")),
+        ("files", ("notes.txt", text_data, "text/plain")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 415
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_multi_file_upload_disguised_exe_400() -> None:
+    """Multi-file upload containing executable signature must return 400."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf = create_valid_pdf_bytes(1)
+    fake_exe = b"MZ\x90\x00\x03\x00\x00\x00" + b"\x00" * 100
+
+    files = [
+        ("files", ("doc.pdf", pdf, "application/pdf")),
+        ("files", ("photo.png", fake_exe, "image/png")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 400
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_multi_file_upload_websocket_broadcast() -> None:
+    """Multi-file upload broadcasts job_added with merged pages to connected kiosk."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf1 = create_valid_pdf_bytes(num_pages=2)
+    pdf2 = create_valid_pdf_bytes(num_pages=1)
+
+    files = [
+        ("files", ("docA.pdf", pdf1, "application/pdf")),
+        ("files", ("docB.pdf", pdf2, "application/pdf")),
+    ]
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+
+    with client.websocket_connect("/ws/kiosk") as ws:
+        res = client.post("/api/upload", files=files, data=data)
+        assert res.status_code == 200
+
+        msg = ws.receive_json()
+        assert msg["event"] == "job_added"
+        assert msg["tag"] == res.json()["tag"]
+        assert msg["filename"] == "docA.pdf (+1 dosya)"
+        assert msg["pages"] == 3

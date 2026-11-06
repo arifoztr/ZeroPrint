@@ -572,7 +572,7 @@
             <span class="drop-spec">[PDF / PNG / JPG — MAX 30 MB]</span>
             <div class="drop-title">Belge veya Fotoğraf Seçin</div>
             <div class="drop-subtitle">Dosya seçmek için bu bloğa dokunun</div>
-            <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg">
+            <input type="file" id="file-input" multiple accept=".pdf,.png,.jpg,.jpeg">
             <div id="file-badge" class="file-selected-badge"></div>
         </div>
 
@@ -742,6 +742,7 @@
         // State
         const urlParams = new URLSearchParams(window.location.search);
         let token = urlParams.get("t");
+        let selectedFiles = [];
         let selectedFile = null;
         let copies = 1;
         let isColor = false;
@@ -778,8 +779,8 @@
         // File Selection Handlers
         dropArea.addEventListener("click", () => fileInput.click());
         fileInput.addEventListener("change", (e) => {
-            if (e.target.files.length > 0) {
-                handleFile(e.target.files[0]);
+            if (e.target.files && e.target.files.length > 0) {
+                handleFiles(e.target.files);
             }
         });
 
@@ -798,15 +799,25 @@
         });
 
         dropArea.addEventListener("drop", (e) => {
-            if (e.dataTransfer.files.length > 0) {
-                handleFile(e.dataTransfer.files[0]);
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFiles(e.dataTransfer.files);
             }
         });
 
-        function handleFile(file) {
-            selectedFile = file;
-            const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-            fileBadge.textContent = `[READY] ${file.name} (${sizeMb} MB)`;
+        function handleFiles(files) {
+            selectedFiles = Array.from(files || []);
+            if (selectedFiles.length === 0) return;
+            selectedFile = selectedFiles[0];
+
+            const totalBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
+            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+
+            if (selectedFiles.length > 1) {
+                fileBadge.textContent = `${selectedFiles.length} DOSYA SEÇİLDİ (TOPLAM: ${totalMb} MB)`;
+            } else {
+                const singleMb = (selectedFiles[0].size / (1024 * 1024)).toFixed(2);
+                fileBadge.textContent = `[READY] ${selectedFiles[0].name} (${singleMb} MB)`;
+            }
             fileBadge.style.display = "block";
             btnSubmit.disabled = false;
         }
@@ -851,7 +862,7 @@
 
         // Submit Flow
         btnSubmit.addEventListener("click", async () => {
-            if (!selectedFile) return;
+            if (!selectedFiles || selectedFiles.length === 0) return;
 
             // Show progress modal
             progressModal.style.display = "flex";
@@ -869,10 +880,15 @@
 
                 // 3. Upload File via FormData
                 modalStatus.textContent = "[TRANSMIT] BELGE RAM'E İLETİLİYOR...";
-                modalSub.textContent = "AES-256 şifreli bellek transferi";
+                modalSub.textContent = selectedFiles.length > 1
+                    ? `${selectedFiles.length} dosya AES-256 şifreli aktarılıyor`
+                    : "AES-256 şifreli bellek transferi";
 
                 const formData = new FormData();
-                formData.append("file", selectedFile);
+                selectedFiles.forEach((f) => {
+                    formData.append("files", f);
+                });
+                formData.append("file", selectedFiles[0]);
                 formData.append("token", token || "");
                 formData.append("pow_challenge", chalData.challenge);
                 formData.append("pow_nonce", nonce);
@@ -922,6 +938,7 @@
 
         // Reset
         btnReset.addEventListener("click", () => {
+            selectedFiles = [];
             selectedFile = null;
             fileInput.value = "";
             fileBadge.style.display = "none";
