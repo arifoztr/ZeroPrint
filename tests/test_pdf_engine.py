@@ -32,6 +32,7 @@ from core.pdf_engine import (
     MAX_PAGES,
     PdfPolicyError,
     extract_pages,
+    image_to_pdf_bytes,
     inspect_pdf,
     parse_page_range,
 )
@@ -446,3 +447,60 @@ class TestExtractPages:
         if metadata:
             assert metadata.get("/Title") is None
             assert metadata.get("/Author") is None
+
+
+def _make_test_image_bytes(
+    fmt: str = "PNG", size: tuple[int, int] = (120, 80)
+) -> bytes:
+    """Helper to generate an in-memory PNG or JPEG image using Pillow."""
+    from PIL import Image
+
+    img = Image.new("RGB", size, color=(40, 120, 200))
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+class TestImageToPdfBytes:
+    """Tests for in-RAM PNG/JPEG to A4 PDF conversion."""
+
+    def test_png_image_to_a4_pdf_bytes(self) -> None:
+        """Valid PNG bytes should convert in RAM to a 1-page A4 (595x842 pt) PDF."""
+        png_data = _make_test_image_bytes("PNG")
+        pdf_bytes = image_to_pdf_bytes(png_data)
+
+        assert inspect_pdf(pdf_bytes) == 1
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        assert len(reader.pages) == 1
+        box = reader.pages[0].mediabox
+        assert round(float(box.width)) == 595
+        assert round(float(box.height)) == 842
+
+    def test_jpeg_image_to_a4_pdf_bytes(self) -> None:
+        """Valid JPEG bytes should convert in RAM to a 1-page A4 (595x842 pt) PDF."""
+        jpg_data = _make_test_image_bytes("JPEG")
+        pdf_bytes = image_to_pdf_bytes(jpg_data)
+
+        assert inspect_pdf(pdf_bytes) == 1
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        assert len(reader.pages) == 1
+        box = reader.pages[0].mediabox
+        assert round(float(box.width)) == 595
+        assert round(float(box.height)) == 842
+
+    def test_bytearray_input_supported(self) -> None:
+        """image_to_pdf_bytes should accept bytearray input."""
+        png_data = bytearray(_make_test_image_bytes("PNG"))
+        pdf_bytes = image_to_pdf_bytes(png_data)
+        assert inspect_pdf(pdf_bytes) == 1
+
+    def test_empty_and_invalid_image_rejected(self) -> None:
+        """Empty, non-bytes, or corrupted image bytes must raise PdfPolicyError."""
+        with pytest.raises(PdfPolicyError, match="empty"):
+            image_to_pdf_bytes(b"")
+
+        with pytest.raises(PdfPolicyError, match="must be bytes or bytearray"):
+            image_to_pdf_bytes("invalid-type")  # type: ignore[arg-type]
+
+        with pytest.raises(PdfPolicyError, match="Failed to convert image"):
+            image_to_pdf_bytes(b"not a valid image stream at all")

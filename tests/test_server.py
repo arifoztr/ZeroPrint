@@ -30,7 +30,7 @@ class MockSpooler:
     def __init__(self, should_fail: bool = False) -> None:
         self.should_fail = should_fail
         self.printed_jobs: list[tuple[str, str, bytes]] = []
-        self.printed_pdf_jobs: list[tuple[str, str, bytes, bool, int]] = []
+        self.printed_pdf_jobs: list[tuple[str, str, bytes, bool, int, bool]] = []
 
     def list_printers(self) -> list[PrinterInfo]:
         return [
@@ -53,11 +53,12 @@ class MockSpooler:
         pdf_data: bytes | bytearray,
         color: bool = False,
         dpi: int = 200,
+        duplex: bool = False,
     ) -> None:
         if self.should_fail:
             raise RuntimeError("Spooler GDI print error")
         self.printed_pdf_jobs.append(
-            (printer_name, job_title, bytes(pdf_data), color, dpi)
+            (printer_name, job_title, bytes(pdf_data), color, dpi, duplex)
         )
 
 
@@ -327,12 +328,22 @@ def test_upload_bad_pow_403() -> None:
     token = state.qr_manager.current_token()
     ch = client.get("/api/challenge").json()
 
+    wrong_nonce = "completely_wrong_nonce"
+    idx = 0
+    while (
+        hashlib.sha256((ch["challenge"] + wrong_nonce).encode("utf-8")).digest()[0]
+        & 0x80
+        == 0
+    ):
+        idx += 1
+        wrong_nonce = f"completely_wrong_nonce_{idx}"
+
     pdf_bytes = create_valid_pdf_bytes(1)
     files = {"file": ("test.pdf", pdf_bytes, "application/pdf")}
     data = {
         "token": token,
         "pow_challenge": ch["challenge"],
-        "pow_nonce": "completely_wrong_nonce",
+        "pow_nonce": wrong_nonce,
     }
     res = client.post("/api/upload", files=files, data=data)
     assert res.status_code == 403
@@ -657,3 +668,154 @@ def test_convenience_redirects() -> None:
     res_mobile_bare = client.get("/mobile", follow_redirects=False)
     assert res_mobile_bare.status_code == 307
     assert res_mobile_bare.headers["location"] == "/client/mobile/index.html"
+
+
+def test_kiosk_qr_lan_ip_detection_and_mobile_url() -> None:
+    """GET /api/kiosk/qr includes mobile_url and lan_ip and rewrites localhost/127.0.0.1 to LAN IP."""
+    from unittest.mock import patch
+
+    from server.routes import get_local_lan_ip
+
+    _, state, _ = make_test_environment()
+    app = create_app(kiosk_manager=state.ws_manager)
+
+    with patch("server.routes.get_local_lan_ip", return_value="192.168.1.55"):
+        local_client = TestClient(app, base_url="http://127.0.0.1:8000")
+        res = local_client.get("/api/kiosk/qr")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["lan_ip"] == "192.168.1.55"
+        assert (
+            body["mobile_url"] == f"http://192.168.1.55:8000/mobile/?t={body['token']}"
+        )
+
+        localhost_client = TestClient(app, base_url="http://localhost:8000")
+        res2 = localhost_client.get("/api/kiosk/qr")
+        assert res2.status_code == 200
+        assert res2.json()["mobile_url"].startswith(
+            "http://192.168.1.55:8000/mobile/?t="
+        )
+
+    with patch("server.routes.socket.socket") as mock_sock:
+        mock_sock.side_effect = OSError("Network unreachable")
+        assert get_local_lan_ip() == "127.0.0.1"
+
+
+def test_upload_and_print_png_and_jpg_via_gdi_pdf() -> None:
+    """Uploading PNG/JPG sets pages=1 and printing converts to A4 PDF in RAM for print_pdf."""
+    from PIL import Image
+
+    from core.pdf_engine import inspect_pdf
+
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    # 1. PNG Upload & Print with duplex=True and color=True
+    img = Image.new("RGB", (100, 100), color=(255, 0, 0))
+    png_buf = io.BytesIO()
+    img.save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    res_png = client.post(
+        "/api/upload",
+        files={"file": ("photo.png", png_bytes, "image/png")},
+        data={
+            "token": token,
+            "pow_challenge": ch1["challenge"],
+            "pow_nonce": nonce1,
+            "copies": 1,
+            "color": "true",
+            "duplex": "true",
+        },
+    )
+    assert res_png.status_code == 200
+    png_job_id = res_png.json()["job_id"]
+
+    jobs = client.get("/api/jobs").json()
+    assert len(jobs) == 1
+    assert jobs[0]["pages"] == 1
+    assert jobs[0]["duplex"] is True
+
+    print_png = client.post(
+        f"/api/jobs/{png_job_id}/print", json={"printer": "DeskJet"}
+    )
+    assert print_png.status_code == 200
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert len(spooler.printed_jobs) == 0
+    printer, title, pdf_payload, color, _dpi, duplex = spooler.printed_pdf_jobs[0]
+    assert printer == "DeskJet"
+    assert title == "photo.png"
+    assert color is True
+    assert duplex is True
+    assert inspect_pdf(pdf_payload) == 1
+
+    # 2. JPG Upload & Print
+    jpg_buf = io.BytesIO()
+    img.save(jpg_buf, format="JPEG")
+    jpg_bytes = jpg_buf.getvalue()
+
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res_jpg = client.post(
+        "/api/upload",
+        files={"file": ("scan.jpg", jpg_bytes, "image/jpeg")},
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+        },
+    )
+    assert res_jpg.status_code == 200
+    jpg_job_id = res_jpg.json()["job_id"]
+
+    jobs2 = client.get("/api/jobs").json()
+    assert len(jobs2) == 1
+    assert jobs2[0]["pages"] == 1
+    assert jobs2[0]["duplex"] is False
+
+    print_jpg = client.post(
+        f"/api/jobs/{jpg_job_id}/print", json={"printer": "LaserJet"}
+    )
+    assert print_jpg.status_code == 200
+    assert len(spooler.printed_pdf_jobs) == 2
+    assert spooler.printed_pdf_jobs[1][0] == "LaserJet"
+    assert spooler.printed_pdf_jobs[1][1] == "scan.jpg"
+    assert spooler.printed_pdf_jobs[1][5] is False
+
+
+def test_duplex_pdf_upload_ws_and_print() -> None:
+    """Uploading PDF with duplex=True propagates duplex to WebSocket, /api/jobs, and print_pdf."""
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    with client.websocket_connect("/ws/kiosk") as ws:
+        pdf_bytes = create_valid_pdf_bytes(2)
+        res = client.post(
+            "/api/upload",
+            files={"file": ("duplex_doc.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+                "duplex": "true",
+            },
+        )
+        assert res.status_code == 200
+        job_id = res.json()["job_id"]
+
+        ws_msg = ws.receive_json()
+        assert ws_msg["event"] == "job_added"
+        assert ws_msg["duplex"] is True
+
+    jobs = client.get("/api/jobs").json()
+    assert len(jobs) == 1
+    assert jobs[0]["duplex"] is True
+
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 200
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][5] is True

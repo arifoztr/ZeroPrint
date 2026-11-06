@@ -258,6 +258,7 @@ class WindowsSpooler:
         pdf_data: bytes | bytearray,
         color: bool = False,
         dpi: int = 200,
+        duplex: bool = False,
     ) -> None:
         """Renders and prints a PDF document directly in RAM via Windows GDI.
 
@@ -272,6 +273,7 @@ class WindowsSpooler:
             pdf_data: In-memory binary PDF payload.
             color: If True, renders in RGB color space; otherwise grayscale (DeviceGray).
             dpi: Rendering resolution for rasterization (default: 200).
+            duplex: If True, requests double-sided (duplex) printing when supported.
 
         Raises:
             ValueError: If `pdf_data` is empty or `printer_name` is blank.

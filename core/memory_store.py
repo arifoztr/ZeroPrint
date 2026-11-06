@@ -28,6 +28,7 @@ class PrintJob:
     color: bool = False
     page_range: str = "all"
     file_type: str = ""
+    duplex: bool = False
 
     def shred(self) -> None:
         """
@@ -89,6 +90,7 @@ class EphemeralMemoryStore:
         page_range: str = "all",
         created_at: float | None = None,
         file_type: str = "",
+        duplex: bool = False,
     ) -> PrintJob:
         """
         Stores a new print job in volatile RAM memory.
@@ -101,6 +103,7 @@ class EphemeralMemoryStore:
             page_range: Page range specification (default 'all').
             created_at: Optional timestamp override (defaults to current time).
             file_type: Optional detected file type string.
+            duplex: Double-sided (duplex) printing requested (default False).
 
         Returns:
             The created PrintJob instance.
@@ -121,6 +124,7 @@ class EphemeralMemoryStore:
                 color=color,
                 page_range=page_range,
                 file_type=file_type,
+                duplex=duplex,
             )
             self._jobs[job_id] = job
             return job

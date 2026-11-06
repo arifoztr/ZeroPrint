@@ -333,3 +333,47 @@ def extract_pages(data: bytes | bytearray, page_range: str = "all") -> bytes:
         raise
     except Exception as e:
         raise PdfPolicyError(f"Failed to extract PDF pages: {e}") from e
+
+
+def image_to_pdf_bytes(image_data: bytes | bytearray) -> bytes:
+    """
+    Convert raw PNG or JPEG image bytes into a single-page A4 (595 x 842 pt) PDF in RAM.
+
+    Operates strictly in volatile memory (io.BytesIO / PyMuPDF stream) without writing
+    any temporary files to disk.
+
+    Args:
+        image_data: Raw image binary payload (PNG/JPEG).
+
+    Returns:
+        Bytes of the generated 1-page A4 PDF document.
+
+    Raises:
+        PdfPolicyError: If image_data is empty, not bytes/bytearray, or invalid image data.
+    """
+    if isinstance(image_data, (bytearray, memoryview)):
+        raw_bytes = bytes(image_data)
+    elif isinstance(image_data, bytes):
+        raw_bytes = image_data
+    else:
+        raise PdfPolicyError(
+            f"Image data must be bytes or bytearray, got {type(image_data).__name__}"
+        )
+
+    if not raw_bytes:
+        raise PdfPolicyError("Image data is empty (0 bytes)")
+
+    try:
+        import pymupdf
+
+        doc = pymupdf.open()
+        try:
+            page = doc.new_page(width=595, height=842)
+            page.insert_image(page.rect, stream=raw_bytes, keep_proportion=True)
+            return bytes(doc.tobytes())
+        finally:
+            doc.close()
+    except PdfPolicyError:
+        raise
+    except Exception as e:
+        raise PdfPolicyError(f"Failed to convert image to PDF in RAM: {e}") from e

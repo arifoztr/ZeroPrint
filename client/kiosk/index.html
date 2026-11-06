@@ -147,6 +147,80 @@
             box-shadow: 0 0 8px var(--accent-red);
         }
 
+        .price-config-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 0.35rem 0.75rem;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .price-item {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .price-input {
+            width: 58px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            color: var(--accent-yellow);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 700;
+            padding: 0.2rem 0.35rem;
+            border-radius: 5px;
+            text-align: right;
+            outline: none;
+        }
+
+        .price-input:focus {
+            border-color: var(--accent-cyan);
+        }
+
+        .btn-sound {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 0.42rem 0.75rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.82rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            transition: all 0.2s;
+        }
+
+        .btn-sound.active {
+            border-color: rgba(16, 185, 129, 0.5);
+            color: var(--accent-green);
+        }
+
+        .job-price-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.05rem;
+            font-weight: 700;
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-green);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            padding: 0.4rem 0.75rem;
+            border-radius: 8px;
+            white-space: nowrap;
+        }
+
+        .meta-pill.duplex-active {
+            border-color: rgba(6, 182, 212, 0.45);
+            color: var(--accent-cyan);
+        }
+
         /* Layout Grid */
         main {
             flex: 1;
@@ -509,6 +583,21 @@
         </div>
 
         <div class="header-actions">
+            <div class="price-config-wrap" title="Sayfa başı birim fiyatlar (Otomatik kaydedilir)">
+                <div class="price-item">
+                    <label for="price-bw">S/B ₺:</label>
+                    <input type="number" id="price-bw" class="price-input" step="0.25" min="0" value="1.50">
+                </div>
+                <div class="price-item">
+                    <label for="price-color">Renkli ₺:</label>
+                    <input type="number" id="price-color" class="price-input" step="0.50" min="0" value="5.00">
+                </div>
+            </div>
+
+            <button type="button" id="btn-sound-toggle" class="btn-sound active" title="Yeni iş geldiğinde zil çal">
+                🔔 Ses: Açık
+            </button>
+
             <div class="printer-selector-wrap">
                 <label for="printer-select">🖨️ Yazıcı:</label>
                 <select id="printer-select" class="printer-select">
@@ -555,7 +644,7 @@
                     </div>
                     <div class="instruction-item">
                         <span class="instruction-num">2</span>
-                        <span>Belgenizi seçin (PDF) ve kopya sayısını belirleyin.</span>
+                        <span>Belgenizi seçin (PDF, PNG veya JPG) ve ayarları belirleyin.</span>
                     </div>
                     <div class="instruction-item">
                         <span class="instruction-num">3</span>
@@ -595,6 +684,11 @@
         let qrTimerInterval = null;
         let ws = null;
         let selectedPrinter = "";
+        let cachedJobs = [];
+        let priceBw = parseFloat(localStorage.getItem("zeroprint_price_bw") ?? "1.50");
+        let priceColor = parseFloat(localStorage.getItem("zeroprint_price_color") ?? "5.00");
+        let soundEnabled = localStorage.getItem("zeroprint_sound_enabled") !== "false";
+        let audioCtx = null;
 
         // Elements
         const qrImg = document.getElementById("qr-img");
@@ -609,6 +703,101 @@
         const emptyQueueView = document.getElementById("empty-queue-view");
         const jobsList = document.getElementById("jobs-list");
         const btnRefreshQueue = document.getElementById("btn-refresh-queue");
+        const priceBwInput = document.getElementById("price-bw");
+        const priceColorInput = document.getElementById("price-color");
+        const btnSoundToggle = document.getElementById("btn-sound-toggle");
+
+        // Initialize Price & Sound Controls
+        if (isNaN(priceBw) || priceBw < 0) priceBw = 1.50;
+        if (isNaN(priceColor) || priceColor < 0) priceColor = 5.00;
+        priceBwInput.value = priceBw.toFixed(2);
+        priceColorInput.value = priceColor.toFixed(2);
+
+        function updateSoundButtonUI() {
+            if (soundEnabled) {
+                btnSoundToggle.textContent = "🔔 Ses: Açık";
+                btnSoundToggle.classList.add("active");
+            } else {
+                btnSoundToggle.textContent = "🔕 Ses: Kapalı";
+                btnSoundToggle.classList.remove("active");
+            }
+        }
+        updateSoundButtonUI();
+
+        priceBwInput.addEventListener("input", (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val >= 0) {
+                priceBw = val;
+                localStorage.setItem("zeroprint_price_bw", priceBw.toString());
+                renderJobs(cachedJobs);
+            }
+        });
+
+        priceColorInput.addEventListener("input", (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val >= 0) {
+                priceColor = val;
+                localStorage.setItem("zeroprint_price_color", priceColor.toString());
+                renderJobs(cachedJobs);
+            }
+        });
+
+        // Pure Web Audio API Two-Tone "Ding-Dong" Chime
+        function playNotificationSound() {
+            if (!soundEnabled) return;
+            try {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextClass) return;
+                if (!audioCtx) {
+                    audioCtx = new AudioContextClass();
+                }
+                if (audioCtx.state === "suspended") {
+                    audioCtx.resume();
+                }
+
+                const now = audioCtx.currentTime;
+
+                // First tone: "Ding" (G5 - 783.99 Hz)
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = "sine";
+                osc1.frequency.setValueAtTime(783.99, now);
+                gain1.gain.setValueAtTime(0.001, now);
+                gain1.gain.exponentialRampToValueAtTime(0.25, now + 0.02);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.36);
+
+                // Second tone: "Dong" (E5 - 659.25 Hz)
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = "sine";
+                osc2.frequency.setValueAtTime(659.25, now + 0.22);
+                gain2.gain.setValueAtTime(0.001, now + 0.22);
+                gain2.gain.exponentialRampToValueAtTime(0.25, now + 0.25);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start(now + 0.22);
+                osc2.stop(now + 0.76);
+            } catch (err) {
+                console.warn("Ses çalınamadı:", err);
+            }
+        }
+
+        btnSoundToggle.addEventListener("click", () => {
+            soundEnabled = !soundEnabled;
+            localStorage.setItem("zeroprint_sound_enabled", soundEnabled ? "true" : "false");
+            updateSoundButtonUI();
+            if (soundEnabled) {
+                playNotificationSound();
+                showToast("Sesli bildirim açıldı 🔔", "info");
+            } else {
+                showToast("Sesli bildirim kapatıldı 🔕", "info");
+            }
+        });
 
         // Toast Helper
         function showToast(message, type = "info") {
@@ -671,7 +860,7 @@
                 qrStepTotal = 45;
 
                 qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
-                const mobileUrl = `${window.location.origin}/mobile/?t=${currentToken}`;
+                const mobileUrl = data.mobile_url || `${window.location.origin}/mobile/?t=${currentToken}`;
                 mobileUrlText.textContent = mobileUrl;
                 mobileUrlText.title = mobileUrl;
             } catch (err) {
@@ -712,6 +901,7 @@
         }
 
         function renderJobs(jobs) {
+            cachedJobs = jobs;
             queueBadge.textContent = `${jobs.length} İş`;
             if (jobs.length === 0) {
                 emptyQueueView.style.display = "flex";
@@ -729,9 +919,15 @@
                 card.className = "job-card";
                 card.id = `job-${job.job_id}`;
 
+                const pagesCount = job.pages || 1;
+                const copiesCount = job.copies || 1;
                 const pagesText = job.pages ? `${job.pages} Sayfa` : "Belirsiz";
                 const colorText = job.color ? "Renkli" : "S/B";
+                const duplexText = job.duplex ? "Arkalı-Önlü" : "Tek Yön";
                 const ageText = `${job.age || 0}s önce`;
+
+                const unitPrice = job.color ? priceColor : priceBw;
+                const totalPrice = (pagesCount * copiesCount * unitPrice).toFixed(2);
 
                 card.innerHTML = `
                     <div class="job-left">
@@ -740,13 +936,15 @@
                             <div class="job-filename" title="${job.filename}">${job.filename}</div>
                             <div class="job-meta">
                                 <span class="meta-pill">${pagesText}</span>
-                                <span class="meta-pill">${job.copies || 1} Kopya</span>
+                                <span class="meta-pill">${copiesCount} Kopya</span>
                                 <span class="meta-pill">${colorText}</span>
+                                <span class="meta-pill ${job.duplex ? 'duplex-active' : ''}">${duplexText}</span>
                                 <span class="meta-pill">${ageText}</span>
                             </div>
                         </div>
                     </div>
                     <div class="job-actions">
+                        <div class="job-price-badge" title="Tahmini Baskı Ücreti (${pagesCount} syf × ${copiesCount} kopya × ₺${unitPrice.toFixed(2)})">₺${totalPrice}</div>
                         <button class="btn-print" onclick="printJob('${job.job_id}', '${job.tag}')">
                             🖨️ Yazdır
                         </button>
@@ -830,6 +1028,7 @@
                 try {
                     const data = JSON.parse(event.data);
                     if (data.event === "job_added") {
+                        playNotificationSound();
                         showToast(`Yeni belge geldi: ${data.tag} (${data.filename})`, "success");
                         fetchJobs();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {

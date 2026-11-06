@@ -396,9 +396,9 @@
     <div id="upload-view" class="card">
         <div id="drop-area" class="drop-area">
             <div class="drop-icon">📄</div>
-            <div class="drop-title">Belgenizi Seçin</div>
-            <div class="drop-subtitle">PDF dosyaları desteklenir (Maks. 30 MB)</div>
-            <input type="file" id="file-input" accept="application/pdf,.pdf">
+            <div class="drop-title">Belgenizi veya Fotoğrafınızı Seçin</div>
+            <div class="drop-subtitle">PDF, PNG veya JPG desteklenir (Maks. 30 MB)</div>
+            <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg">
             <div id="file-badge" class="file-selected-badge"></div>
         </div>
 
@@ -416,6 +416,14 @@
             <div class="toggle-group">
                 <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah-Beyaz</button>
                 <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">Baskı Yönü</label>
+            <div class="toggle-group">
+                <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yön</button>
+                <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı-Önlü (Çift Yön)</button>
             </div>
         </div>
 
@@ -539,6 +547,7 @@
         let selectedFile = null;
         let copies = 1;
         let isColor = false;
+        let isDuplex = false;
         let countdownTimer = null;
 
         // Elements
@@ -551,6 +560,8 @@
         const copiesVal = document.getElementById("copies-val");
         const btnColorBw = document.getElementById("btn-color-bw");
         const btnColorColor = document.getElementById("btn-color-color");
+        const btnDuplexSingle = document.getElementById("btn-duplex-single");
+        const btnDuplexDouble = document.getElementById("btn-duplex-double");
         const pageRangeInput = document.getElementById("page-range-input");
         const btnSubmit = document.getElementById("btn-submit");
         const uploadView = document.getElementById("upload-view");
@@ -628,6 +639,18 @@
             btnColorBw.classList.remove("active");
         });
 
+        // Duplex toggles
+        btnDuplexSingle.addEventListener("click", () => {
+            isDuplex = false;
+            btnDuplexSingle.classList.add("active");
+            btnDuplexDouble.classList.remove("active");
+        });
+        btnDuplexDouble.addEventListener("click", () => {
+            isDuplex = true;
+            btnDuplexDouble.classList.add("active");
+            btnDuplexSingle.classList.remove("active");
+        });
+
         // Submit Flow
         btnSubmit.addEventListener("click", async () => {
             if (!selectedFile) return;
@@ -657,6 +680,7 @@
                 formData.append("pow_nonce", nonce);
                 formData.append("copies", copies);
                 formData.append("color", isColor);
+                formData.append("duplex", isDuplex);
                 formData.append("page_range", pageRangeInput.value.trim() || "all");
 
                 const upRes = await fetch("/api/upload", {

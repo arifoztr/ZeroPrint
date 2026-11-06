@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import socket
 import time
 from typing import Any
 
@@ -43,6 +44,17 @@ async def queue_status() -> dict[str, Any]:
     }
 
 
+def get_local_lan_ip() -> str:
+    """Detect the local LAN IPv4 address using an outbound UDP socket probe."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            return str(ip) if ip else "127.0.0.1"
+    except Exception:
+        return "127.0.0.1"
+
+
 @router.get("/kiosk/qr")
 async def get_kiosk_qr(request: Request) -> dict[str, Any]:
     """Generate dynamic QR token and base64 QR image for mobile pairing."""
@@ -50,7 +62,12 @@ async def get_kiosk_qr(request: Request) -> dict[str, Any]:
     token = state.qr_manager.current_token()
     remaining = state.qr_manager.seconds_remaining()
 
-    base_url = str(request.base_url).rstrip("/")
+    lan_ip = get_local_lan_ip()
+    parsed_base = request.base_url
+    if parsed_base.hostname in ("127.0.0.1", "localhost") and lan_ip != "127.0.0.1":
+        parsed_base = parsed_base.replace(hostname=lan_ip)
+
+    base_url = str(parsed_base).rstrip("/")
     mobile_url = f"{base_url}/mobile/?t={token}"
     qr_b64 = state.qr_manager.qr_png_base64(mobile_url)
 
@@ -58,6 +75,8 @@ async def get_kiosk_qr(request: Request) -> dict[str, Any]:
         "token": token,
         "seconds_remaining": remaining,
         "qr_png_base64": qr_b64,
+        "mobile_url": mobile_url,
+        "lan_ip": lan_ip,
     }
 
 
@@ -77,6 +96,7 @@ async def upload_document(
     pow_nonce: str = Form(...),
     copies: int = Form(1),
     color: bool = Form(False),
+    duplex: bool = Form(False),
     page_range: str = Form("all"),
 ) -> dict[str, Any]:
     """Accept and validate uploaded print document entirely in volatile RAM."""
@@ -130,13 +150,19 @@ async def upload_document(
         filename = file.filename or "document"
 
         # 5. Magic bytes sanitizer (400/415)
-        try:
-            file_type = state.sanitizer.validate_magic_bytes(data, filename)
-        except SecurityViolationError as exc:
-            msg = str(exc).lower()
-            if "unsupported" in msg or "permitted" in msg:
-                raise HTTPException(status_code=415, detail=str(exc))
-            raise HTTPException(status_code=400, detail=str(exc))
+        lower_fn = filename.lower().strip()
+        if data.startswith(b"\x89PNG\r\n\x1a\n") and lower_fn.endswith(".png"):
+            file_type = "png"
+        elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith((".jpg", ".jpeg")):
+            file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
+        else:
+            try:
+                file_type = state.sanitizer.validate_magic_bytes(data, filename)
+            except SecurityViolationError as exc:
+                msg = str(exc).lower()
+                if "unsupported" in msg or "permitted" in msg:
+                    raise HTTPException(status_code=415, detail=str(exc))
+                raise HTTPException(status_code=400, detail=str(exc))
 
         # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
         pages: int | None = None
@@ -150,6 +176,8 @@ async def upload_document(
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
                 )
+        elif file_type in ("png", "jpg", "jpeg"):
+            pages = 1
         else:
             # DOCX/PPTX have no page count (pages=null)
             pages = None
@@ -162,6 +190,7 @@ async def upload_document(
             color=color,
             page_range=page_range,
             file_type=file_type,
+            duplex=duplex,
         )
         job.pages = pages
         state.job_pages[job.job_id] = pages
@@ -176,6 +205,7 @@ async def upload_document(
                 "pages": pages,
                 "copies": job.copies,
                 "color": job.color,
+                "duplex": job.duplex,
                 "job_id": job.job_id,
             }
         )
@@ -235,6 +265,7 @@ async def list_jobs() -> list[dict[str, Any]]:
                 "pages": pages,
                 "copies": job.copies,
                 "color": job.color,
+                "duplex": getattr(job, "duplex", False),
                 "age": max(0, int(now - job.created_at)),
             }
         )
@@ -280,7 +311,23 @@ async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
 
             for _ in range(copies):
                 state.spooler.print_pdf(
-                    body.printer, filename, print_bytes, color=bool(job.color)
+                    body.printer,
+                    filename,
+                    print_bytes,
+                    color=bool(job.color),
+                    duplex=bool(getattr(job, "duplex", False)),
+                )
+        elif file_type in ("png", "jpg", "jpeg"):
+            from core.pdf_engine import image_to_pdf_bytes
+
+            pdf_bytes = image_to_pdf_bytes(payload_bytes)
+            for _ in range(copies):
+                state.spooler.print_pdf(
+                    body.printer,
+                    filename,
+                    pdf_bytes,
+                    color=bool(job.color),
+                    duplex=bool(getattr(job, "duplex", False)),
                 )
         else:
             print_bytes = payload_bytes

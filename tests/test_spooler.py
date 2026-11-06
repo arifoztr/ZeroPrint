@@ -478,6 +478,34 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_dc.EndDoc.assert_called_once()
         mock_dc.DeleteDC.assert_called_once()
 
+    @patch("spooler.win_spooler.ImageWin")
+    @patch("spooler.win_spooler.win32ui")
+    def test_print_pdf_accepts_duplex_parameter(
+        self, mock_win32ui: MagicMock, mock_imagewin: MagicMock
+    ) -> None:
+        """print_pdf accepts optional duplex flag (True/False) and completes GDI lifecycle."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        buf = io.BytesIO()
+        writer.write(buf)
+        pdf_bytes = buf.getvalue()
+
+        mock_dc = MagicMock()
+        mock_dc.GetDeviceCaps.return_value = 1000
+        mock_win32ui.CreateDC.return_value = mock_dc
+
+        self.spooler.print_pdf(
+            printer_name="Duplex_Printer",
+            job_title="Duplex_Job",
+            pdf_data=pdf_bytes,
+            color=True,
+            dpi=200,
+            duplex=True,
+        )
+        mock_dc.StartDoc.assert_called_once_with("Duplex_Job")
+        mock_dc.EndDoc.assert_called_once()
+        mock_dc.DeleteDC.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
