@@ -3,25 +3,31 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZeroPrint — Kiosk Paneli</title>
+    <title>ZEROPRINT // SPOOLER OS & POS CONSOLE</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-base: #0b0f19;
-            --bg-surface: #121827;
-            --bg-card: #1a2236;
-            --bg-card-hover: #222d47;
-            --border: #2a3756;
-            --accent-cyan: #06b6d4;
-            --accent-cyan-glow: rgba(6, 182, 212, 0.25);
-            --accent-green: #10b981;
-            --accent-red: #ef4444;
-            --accent-yellow: #f59e0b;
-            --text-main: #f3f4f6;
-            --text-muted: #9ca3af;
-            --text-dim: #6b7280;
+            --bg-base: #0A0B0D;
+            --bg-panel: #111317;
+            --bg-row-hover: #161920;
+            --bg-input: #0D0F13;
+            --border-grid: #242832;
+            --border-subtle: #1B1E26;
+            --signal-orange: #FF5500;
+            --signal-orange-dim: rgba(255, 85, 0, 0.14);
+            --phosphor-green: #10B981;
+            --phosphor-green-dim: rgba(16, 185, 129, 0.14);
+            --amber-warn: #F59E0B;
+            --amber-warn-dim: rgba(245, 158, 11, 0.14);
+            --signal-red: #EF4444;
+            --signal-red-dim: rgba(239, 68, 68, 0.14);
+            --paper-white: #F3F4F6;
+            --text-secondary: #9CA3AF;
+            --text-muted: #646B78;
+            --font-mono: 'JetBrains Mono', monospace;
+            --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         }
 
         * {
@@ -31,518 +37,836 @@
         }
 
         body {
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: var(--font-sans);
             background-color: var(--bg-base);
-            color: var(--text-main);
+            color: var(--paper-white);
             min-height: 100vh;
             display: flex;
             flex-direction: column;
             overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
         }
 
-        /* Header */
-        header {
-            background-color: var(--bg-surface);
-            border-bottom: 1px solid var(--border);
-            padding: 1rem 2rem;
+        /* ==========================================================================
+           TOP TELEMETRY BAR (HARDWARE CONSOLE HEADER)
+           ========================================================================== */
+        header.telemetry-bar {
+            background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-grid);
+            height: 56px;
             display: flex;
-            align-items: center;
+            align-items: stretch;
             justify-content: space-between;
-            gap: 1.5rem;
+            user-select: none;
         }
 
-        .brand-container {
+        .telemetry-group {
             display: flex;
             align-items: center;
-            gap: 1rem;
         }
 
-        .brand-logo {
-            width: 42px;
-            height: 42px;
-            border-radius: 10px;
-            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+        .telemetry-cell {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0 1.15rem;
+            height: 100%;
+            border-right: 1px solid var(--border-grid);
+        }
+
+        .telemetry-group.right .telemetry-cell {
+            border-right: none;
+            border-left: 1px solid var(--border-grid);
+        }
+
+        .sys-mark {
+            width: 26px;
+            height: 26px;
+            background-color: var(--signal-orange);
+            color: #000000;
+            font-family: var(--font-mono);
+            font-weight: 700;
+            font-size: 0.9rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 24px;
-            font-weight: 700;
-            box-shadow: 0 0 16px var(--accent-cyan-glow);
-        }
-
-        .brand-title {
-            font-size: 1.4rem;
-            font-weight: 700;
             letter-spacing: -0.5px;
-            color: #fff;
         }
 
-        .brand-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            padding: 0.2rem 0.6rem;
-            border-radius: 20px;
-            background: rgba(6, 182, 212, 0.15);
-            color: var(--accent-cyan);
-            border: 1px solid rgba(6, 182, 212, 0.3);
+        .sys-title-block {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+        .sys-title {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            color: var(--paper-white);
+        }
+
+        .sys-subtitle {
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+        }
+
+        .tech-spec-tag {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 600;
+            padding: 0.2rem 0.5rem;
+            background-color: var(--bg-input);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-grid);
+            letter-spacing: 0.05em;
             text-transform: uppercase;
         }
 
-        .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 1.5rem;
-        }
-
-        .printer-selector-wrap {
+        /* Connection Status LED Module */
+        .conn-module {
             display: flex;
             align-items: center;
             gap: 0.5rem;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            padding: 0.4rem 0.8rem;
-            border-radius: 8px;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
         }
 
-        .printer-selector-wrap label {
-            font-size: 0.85rem;
-            color: var(--text-muted);
+        .led-indicator {
+            width: 8px;
+            height: 8px;
+            background-color: var(--phosphor-green);
+            display: inline-block;
         }
 
-        select.printer-select {
-            background: transparent;
-            color: #fff;
-            border: none;
-            outline: none;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.85rem;
-            cursor: pointer;
+        .led-indicator.offline {
+            background-color: var(--signal-red);
         }
 
-        select.printer-select option {
-            background-color: var(--bg-surface);
-            color: #fff;
-        }
-
-        .status-pill {
+        /* Unit Price Matrix */
+        .price-matrix {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
-            font-size: 0.82rem;
-            color: var(--text-muted);
-            font-family: 'JetBrains Mono', monospace;
+            gap: 0.85rem;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
         }
 
-        .status-dot {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background-color: var(--accent-green);
-            box-shadow: 0 0 8px var(--accent-green);
-            transition: all 0.3s;
-        }
-
-        .status-dot.offline {
-            background-color: var(--accent-red);
-            box-shadow: 0 0 8px var(--accent-red);
-        }
-
-        .price-config-wrap {
-            display: flex;
-            align-items: center;
-            gap: 0.65rem;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            padding: 0.35rem 0.75rem;
-            border-radius: 8px;
-            font-size: 0.82rem;
-            color: var(--text-muted);
-        }
-
-        .price-item {
-            display: flex;
-            align-items: center;
-            gap: 0.35rem;
-        }
-
-        .price-input {
-            width: 58px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            color: var(--accent-yellow);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.82rem;
-            font-weight: 700;
-            padding: 0.2rem 0.35rem;
-            border-radius: 5px;
-            text-align: right;
-            outline: none;
-        }
-
-        .price-input:focus {
-            border-color: var(--accent-cyan);
-        }
-
-        .btn-sound {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            padding: 0.42rem 0.75rem;
-            border-radius: 8px;
-            cursor: pointer;
-            font-family: inherit;
-            font-size: 0.82rem;
-            font-weight: 500;
+        .price-field {
             display: flex;
             align-items: center;
             gap: 0.4rem;
-            transition: all 0.2s;
         }
 
-        .btn-sound.active {
-            border-color: rgba(16, 185, 129, 0.5);
-            color: var(--accent-green);
+        .price-field label {
+            color: var(--text-secondary);
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
         }
 
-        .job-price-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 1.05rem;
+        .hw-num-input {
+            width: 64px;
+            height: 30px;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--amber-warn);
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
             font-weight: 700;
-            background: rgba(16, 185, 129, 0.15);
-            color: var(--accent-green);
-            border: 1px solid rgba(16, 185, 129, 0.4);
-            padding: 0.4rem 0.75rem;
-            border-radius: 8px;
+            padding: 0 0.4rem;
+            text-align: right;
+            outline: none;
+            border-radius: 0;
+        }
+
+        .hw-num-input:focus {
+            border-color: var(--signal-orange);
+            background-color: #000000;
+        }
+
+        /* Hardware Console Buttons & Selects */
+        .hw-btn {
+            height: 32px;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--paper-white);
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            padding: 0 0.75rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            text-transform: uppercase;
+            border-radius: 0;
             white-space: nowrap;
         }
 
-        .meta-pill.duplex-active {
-            border-color: rgba(6, 182, 212, 0.45);
-            color: var(--accent-cyan);
+        .hw-btn:hover {
+            background-color: var(--bg-row-hover);
+            border-color: var(--text-secondary);
         }
 
-        /* Layout Grid */
-        main {
+        .hw-btn:active {
+            background-color: var(--border-grid);
+        }
+
+        .hw-btn.sound-toggle.active {
+            border-color: var(--phosphor-green);
+            color: var(--phosphor-green);
+            background-color: var(--phosphor-green-dim);
+        }
+
+        .hw-btn.sound-toggle:not(.active) {
+            color: var(--text-muted);
+        }
+
+        .printer-module {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .printer-label {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            letter-spacing: 0.04em;
+        }
+
+        .hw-select {
+            height: 32px;
+            background-color: var(--bg-input);
+            color: var(--paper-white);
+            border: 1px solid var(--border-grid);
+            padding: 0 0.65rem;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            font-weight: 500;
+            outline: none;
+            cursor: pointer;
+            border-radius: 0;
+            min-width: 190px;
+        }
+
+        .hw-select:focus {
+            border-color: var(--signal-orange);
+        }
+
+        .hw-select option {
+            background-color: var(--bg-panel);
+            color: var(--paper-white);
+        }
+
+        /* ==========================================================================
+           SWISS GRID WORKSPACE LAYOUT
+           ========================================================================== */
+        main.workspace-grid {
             flex: 1;
             display: grid;
-            grid-template-columns: 380px 1fr;
-            gap: 1.5rem;
-            padding: 1.5rem 2rem;
-            max-width: 1600px;
+            grid-template-columns: 390px 1fr;
+            min-height: calc(100vh - 56px);
             width: 100%;
-            margin: 0 auto;
         }
 
-        @media (max-width: 1024px) {
-            main {
+        @media (max-width: 1120px) {
+            header.telemetry-bar {
+                height: auto;
+                flex-wrap: wrap;
+            }
+            .telemetry-cell {
+                padding: 0.6rem 0.85rem;
+            }
+            main.workspace-grid {
                 grid-template-columns: 1fr;
             }
         }
 
-        /* Panels */
-        .panel {
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            padding: 1.5rem;
+        .console-panel {
+            background-color: var(--bg-panel);
             display: flex;
             flex-direction: column;
         }
 
-        .panel-header {
+        .console-panel.left-gateway {
+            border-right: 1px solid var(--border-grid);
+            background-color: var(--bg-base);
+        }
+
+        .panel-header-bar {
+            height: 44px;
+            padding: 0 1.25rem;
+            background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-grid);
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 1.25rem;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 0.85rem;
         }
 
-        .panel-title {
-            font-size: 1.15rem;
-            font-weight: 600;
+        .panel-code-title {
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: var(--paper-white);
+            text-transform: uppercase;
             display: flex;
             align-items: center;
             gap: 0.5rem;
         }
 
-        /* QR Station */
-        .qr-card {
+        .panel-code-prefix {
+            color: var(--signal-orange);
+        }
+
+        /* ==========================================================================
+           LEFT PANEL: SYS.01 // GATEWAY & TERMINALS
+           ========================================================================== */
+        .gateway-section {
+            padding: 1.25rem;
+            border-bottom: 1px solid var(--border-grid);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .section-sub-label {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 0.85rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .optical-qr-box {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            padding: 1.25rem;
             display: flex;
             flex-direction: column;
             align-items: center;
-            text-align: center;
-            flex: 1;
-            justify-content: center;
         }
 
         .qr-frame {
-            background: #ffffff;
-            padding: 1rem;
-            border-radius: 16px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-            margin-bottom: 1.25rem;
-            position: relative;
-            min-width: 240px;
-            min-height: 240px;
+            background-color: #FFFFFF;
+            padding: 0.75rem;
+            border: 2px solid var(--paper-white);
+            width: 224px;
+            height: 224px;
             display: flex;
             align-items: center;
             justify-content: center;
-        }
-
-        .qr-frame img {
-            width: 220px;
-            height: 220px;
-            display: block;
-        }
-
-        .qr-timer-bar {
-            width: 100%;
-            height: 6px;
-            background: var(--bg-card);
-            border-radius: 3px;
-            overflow: hidden;
-            margin-bottom: 0.75rem;
-        }
-
-        .qr-timer-fill {
-            height: 100%;
-            width: 100%;
-            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
-            transition: width 1s linear;
-        }
-
-        .qr-timer-text {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.82rem;
-            color: var(--text-muted);
             margin-bottom: 1rem;
         }
 
-        .manual-url-box {
+        .qr-frame img {
+            width: 200px;
+            height: 200px;
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        .qr-progress-track {
             width: 100%;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 0.6rem 0.8rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.75rem;
-            color: var(--accent-cyan);
-            word-break: break-all;
+            height: 2px;
+            background-color: var(--border-grid);
+            overflow: hidden;
+            margin-bottom: 0.65rem;
+        }
+
+        .qr-progress-bar {
+            height: 100%;
+            width: 100%;
+            background-color: var(--signal-orange);
+            transition: width 1s linear;
+        }
+
+        .qr-telemetry-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+        }
+
+        .qr-timer-val {
+            color: var(--paper-white);
+            font-weight: 700;
+        }
+
+        /* Terminal Endpoint Blocks */
+        .terminal-block {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            padding: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .terminal-block:last-child {
+            margin-bottom: 0;
+        }
+
+        .terminal-block-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.45rem;
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .terminal-address-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 0.5rem;
         }
 
-        .btn-copy {
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            padding: 0.3rem 0.6rem;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 0.75rem;
-            font-family: inherit;
-            white-space: nowrap;
+        .terminal-url {
+            font-family: var(--font-mono);
+            font-size: 0.73rem;
+            color: var(--paper-white);
+            word-break: break-all;
+            text-decoration: none;
+            line-height: 1.35;
         }
 
-        .btn-copy:hover {
-            background: var(--border);
+        .terminal-url.station-link {
+            color: var(--phosphor-green);
+            font-weight: 600;
         }
 
-        .instructions-list {
-            margin-top: 1.25rem;
-            width: 100%;
+        .terminal-url.station-link:hover {
+            text-decoration: underline;
+        }
+
+        .terminal-btn-group {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            flex-shrink: 0;
+        }
+
+        .hw-btn-sm {
+            height: 26px;
+            padding: 0 0.55rem;
+            font-size: 0.68rem;
+        }
+
+        /* Session Telemetry Counters */
+        .telemetry-counters-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1px;
+            background-color: var(--border-grid);
+            border: 1px solid var(--border-grid);
+        }
+
+        .counter-module {
+            background-color: var(--bg-panel);
+            padding: 0.85rem 1rem;
             display: flex;
             flex-direction: column;
-            gap: 0.6rem;
-            text-align: left;
-            font-size: 0.82rem;
+            gap: 0.35rem;
+        }
+
+        .counter-label {
+            font-family: var(--font-mono);
+            font-size: 0.64rem;
+            font-weight: 600;
             color: var(--text-muted);
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
         }
 
-        .instruction-item {
-            display: flex;
-            align-items: center;
-            gap: 0.6rem;
-        }
-
-        .instruction-num {
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background: var(--border);
-            color: #fff;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.7rem;
+        .counter-value {
+            font-family: var(--font-mono);
+            font-size: 1.65rem;
             font-weight: 700;
+            line-height: 1;
+            letter-spacing: -0.03em;
         }
 
-        /* Queue Table & Cards */
-        .queue-container {
+        .counter-value.printed {
+            color: var(--phosphor-green);
+        }
+
+        .counter-value.wiped {
+            color: var(--signal-orange);
+        }
+
+        /* Protocol Steps */
+        .protocol-steps {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+        }
+
+        .protocol-row {
+            display: flex;
+            align-items: baseline;
+            gap: 0.6rem;
+            line-height: 1.4;
+        }
+
+        .protocol-idx {
+            color: var(--signal-orange);
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        /* ==========================================================================
+           RIGHT PANEL: SPOOL.02 // ACTIVE PRINT QUEUE
+           ========================================================================== */
+        .spool-panel {
+            background-color: var(--bg-base);
             display: flex;
             flex-direction: column;
             flex: 1;
         }
 
-        .queue-count-badge {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            padding: 0.2rem 0.6rem;
-            border-radius: 12px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.8rem;
-            color: var(--accent-cyan);
+        .spool-count-tag {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 0.15rem 0.55rem;
+            background-color: var(--signal-orange-dim);
+            color: var(--signal-orange);
+            border: 1px solid var(--signal-orange);
+            letter-spacing: 0.05em;
         }
 
-        .empty-queue {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
+        /* Spooler Column Headers */
+        .spool-table-header {
+            display: grid;
+            grid-template-columns: 88px 1fr 120px 130px 210px;
             align-items: center;
-            justify-content: center;
+            height: 34px;
+            padding: 0 1.25rem;
+            background-color: var(--bg-input);
+            border-bottom: 1px solid var(--border-grid);
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            user-select: none;
+        }
+
+        .col-right {
+            text-align: right;
+        }
+
+        .col-center {
             text-align: center;
-            color: var(--text-dim);
-            padding: 3rem;
         }
 
-        .empty-icon {
-            font-size: 3.5rem;
-            margin-bottom: 1rem;
-            opacity: 0.4;
-        }
-
-        .jobs-list {
+        /* Spooler Rows List */
+        .spool-rows-container {
             display: flex;
             flex-direction: column;
-            gap: 0.85rem;
+            flex: 1;
             overflow-y: auto;
         }
 
-        .job-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 1rem 1.25rem;
+        .spool-row {
+            display: grid;
+            grid-template-columns: 88px 1fr 120px 130px 210px;
+            align-items: center;
+            padding: 0.85rem 1.25rem;
+            background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-grid);
+            gap: 0.75rem;
+            transition: background-color 0.1s ease;
+        }
+
+        .spool-row:hover {
+            background-color: var(--bg-row-hover);
+        }
+
+        /* Column 1: Sequence Tag (#A7 / #01) */
+        .spool-tag-cell {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            transition: transform 0.15s, border-color 0.15s;
         }
 
-        .job-card:hover {
-            border-color: var(--accent-cyan);
-            transform: translateY(-2px);
-        }
-
-        .job-left {
-            display: flex;
-            align-items: center;
-            gap: 1.2rem;
-        }
-
-        .job-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 1.4rem;
+        .spool-tag-block {
+            font-family: var(--font-mono);
+            font-size: 1.2rem;
             font-weight: 700;
-            background: rgba(6, 182, 212, 0.15);
-            color: var(--accent-cyan);
-            border: 1px solid var(--accent-cyan);
-            padding: 0.4rem 0.8rem;
-            border-radius: 8px;
-            min-width: 75px;
+            color: #000000;
+            background-color: var(--paper-white);
+            border: 1px solid var(--paper-white);
+            padding: 0.35rem 0.6rem;
+            min-width: 68px;
             text-align: center;
+            letter-spacing: -0.02em;
         }
 
-        .job-details {
+        /* Column 2: Document & Technical Specs */
+        .spool-doc-cell {
             display: flex;
             flex-direction: column;
-            gap: 0.3rem;
+            gap: 0.4rem;
+            min-width: 0;
+            padding-right: 0.75rem;
         }
 
-        .job-filename {
-            font-size: 1.05rem;
+        .spool-filename {
+            font-family: var(--font-sans);
+            font-size: 0.95rem;
             font-weight: 600;
-            color: #fff;
-            max-width: 320px;
+            color: var(--paper-white);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
 
-        .job-meta {
+        .spool-specs-bar {
             display: flex;
             align-items: center;
-            gap: 0.8rem;
-            font-size: 0.8rem;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 600;
+        }
+
+        .spec-chip {
+            padding: 0.12rem 0.4rem;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+
+        .spec-chip.cmyk {
+            color: var(--signal-orange);
+            border-color: var(--signal-orange);
+            background-color: var(--signal-orange-dim);
+        }
+
+        .spec-chip.mono {
+            color: var(--paper-white);
+        }
+
+        .spec-chip.duplex {
+            color: var(--phosphor-green);
+            border-color: var(--phosphor-green);
+            background-color: var(--phosphor-green-dim);
+        }
+
+        /* Column 3: TTL Countdown */
+        .spool-ttl-cell {
+            font-family: var(--font-mono);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.15rem;
+        }
+
+        .ttl-badge {
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--phosphor-green);
+            letter-spacing: 0.02em;
+        }
+
+        .ttl-badge.warn {
+            color: var(--amber-warn);
+        }
+
+        .ttl-badge.critical {
+            color: var(--signal-red);
+            animation: pulseCritical 0.9s infinite alternate;
+        }
+
+        .ttl-sub {
+            font-size: 0.62rem;
             color: var(--text-muted);
-            font-family: 'JetBrains Mono', monospace;
+            text-transform: uppercase;
         }
 
-        .meta-pill {
-            background: var(--bg-surface);
-            padding: 0.15rem 0.45rem;
-            border-radius: 4px;
-            border: 1px solid var(--border);
+        @keyframes pulseCritical {
+            from { opacity: 1; }
+            to { opacity: 0.35; }
         }
 
-        .job-actions {
+        /* Column 4: POS Amount */
+        .spool-price-cell {
+            text-align: right;
+            font-family: var(--font-mono);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 0.1rem;
+        }
+
+        .pos-amount {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--paper-white);
+            letter-spacing: -0.02em;
+        }
+
+        .pos-formula {
+            font-size: 0.62rem;
+            color: var(--text-muted);
+        }
+
+        /* Column 5: Operator Actions */
+        .spool-actions-cell {
             display: flex;
             align-items: center;
-            gap: 0.6rem;
+            justify-content: flex-end;
+            gap: 0.45rem;
         }
 
         .btn-print {
-            background: linear-gradient(135deg, #06b6d4, #0284c7);
-            color: #fff;
-            border: none;
-            padding: 0.65rem 1.25rem;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 0.95rem;
+            height: 36px;
+            padding: 0 0.85rem;
+            background-color: var(--phosphor-green);
+            color: #000000;
+            border: 1px solid var(--phosphor-green);
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
             cursor: pointer;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            transition: all 0.2s;
-            box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
+            text-transform: uppercase;
+            border-radius: 0;
+            white-space: nowrap;
         }
 
         .btn-print:hover {
-            filter: brightness(1.15);
-            transform: scale(1.02);
+            background-color: #34D399;
+            border-color: #34D399;
         }
 
         .btn-print:disabled {
-            opacity: 0.5;
+            opacity: 0.4;
             cursor: not-allowed;
-            filter: grayscale(1);
         }
 
         .btn-cancel {
-            background: transparent;
-            color: var(--accent-red);
-            border: 1px solid rgba(239, 68, 68, 0.4);
-            padding: 0.65rem 0.9rem;
-            border-radius: 8px;
+            height: 36px;
+            padding: 0 0.7rem;
+            background-color: transparent;
+            color: var(--signal-red);
+            border: 1px solid var(--signal-red);
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
             cursor: pointer;
-            font-size: 0.85rem;
-            transition: all 0.2s;
+            text-transform: uppercase;
+            border-radius: 0;
+            white-space: nowrap;
         }
 
         .btn-cancel:hover {
-            background: rgba(239, 68, 68, 0.15);
+            background-color: var(--signal-red);
+            color: #000000;
         }
 
-        /* Toast Container */
-        #toast-container {
+        /* Empty Spool State */
+        .empty-spool-state {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 4rem 2rem;
+            text-align: center;
+            color: var(--text-muted);
+            user-select: none;
+        }
+
+        .empty-spool-box {
+            border: 1px solid var(--border-grid);
+            background-color: var(--bg-panel);
+            padding: 2.5rem 3rem;
+            max-width: 460px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .empty-spool-code {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            letter-spacing: 0.1em;
+            padding: 0.25rem 0.6rem;
+            border: 1px solid var(--border-grid);
+            background-color: var(--bg-input);
+        }
+
+        .empty-spool-title {
+            font-family: var(--font-mono);
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--paper-white);
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        .empty-spool-desc {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        @media (max-width: 900px) {
+            .spool-table-header {
+                display: none;
+            }
+            .spool-row {
+                grid-template-columns: 1fr;
+                gap: 0.6rem;
+            }
+            .spool-price-cell,
+            .spool-actions-cell {
+                align-items: flex-start;
+                justify-content: flex-start;
+                text-align: left;
+            }
+        }
+
+        /* ==========================================================================
+           INDUSTRIAL TOAST NOTIFICATIONS
+           ========================================================================== */
+        .toast-stack {
             position: fixed;
-            bottom: 2rem;
-            right: 2rem;
+            bottom: 1.25rem;
+            right: 1.25rem;
             display: flex;
             flex-direction: column;
             gap: 0.5rem;
@@ -550,145 +874,294 @@
         }
 
         .toast {
-            background: var(--bg-card);
-            border: 1px solid var(--accent-cyan);
-            color: #fff;
-            padding: 0.9rem 1.4rem;
-            border-radius: 10px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            border-left: 3px solid var(--signal-orange);
+            color: var(--paper-white);
+            padding: 0.75rem 1rem;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
             display: flex;
             align-items: center;
-            gap: 0.75rem;
-            font-size: 0.92rem;
-            animation: slideIn 0.25s ease-out;
+            gap: 0.65rem;
+            min-width: 300px;
+            max-width: 440px;
         }
 
-        .toast.success { border-color: var(--accent-green); }
-        .toast.error { border-color: var(--accent-red); }
+        .toast.success {
+            border-left-color: var(--phosphor-green);
+        }
 
-        @keyframes slideIn {
-            from { transform: translateX(100%); opacity: 0; }
-            to { transform: translateX(0); opacity: 1; }
+        .toast.error {
+            border-left-color: var(--signal-red);
+        }
+
+        .toast-tag {
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            flex-shrink: 0;
+        }
+
+        .toast.success .toast-tag {
+            color: var(--phosphor-green);
+        }
+
+        .toast.error .toast-tag {
+            color: var(--signal-red);
+        }
+
+        .toast.info .toast-tag {
+            color: var(--signal-orange);
+        }
+
+        .svg-icon {
+            width: 14px;
+            height: 14px;
+            stroke: currentColor;
+            stroke-width: 1.5;
+            fill: none;
+            flex-shrink: 0;
         }
     </style>
 </head>
 <body>
-    <header>
-        <div class="brand-container">
-            <div class="brand-logo">Z</div>
-            <div>
-                <h1 class="brand-title">ZeroPrint Kiosk</h1>
+    <!-- TOP TELEMETRY BAR -->
+    <header class="telemetry-bar">
+        <div class="telemetry-group left">
+            <div class="telemetry-cell">
+                <div class="sys-mark">ZP</div>
+                <div class="sys-title-block">
+                    <h1 class="sys-title">ZEROPRINT // SPOOLER OS</h1>
+                    <span class="sys-subtitle">INDUSTRIAL POS &amp; PRINT CONSOLE</span>
+                </div>
             </div>
-            <span class="brand-badge">Sıfır-İzli / In-RAM</span>
+            <div class="telemetry-cell">
+                <span class="tech-spec-tag">RAM-ONLY AES-256-GCM</span>
+            </div>
+            <div class="telemetry-cell">
+                <div class="conn-module" id="connBadgeWrap">
+                    <span id="connBadge" class="led-indicator"></span>
+                    <span id="ws-dot" style="display:none;"></span>
+                    <span id="connText">ONLINE // WS-READY</span>
+                    <span id="ws-status" style="display:none;"></span>
+                </div>
+            </div>
         </div>
 
-        <div class="header-actions">
-            <div class="price-config-wrap" title="Sayfa başı birim fiyatlar (Otomatik kaydedilir)">
-                <div class="price-item">
-                    <label for="price-bw">S/B ₺:</label>
-                    <input type="number" id="price-bw" class="price-input" step="0.25" min="0" value="1.50">
-                </div>
-                <div class="price-item">
-                    <label for="price-color">Renkli ₺:</label>
-                    <input type="number" id="price-color" class="price-input" step="0.50" min="0" value="5.00">
+        <div class="telemetry-group right">
+            <!-- Unit Price Matrix -->
+            <div class="telemetry-cell" title="Sayfa başı birim fiyat matrisi (Otomatik kaydedilir)">
+                <div class="price-matrix">
+                    <div class="price-field">
+                        <label for="priceBwInput">S/B ₺</label>
+                        <input type="number" id="priceBwInput" class="hw-num-input" step="0.25" min="0" value="1.50">
+                        <input type="hidden" id="price-bw" value="1.50">
+                    </div>
+                    <div class="price-field">
+                        <label for="priceColorInput">RENKLİ ₺</label>
+                        <input type="number" id="priceColorInput" class="hw-num-input" step="0.50" min="0" value="5.00">
+                        <input type="hidden" id="price-color" value="5.00">
+                    </div>
                 </div>
             </div>
 
-            <button type="button" id="btn-sound-toggle" class="btn-sound active" title="Yeni iş geldiğinde zil çal">
-                🔔 Ses: Açık
-            </button>
-
-            <div class="printer-selector-wrap">
-                <label for="printer-select">🖨️ Yazıcı:</label>
-                <select id="printer-select" class="printer-select">
-                    <option value="">Yazıcılar taranıyor...</option>
-                </select>
+            <!-- Audio Alert Switch -->
+            <div class="telemetry-cell">
+                <button type="button" id="btnSoundToggle" class="hw-btn sound-toggle active" title="Yeni iş geldiğinde sesli uyarı ver">
+                    [AUDIO: ON]
+                </button>
+                <button type="button" id="btn-sound-toggle" style="display:none;"></button>
             </div>
 
-            <div class="status-pill">
-                <span id="ws-dot" class="status-dot"></span>
-                <span id="ws-status">Bağlı</span>
+            <!-- Hardware Printer Selector -->
+            <div class="telemetry-cell">
+                <div class="printer-module">
+                    <label for="printerSelect" class="printer-label">[PRN]</label>
+                    <select id="printerSelect" class="hw-select">
+                        <option value="">TARANIYOR...</option>
+                    </select>
+                    <select id="printer-select" style="display:none;"></select>
+                    <button type="button" id="btnRefreshPrinters" class="hw-btn hw-btn-sm" title="Yazıcı Listesini Yenile">
+                        <svg class="svg-icon" viewBox="0 0 24 24">
+                            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                            <polyline points="21 3 21 9 15 9" />
+                        </svg>
+                        SYNC
+                    </button>
+                </div>
             </div>
         </div>
     </header>
 
-    <main>
-        <!-- Sol: Dinamik QR İstasyonu -->
-        <section class="panel">
-            <div class="panel-header">
-                <h2 class="panel-title">📱 Belge Yükleme İstasyonu</h2>
-                <span class="brand-badge">Dinamik Token</span>
+    <!-- MAIN SWISS GRID WORKSPACE -->
+    <main class="workspace-grid">
+        <!-- LEFT PANEL: SYS.01 // GATEWAY & TERMINALS -->
+        <aside class="console-panel left-gateway">
+            <div class="panel-header-bar">
+                <h2 class="panel-code-title">
+                    <span class="panel-code-prefix">SYS.01 //</span> GATEWAY &amp; TERMINALS
+                </h2>
+                <span class="tech-spec-tag">HMAC-TOTP</span>
             </div>
 
-            <div class="qr-card">
-                <div class="qr-frame">
-                    <img id="qr-img" src="" alt="QR Kod Yükleniyor...">
+            <!-- Dynamic Optical QR Area -->
+            <div class="gateway-section">
+                <div class="section-sub-label">
+                    <span>OPTICAL PAIRING MATRIX</span>
+                    <span>[STEP: 45S]</span>
                 </div>
-
-                <div class="qr-timer-bar">
-                    <div id="qr-timer-fill" class="qr-timer-fill"></div>
-                </div>
-                <div class="qr-timer-text">
-                    Yenilenmeye kalan süre: <span id="qr-timer-sec">--</span>s
-                </div>
-
-                <div class="manual-url-box">
-                    <span id="mobile-url-text">http://...</span>
-                    <button id="btn-copy-url" class="btn-copy">Kopyala</button>
-                </div>
-
-                <div class="manual-url-box" style="margin-top: 0.6rem; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.08);">
-                    <div style="text-align: left; display: flex; flex-direction: column; gap: 0.15rem;">
-                        <span style="font-size: 0.68rem; color: var(--text-muted); font-family: 'Outfit', sans-serif;">💻 Müşteri Laptopu (2. Ekran) Adresi:</span>
-                        <span id="station-url-text" style="color: var(--accent-green); font-weight: 600;">http://.../station/</span>
+                <div id="qrContainer" class="optical-qr-box">
+                    <div class="qr-frame">
+                        <img id="qr-img" src="" alt="QR MATRIX">
                     </div>
-                    <div style="display: flex; gap: 0.35rem;">
-                        <button id="btn-copy-station" class="btn-copy" title="Adresi Kopyala">Kopyala</button>
-                        <button id="btn-open-station" class="btn-copy" title="Yeni Sekmede Aç">Aç ↗</button>
+                    <div class="qr-progress-track">
+                        <div id="qrProgress" class="qr-progress-bar"></div>
+                        <div id="qr-timer-fill" style="display:none;"></div>
                     </div>
-                </div>
-
-                <div class="instructions-list">
-                    <div class="instruction-item">
-                        <span class="instruction-num">1</span>
-                        <span>Telefonunuzun kamerasıyla QR kodu taratın.</span>
-                    </div>
-                    <div class="instruction-item">
-                        <span class="instruction-num">2</span>
-                        <span>Belgenizi seçin (PDF, PNG veya JPG) ve ayarları belirleyin.</span>
-                    </div>
-                    <div class="instruction-item">
-                        <span class="instruction-num">3</span>
-                        <span>Aldığınız <strong>#Sıra</strong> kodunu buradan basılmak üzere takip edin.</span>
+                    <div class="qr-telemetry-row">
+                        <span>TOKEN ROTATION TTL</span>
+                        <span id="qrTimerText" class="qr-timer-val">--s</span>
+                        <span id="qr-timer-sec" style="display:none;">--</span>
                     </div>
                 </div>
             </div>
-        </section>
 
-        <!-- Sağ: Aktif Baskı Kuyruğu -->
-        <section class="panel queue-container">
-            <div class="panel-header">
-                <div style="display: flex; align-items: center; gap: 0.75rem;">
-                    <h2 class="panel-title">📋 Canlı Baskı Kuyruğu</h2>
-                    <span id="queue-badge" class="queue-count-badge">0 İş</span>
+            <!-- Network Terminal Endpoints -->
+            <div class="gateway-section">
+                <div class="section-sub-label">
+                    <span>TERMINAL ENDPOINTS</span>
+                    <span>[LAN / TUNNEL]</span>
                 </div>
-                <button id="btn-refresh-queue" class="btn-copy">Yenile ⟳</button>
+
+                <!-- Mobile Upload Gateway URL -->
+                <div class="terminal-block">
+                    <div class="terminal-block-header">
+                        <span>MOBILE GATEWAY URI</span>
+                        <span>[PORT: 8000]</span>
+                    </div>
+                    <div class="terminal-address-row">
+                        <span id="mobile-url-text" class="terminal-url">http://...</span>
+                        <div class="terminal-btn-group">
+                            <button type="button" id="btn-copy-url" class="hw-btn hw-btn-sm">KOPYALA</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Customer Station (2nd Screen) URL -->
+                <div class="terminal-block">
+                    <div class="terminal-block-header">
+                        <span>CUSTOMER STATION (2. EKRAN)</span>
+                        <span>[E-DEVLET / WEB]</span>
+                    </div>
+                    <div class="terminal-address-row">
+                        <a id="stationUrlLink" href="/station/" target="_blank" rel="noopener" class="terminal-url station-link">http://.../station/</a>
+                        <span id="station-url-text" style="display:none;">http://.../station/</span>
+                        <div class="terminal-btn-group">
+                            <button type="button" id="btnCopyStationUrl" class="hw-btn hw-btn-sm" title="İstasyon Adresini Kopyala">KOPYALA</button>
+                            <button type="button" id="btn-copy-station" style="display:none;"></button>
+                            <button type="button" id="btnOpenStation" class="hw-btn hw-btn-sm" title="İstasyonu Yeni Sekmede Aç">AÇ [↗]</button>
+                            <button type="button" id="btn-open-station" style="display:none;"></button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <div id="empty-queue-view" class="empty-queue">
-                <div class="empty-icon">🖨️</div>
-                <h3>Bekleyen baskı işi yok</h3>
-                <p>Müşteriler QR kodu okutarak belge yüklediğinde işler anlık olarak burada belirir.</p>
+            <!-- Session Telemetry Counters -->
+            <div class="gateway-section">
+                <div class="section-sub-label">
+                    <span>SESSION TELEMETRY</span>
+                    <span>[VOLATILE RAM]</span>
+                </div>
+                <div class="telemetry-counters-grid">
+                    <div class="counter-module">
+                        <span class="counter-label">BASILAN İŞ [PRINTED]</span>
+                        <span id="statPrinted" class="counter-value printed">0</span>
+                    </div>
+                    <div class="counter-module">
+                        <span class="counter-label">BELLEK İMHA [WIPED]</span>
+                        <span id="statWiped" class="counter-value wiped">0</span>
+                    </div>
+                </div>
             </div>
 
-            <div id="jobs-list" class="jobs-list" style="display: none;"></div>
+            <!-- Operator Protocol Reference -->
+            <div class="gateway-section" style="border-bottom: none;">
+                <div class="section-sub-label">
+                    <span>OPERATION PROTOCOL</span>
+                    <span>[ZERO-TRACE]</span>
+                </div>
+                <div class="protocol-steps">
+                    <div class="protocol-row">
+                        <span class="protocol-idx">01.</span>
+                        <span>Müşteri optik QR matrisini okutur veya 2. Ekran terminalini kullanır.</span>
+                    </div>
+                    <div class="protocol-row">
+                        <span class="protocol-idx">02.</span>
+                        <span>PoW doğrulaması sonrası belge doğrudan şifreli RAM tamponuna alınır.</span>
+                    </div>
+                    <div class="protocol-row">
+                        <span class="protocol-idx">03.</span>
+                        <span>Baskı tamamlandığında veya 180sn TTL sonunda veri sıfırlanarak imha edilir.</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- RIGHT PANEL: SPOOL.02 // ACTIVE PRINT QUEUE -->
+        <section class="console-panel spool-panel">
+            <div class="panel-header-bar">
+                <div style="display: flex; align-items: center; gap: 0.85rem;">
+                    <h2 class="panel-code-title">
+                        <span class="panel-code-prefix">SPOOL.02 //</span> ACTIVE PRINT QUEUE
+                    </h2>
+                    <span id="queueCountBadge" class="spool-count-tag">0 İŞ</span>
+                    <span id="queue-badge" style="display:none;">0 İş</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <button type="button" id="btn-refresh-queue" class="hw-btn hw-btn-sm">
+                        <svg class="svg-icon" viewBox="0 0 24 24">
+                            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                            <polyline points="21 3 21 9 15 9" />
+                        </svg>
+                        KUYRUĞU YENİLE
+                    </button>
+                </div>
+            </div>
+
+            <!-- Industrial Data Table Column Header -->
+            <div class="spool-table-header">
+                <div>SIRA KODU</div>
+                <div>BELGE &amp; TEKNİK SPEKLER</div>
+                <div>BELLEK TTL</div>
+                <div class="col-right">TUTAR (POS)</div>
+                <div class="col-right">OPERATÖR AKSİYONU</div>
+            </div>
+
+            <!-- Empty Queue State -->
+            <div id="emptyState" class="empty-spool-state">
+                <div id="empty-queue-view" class="empty-spool-box">
+                    <span class="empty-spool-code">[SPOOLER STATUS // IDLE]</span>
+                    <h3 class="empty-spool-title">BEKLEYEN BASKI İŞİ YOK</h3>
+                    <p class="empty-spool-desc">
+                        RAM kuyruğu boş. Müşteri terminallerinden (QR veya İstasyon) gönderilen belgeler anlık olarak bu tabloya düşer.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Active Spooler Rows -->
+            <div id="jobList" class="spool-rows-container" style="display: none;"></div>
+            <div id="jobs-list" style="display: none;"></div>
         </section>
     </main>
 
-    <div id="toast-container"></div>
+    <!-- TOAST NOTIFICATIONS -->
+    <div id="toastContainer" class="toast-stack"></div>
+    <div id="toast-container" class="toast-stack" style="display:none;"></div>
 
     <script>
-        // State
+        // =========================================================================
+        // STATE & TELEMETRY COUNTERS
+        // =========================================================================
         let currentToken = null;
         let qrTimeRemaining = 45;
         let qrStepTotal = 45;
@@ -696,43 +1169,97 @@
         let ws = null;
         let selectedPrinter = "";
         let cachedJobs = [];
+        const JOB_TTL_SECONDS = 180;
+
         let priceBw = parseFloat(localStorage.getItem("zeroprint_price_bw") ?? "1.50");
         let priceColor = parseFloat(localStorage.getItem("zeroprint_price_color") ?? "5.00");
         let soundEnabled = localStorage.getItem("zeroprint_sound_enabled") !== "false";
         let audioCtx = null;
 
-        // Elements
-        const qrImg = document.getElementById("qr-img");
-        const qrTimerFill = document.getElementById("qr-timer-fill");
-        const qrTimerSec = document.getElementById("qr-timer-sec");
-        const mobileUrlText = document.getElementById("mobile-url-text");
-        const btnCopyUrl = document.getElementById("btn-copy-url");
-        const stationUrlText = document.getElementById("station-url-text");
-        const btnCopyStation = document.getElementById("btn-copy-station");
-        const btnOpenStation = document.getElementById("btn-open-station");
-        const printerSelect = document.getElementById("printer-select");
+        let sessionPrintedCount = parseInt(sessionStorage.getItem("zeroprint_stat_printed") ?? "0", 10);
+        let sessionWipedCount = parseInt(sessionStorage.getItem("zeroprint_stat_wiped") ?? "0", 10);
+
+        // =========================================================================
+        // DOM ELEMENTS (Primary Specification IDs + Legacy Alias Sync)
+        // =========================================================================
+        const connBadge = document.getElementById("connBadge");
+        const connText = document.getElementById("connText");
         const wsDot = document.getElementById("ws-dot");
         const wsStatus = document.getElementById("ws-status");
-        const queueBadge = document.getElementById("queue-badge");
-        const emptyQueueView = document.getElementById("empty-queue-view");
-        const jobsList = document.getElementById("jobs-list");
-        const btnRefreshQueue = document.getElementById("btn-refresh-queue");
-        const priceBwInput = document.getElementById("price-bw");
-        const priceColorInput = document.getElementById("price-color");
-        const btnSoundToggle = document.getElementById("btn-sound-toggle");
 
-        // Initialize Price & Sound Controls
+        const priceBwInput = document.getElementById("priceBwInput");
+        const priceColorInput = document.getElementById("priceColorInput");
+        const legacyPriceBw = document.getElementById("price-bw");
+        const legacyPriceColor = document.getElementById("price-color");
+
+        const btnSoundToggle = document.getElementById("btnSoundToggle");
+        const printerSelect = document.getElementById("printerSelect");
+        const btnRefreshPrinters = document.getElementById("btnRefreshPrinters");
+
+        const qrContainer = document.getElementById("qrContainer");
+        const qrImg = document.getElementById("qr-img");
+        const qrProgress = document.getElementById("qrProgress");
+        const qrTimerText = document.getElementById("qrTimerText");
+        const qrTimerSec = document.getElementById("qr-timer-sec");
+
+        const mobileUrlText = document.getElementById("mobile-url-text");
+        const btnCopyUrl = document.getElementById("btn-copy-url");
+
+        const stationUrlLink = document.getElementById("stationUrlLink");
+        const stationUrlText = document.getElementById("station-url-text");
+        const btnCopyStationUrl = document.getElementById("btnCopyStationUrl");
+        const btnOpenStation = document.getElementById("btnOpenStation");
+
+        const statPrinted = document.getElementById("statPrinted");
+        const statWiped = document.getElementById("statWiped");
+
+        const queueCountBadge = document.getElementById("queueCountBadge");
+        const queueBadge = document.getElementById("queue-badge");
+        const emptyState = document.getElementById("emptyState");
+        const jobList = document.getElementById("jobList");
+        const btnRefreshQueue = document.getElementById("btn-refresh-queue");
+        const toastContainer = document.getElementById("toastContainer");
+
+        // =========================================================================
+        // XSS PROTECTION HELPER
+        // =========================================================================
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return "";
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // =========================================================================
+        // INITIALIZE TELEMETRY & CONTROLS
+        // =========================================================================
         if (isNaN(priceBw) || priceBw < 0) priceBw = 1.50;
         if (isNaN(priceColor) || priceColor < 0) priceColor = 5.00;
+        if (isNaN(sessionPrintedCount) || sessionPrintedCount < 0) sessionPrintedCount = 0;
+        if (isNaN(sessionWipedCount) || sessionWipedCount < 0) sessionWipedCount = 0;
+
         priceBwInput.value = priceBw.toFixed(2);
         priceColorInput.value = priceColor.toFixed(2);
+        if (legacyPriceBw) legacyPriceBw.value = priceBw.toFixed(2);
+        if (legacyPriceColor) legacyPriceColor.value = priceColor.toFixed(2);
+
+        function updateTelemetryCounters() {
+            statPrinted.textContent = String(sessionPrintedCount);
+            statWiped.textContent = String(sessionWipedCount);
+            sessionStorage.setItem("zeroprint_stat_printed", String(sessionPrintedCount));
+            sessionStorage.setItem("zeroprint_stat_wiped", String(sessionWipedCount));
+        }
+        updateTelemetryCounters();
 
         function updateSoundButtonUI() {
             if (soundEnabled) {
-                btnSoundToggle.textContent = "🔔 Ses: Açık";
+                btnSoundToggle.textContent = "[AUDIO: ON]";
                 btnSoundToggle.classList.add("active");
             } else {
-                btnSoundToggle.textContent = "🔕 Ses: Kapalı";
+                btnSoundToggle.textContent = "[AUDIO: OFF]";
                 btnSoundToggle.classList.remove("active");
             }
         }
@@ -742,8 +1269,9 @@
             const val = parseFloat(e.target.value);
             if (!isNaN(val) && val >= 0) {
                 priceBw = val;
+                if (legacyPriceBw) legacyPriceBw.value = priceBw.toFixed(2);
                 localStorage.setItem("zeroprint_price_bw", priceBw.toString());
-                renderJobs(cachedJobs);
+                renderQueue(cachedJobs);
             }
         });
 
@@ -751,12 +1279,15 @@
             const val = parseFloat(e.target.value);
             if (!isNaN(val) && val >= 0) {
                 priceColor = val;
+                if (legacyPriceColor) legacyPriceColor.value = priceColor.toFixed(2);
                 localStorage.setItem("zeroprint_price_color", priceColor.toString());
-                renderJobs(cachedJobs);
+                renderQueue(cachedJobs);
             }
         });
 
-        // Pure Web Audio API Two-Tone "Ding-Dong" Chime
+        // =========================================================================
+        // WEB AUDIO API CHIME (SYNTHESIZED TWO-TONE)
+        // =========================================================================
         function playNotificationSound() {
             if (!soundEnabled) return;
             try {
@@ -771,7 +1302,7 @@
 
                 const now = audioCtx.currentTime;
 
-                // First tone: "Ding" (G5 - 783.99 Hz)
+                // First tone: G5 (783.99 Hz)
                 const osc1 = audioCtx.createOscillator();
                 const gain1 = audioCtx.createGain();
                 osc1.type = "sine";
@@ -784,7 +1315,7 @@
                 osc1.start(now);
                 osc1.stop(now + 0.36);
 
-                // Second tone: "Dong" (E5 - 659.25 Hz)
+                // Second tone: E5 (659.25 Hz)
                 const osc2 = audioCtx.createOscillator();
                 const gain2 = audioCtx.createGain();
                 osc2.type = "sine";
@@ -797,7 +1328,7 @@
                 osc2.start(now + 0.22);
                 osc2.stop(now + 0.76);
             } catch (err) {
-                console.warn("Ses çalınamadı:", err);
+                console.warn("Audio synthesis error:", err);
             }
         }
 
@@ -807,42 +1338,47 @@
             updateSoundButtonUI();
             if (soundEnabled) {
                 playNotificationSound();
-                showToast("Sesli bildirim açıldı 🔔", "info");
+                showToast("SESLİ BİLDİRİM AKTİF [AUDIO: ON]", "info");
             } else {
-                showToast("Sesli bildirim kapatıldı 🔕", "info");
+                showToast("SESLİ BİLDİRİM DEVRE DIŞI [AUDIO: OFF]", "info");
             }
         });
 
-        // Toast Helper
+        // =========================================================================
+        // INDUSTRIAL TOAST NOTIFICATION
+        // =========================================================================
         function showToast(message, type = "info") {
-            const container = document.getElementById("toast-container");
             const toast = document.createElement("div");
             toast.className = `toast ${type}`;
-            toast.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span> <span>${message}</span>`;
-            container.appendChild(toast);
+            const label = type === "success" ? "[OK]" : type === "error" ? "[ERR]" : "[SYS]";
+            toast.innerHTML = `<span class="toast-tag">${label}</span><span>${escapeHtml(message)}</span>`;
+            toastContainer.appendChild(toast);
             setTimeout(() => {
-                toast.style.opacity = '0';
-                setTimeout(() => toast.remove(), 300);
+                toast.style.opacity = "0";
+                setTimeout(() => toast.remove(), 250);
             }, 3500);
         }
 
-        // Fetch Printers
-        async function loadPrinters() {
+        // =========================================================================
+        // PRINTER DISCOVERY & SELECTION
+        // =========================================================================
+        async function fetchPrinters() {
             try {
                 const res = await fetch("/api/printers");
-                if (!res.ok) throw new Error("Yazıcılar alınamadı");
+                if (!res.ok) throw new Error("Yazıcı listesi alınamadı");
                 const printers = await res.json();
                 printerSelect.innerHTML = "";
-                
+
                 if (printers.length === 0) {
-                    printerSelect.innerHTML = `<option value="">Yazıcı Bulunamadı</option>`;
+                    printerSelect.innerHTML = `<option value="">[YAZICI BULUNAMADI]</option>`;
+                    selectedPrinter = "";
                     return;
                 }
 
                 printers.forEach(p => {
                     const opt = document.createElement("option");
                     opt.value = p.name;
-                    opt.textContent = p.name + (p.is_default ? " (Varsayılan)" : "");
+                    opt.textContent = p.name + (p.is_default ? " [DEFAULT]" : "");
                     if (p.is_default) {
                         opt.selected = true;
                         selectedPrinter = p.name;
@@ -854,39 +1390,55 @@
                     selectedPrinter = printers[0].name;
                 }
             } catch (err) {
-                console.error("Yazıcı listeleme hatası:", err);
+                console.error("Printer discovery error:", err);
+                showToast("Yazıcı tarama hatası", "error");
             }
         }
+        const loadPrinters = fetchPrinters;
 
         printerSelect.addEventListener("change", (e) => {
             selectedPrinter = e.target.value;
         });
 
-        // Load Dynamic QR
+        btnRefreshPrinters.addEventListener("click", async () => {
+            await fetchPrinters();
+            showToast("YAZICI DONANIM LİSTESİ SENKRONİZE EDİLDİ", "info");
+        });
+
+        // =========================================================================
+        // DYNAMIC QR & GATEWAY ENDPOINTS
+        // =========================================================================
         async function fetchQR() {
             try {
                 const res = await fetch("/api/kiosk/qr");
                 if (!res.ok) throw new Error("QR alınamadı");
                 const data = await res.json();
-                
+
                 currentToken = data.token;
                 qrTimeRemaining = data.seconds_remaining || 45;
                 qrStepTotal = 45;
 
                 qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
+                qrTimerText.textContent = `${qrTimeRemaining}s`;
+                if (qrTimerSec) qrTimerSec.textContent = String(qrTimeRemaining);
+
+                const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
+                qrProgress.style.width = `${pct}%`;
+
                 const mobileUrl = data.mobile_url || `${window.location.origin}/mobile/?t=${currentToken}`;
                 mobileUrlText.textContent = mobileUrl;
                 mobileUrlText.title = mobileUrl;
 
                 const stationUrl = data.station_url || `${window.location.origin}/station/`;
-                stationUrlText.textContent = stationUrl;
-                stationUrlText.title = stationUrl;
+                stationUrlLink.textContent = stationUrl;
+                stationUrlLink.href = stationUrl;
+                stationUrlLink.title = stationUrl;
+                if (stationUrlText) stationUrlText.textContent = stationUrl;
             } catch (err) {
-                console.error("QR yükleme hatası:", err);
+                console.error("QR fetch error:", err);
             }
         }
 
-        // QR Timer Countdown Loop
         function startQRCountdown() {
             if (qrTimerInterval) clearInterval(qrTimerInterval);
             qrTimerInterval = setInterval(() => {
@@ -894,112 +1446,149 @@
                 if (qrTimeRemaining <= 0) {
                     fetchQR();
                 } else {
-                    qrTimerSec.textContent = qrTimeRemaining;
+                    qrTimerText.textContent = `${qrTimeRemaining}s`;
+                    if (qrTimerSec) qrTimerSec.textContent = String(qrTimeRemaining);
                     const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
-                    qrTimerFill.style.width = pct + "%";
+                    qrProgress.style.width = `${pct}%`;
                 }
             }, 1000);
         }
 
         btnCopyUrl.addEventListener("click", () => {
             navigator.clipboard.writeText(mobileUrlText.textContent);
-            showToast("Mobil yükleme bağlantısı panoya kopyalandı!", "success");
+            showToast("MOBİL YÜKLEME ADRESİ KOPYALANDI", "success");
         });
 
-        btnCopyStation.addEventListener("click", () => {
-            navigator.clipboard.writeText(stationUrlText.textContent);
-            showToast("Müşteri Laptopu (2. Ekran) adresi kopyalandı!", "success");
+        btnCopyStationUrl.addEventListener("click", () => {
+            navigator.clipboard.writeText(stationUrlLink.textContent);
+            showToast("MÜŞTERİ İSTASYONU ADRESİ KOPYALANDI", "success");
         });
 
         btnOpenStation.addEventListener("click", () => {
-            window.open(stationUrlText.textContent || "/station/", "_blank");
+            window.open(stationUrlLink.href || "/station/", "_blank");
         });
 
-        // Load Jobs Queue
+        // =========================================================================
+        // ACTIVE SPOOLER QUEUE MANAGEMENT
+        // =========================================================================
         async function fetchJobs() {
             try {
                 const res = await fetch("/api/jobs");
-                if (!res.ok) throw new Error("İş kuyruğu alınamadı");
+                if (!res.ok) throw new Error("Kuyruk alınamadı");
                 const jobs = await res.json();
-                renderJobs(jobs);
+                renderQueue(jobs);
             } catch (err) {
-                console.error("Kuyruk alma hatası:", err);
+                console.error("Queue fetch error:", err);
             }
         }
 
-        function renderJobs(jobs) {
-            cachedJobs = jobs;
-            queueBadge.textContent = `${jobs.length} İş`;
-            if (jobs.length === 0) {
-                emptyQueueView.style.display = "flex";
-                jobsList.style.display = "none";
-                jobsList.innerHTML = "";
+        function renderQueue(jobs) {
+            cachedJobs = Array.isArray(jobs) ? jobs : [];
+            queueCountBadge.textContent = `${cachedJobs.length} İŞ`;
+            if (queueBadge) queueBadge.textContent = `${cachedJobs.length} İş`;
+
+            if (cachedJobs.length === 0) {
+                emptyState.style.display = "flex";
+                jobList.style.display = "none";
+                jobList.innerHTML = "";
                 return;
             }
 
-            emptyQueueView.style.display = "none";
-            jobsList.style.display = "flex";
-            jobsList.innerHTML = "";
+            emptyState.style.display = "none";
+            jobList.style.display = "flex";
+            jobList.innerHTML = "";
 
-            jobs.forEach(job => {
-                const card = document.createElement("div");
-                card.className = "job-card";
-                card.id = `job-${job.job_id}`;
+            cachedJobs.forEach(job => {
+                const row = document.createElement("div");
+                row.className = "spool-row";
+                row.id = `job-${escapeHtml(job.job_id)}`;
 
                 const pagesCount = job.pages || 1;
                 const copiesCount = job.copies || 1;
-                const pagesText = job.pages ? `${job.pages} Sayfa` : "Belirsiz";
-                const colorText = job.color ? "Renkli" : "S/B";
-                const duplexText = job.duplex ? "Arkalı-Önlü" : "Tek Yön";
-                const ageText = `${job.age || 0}s önce`;
+                const totalSheets = pagesCount * copiesCount;
+                const pagesLabel = job.pages ? `${pagesCount} SYF` : "BELİRSİZ";
+                const colorSpec = job.color ? "[CMYK]" : "[MONO]";
+                const duplexSpec = job.duplex ? "[2-YÜZ]" : "[1-YÜZ]";
+                const rangeSpec = job.page_range && job.page_range !== "all"
+                    ? `[ARALIK: ${escapeHtml(job.page_range)}]`
+                    : "[ARALIK: TÜMÜ]";
+
+                const ageSec = Number(job.age || 0);
+                const ttlRemaining = Math.max(0, JOB_TTL_SECONDS - ageSec);
+                let ttlClass = "";
+                if (ttlRemaining <= 30) {
+                    ttlClass = "critical";
+                } else if (ttlRemaining <= 60) {
+                    ttlClass = "warn";
+                }
 
                 const unitPrice = job.color ? priceColor : priceBw;
                 const totalPrice = (pagesCount * copiesCount * unitPrice).toFixed(2);
 
-                card.innerHTML = `
-                    <div class="job-left">
-                        <div class="job-tag">${job.tag || '#---'}</div>
-                        <div class="job-details">
-                            <div class="job-filename" title="${job.filename}">${job.filename}</div>
-                            <div class="job-meta">
-                                <span class="meta-pill">${pagesText}</span>
-                                <span class="meta-pill">${copiesCount} Kopya</span>
-                                <span class="meta-pill">${colorText}</span>
-                                <span class="meta-pill ${job.duplex ? 'duplex-active' : ''}">${duplexText}</span>
-                                <span class="meta-pill">${ageText}</span>
-                            </div>
+                const safeJobId = escapeHtml(job.job_id);
+                const safeTag = escapeHtml(job.tag || "#---");
+                const safeFilename = escapeHtml(job.filename || "belge.pdf");
+
+                row.innerHTML = `
+                    <div class="spool-tag-cell">
+                        <div class="spool-tag-block">${safeTag}</div>
+                    </div>
+                    <div class="spool-doc-cell">
+                        <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
+                        <div class="spool-specs-bar">
+                            <span class="spec-chip ${job.color ? 'cmyk' : 'mono'}">${colorSpec}</span>
+                            <span class="spec-chip ${job.duplex ? 'duplex' : ''}">${duplexSpec}</span>
+                            <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${totalSheets} YAPRAK]</span>
+                            <span class="spec-chip">${rangeSpec}</span>
                         </div>
                     </div>
-                    <div class="job-actions">
-                        <div class="job-price-badge" title="Tahmini Baskı Ücreti (${pagesCount} syf × ${copiesCount} kopya × ₺${unitPrice.toFixed(2)})">₺${totalPrice}</div>
-                        <button class="btn-print" onclick="printJob('${job.job_id}', '${job.tag}')">
-                            🖨️ Yazdır
+                    <div class="spool-ttl-cell">
+                        <span class="ttl-badge ${ttlClass}">${ttlRemaining}s</span>
+                        <span class="ttl-sub">TTL // ${ageSec}s ÖNCE</span>
+                    </div>
+                    <div class="spool-price-cell">
+                        <span class="pos-amount">₺${totalPrice}</span>
+                        <span class="pos-formula">${totalSheets} &times; ₺${unitPrice.toFixed(2)}</span>
+                    </div>
+                    <div class="spool-actions-cell">
+                        <button type="button" class="btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
+                            [ YAZDIR ]
                         </button>
-                        <button class="btn-cancel" onclick="cancelJob('${job.job_id}')" title="İptal et & RAM'den sil">
-                            Sil
+                        <button type="button" class="btn-cancel" data-job-id="${safeJobId}" title="İptal Et ve RAM'den İmha Et">
+                            [ İMHA ]
                         </button>
                     </div>
                 `;
-                jobsList.appendChild(card);
+
+                const printBtn = row.querySelector(".btn-print");
+                const cancelBtn = row.querySelector(".btn-cancel");
+
+                printBtn.addEventListener("click", () => printJob(job.job_id, job.tag));
+                cancelBtn.addEventListener("click", () => cancelJob(job.job_id));
+
+                jobList.appendChild(row);
             });
         }
+        const renderJobs = renderQueue;
 
-        // Print Trigger
+        // =========================================================================
+        // PRINT & SHRED ACTIONS
+        // =========================================================================
         window.printJob = async function(jobId, tag) {
             if (!selectedPrinter) {
-                showToast("Lütfen önce bir yazıcı seçin!", "error");
+                showToast("LÜTFEN ÖNCE HEDEF YAZICI SEÇİN", "error");
                 return;
             }
 
-            const btn = document.querySelector(`#job-${jobId} .btn-print`);
+            const btn = document.querySelector(`#job-${CSS.escape(jobId)} .btn-print`);
             if (btn) {
                 btn.disabled = true;
-                btn.textContent = "Yazdırılıyor...";
+                btn.textContent = "[ BASILIYOR... ]";
             }
 
             try {
-                showToast(`${tag} yazıcıya gönderiliyor (${selectedPrinter})...`, "info");
-                const res = await fetch(`/api/jobs/${jobId}/print`, {
+                showToast(`${tag} SPOOLER'A AKTARILIYOR (${selectedPrinter})...`, "info");
+                const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/print`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ printer: selectedPrinter })
@@ -1007,48 +1596,57 @@
 
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || "Yazdırma başarısız");
+                    throw new Error(err.detail || "Spooler yazdırma hatası");
                 }
 
-                showToast(`✅ ${tag} başarıyla basıldı & RAM'den imha edildi!`, "success");
+                sessionPrintedCount++;
+                sessionWipedCount++;
+                updateTelemetryCounters();
+
+                showToast(`${tag} BASILDI VE RAM'DEN İMHA EDİLDİ`, "success");
                 fetchJobs();
             } catch (err) {
-                showToast(`Yazdırma hatası: ${err.message}`, "error");
+                showToast(`YAZDIRMA HATASI: ${err.message}`, "error");
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = "🖨️ Yazdır";
+                    btn.textContent = "[ YAZDIR ]";
                 }
             }
         };
 
-        // Cancel Job
         window.cancelJob = async function(jobId) {
             try {
-                const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+                const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
                 if (res.ok) {
-                    showToast("İş iptal edildi ve bellekten silindi.", "info");
+                    sessionWipedCount++;
+                    updateTelemetryCounters();
+                    showToast("İŞ İPTAL EDİLDİ VE RAM'DEN SIFIRLANDI", "info");
                     fetchJobs();
                 }
             } catch (err) {
-                showToast("İptal hatası: " + err.message, "error");
+                showToast("İMHA HATASI: " + err.message, "error");
             }
         };
 
         btnRefreshQueue.addEventListener("click", () => {
             fetchJobs();
-            showToast("Kuyruk güncellendi.", "info");
+            showToast("SPOOLER KUYRUĞU SENKRONİZE EDİLDİ", "info");
         });
 
-        // WebSocket Setup
-        function setupWebSocket() {
+        // =========================================================================
+        // WEBSOCKET REAL-TIME TELEMETRY
+        // =========================================================================
+        function connectWebSocket() {
             const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
             const wsUrl = `${protocol}//${window.location.host}/ws/kiosk`;
-            
+
             ws = new WebSocket(wsUrl);
 
             ws.onopen = () => {
-                wsDot.classList.remove("offline");
-                wsStatus.textContent = "Canlı Bağlantı";
+                connBadge.classList.remove("offline");
+                connText.textContent = "ONLINE // WS-ACTIVE";
+                if (wsDot) wsDot.classList.remove("offline");
+                if (wsStatus) wsStatus.textContent = "Canlı Bağlantı";
             };
 
             ws.onmessage = (event) => {
@@ -1056,7 +1654,7 @@
                     const data = JSON.parse(event.data);
                     if (data.event === "job_added") {
                         playNotificationSound();
-                        showToast(`Yeni belge geldi: ${data.tag} (${data.filename})`, "success");
+                        showToast(`YENİ İŞ GELDİ: ${data.tag} (${data.filename})`, "success");
                         fetchJobs();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {
                         fetchJobs();
@@ -1067,27 +1665,32 @@
             };
 
             ws.onclose = () => {
-                wsDot.classList.add("offline");
-                wsStatus.textContent = "Yeniden Bağlanıyor...";
-                setTimeout(setupWebSocket, 3000);
+                connBadge.classList.add("offline");
+                connText.textContent = "OFFLINE // RECONNECTING";
+                if (wsDot) wsDot.classList.add("offline");
+                if (wsStatus) wsStatus.textContent = "Yeniden Bağlanıyor...";
+                setTimeout(connectWebSocket, 3000);
             };
 
             ws.onerror = (err) => {
-                console.error("WebSocket hatası:", err);
+                console.error("WebSocket error:", err);
                 ws.close();
             };
         }
+        const setupWebSocket = connectWebSocket;
 
-        // Init
+        // =========================================================================
+        // BOOTSTRAP
+        // =========================================================================
         window.addEventListener("DOMContentLoaded", async () => {
-            await loadPrinters();
+            await fetchPrinters();
             await fetchQR();
             startQRCountdown();
             await fetchJobs();
-            setupWebSocket();
+            connectWebSocket();
 
-            // Resilient queue poll every 5s
-            setInterval(fetchJobs, 5000);
+            // Resilient queue & TTL poll every 2s
+            setInterval(fetchJobs, 2000);
         });
     </script>
 </body>
