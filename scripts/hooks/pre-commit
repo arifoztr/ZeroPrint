@@ -1,0 +1,44 @@
+#!/bin/sh
+# ZeroPrint Git Pre-Commit Hook
+
+echo "==============================================="
+echo " [ZeroPrint] Pre-Commit Kontrolleri Baslatiliyor..."
+echo "==============================================="
+
+# 1. Sanal ortam Python yolunu bul
+if [ -f ".venv/Scripts/python.exe" ]; then
+    PY=".venv/Scripts/python.exe"
+    RUFF=".venv/Scripts/ruff.exe"
+    PYTEST=".venv/Scripts/pytest.exe"
+else
+    PY="python"
+    RUFF="ruff"
+    PYTEST="pytest"
+fi
+
+# 2. Ruff ile Kod Formatı Kontrolü
+echo "[1/2] Kod stili ve format kontrol ediliyor (Ruff)..."
+if command -v "$RUFF" >/dev/null 2>&1; then
+    "$RUFF" format --check .
+    if [ $? -ne 0 ]; then
+        echo "❌ [HATA] Kod formati uyumsuz! Lütfen '5-format-code-windows.bat' calistirin."
+        exit 1
+    fi
+else
+    echo "⚠️ Ruff bulunamadi, format kontrolu atlaniyor."
+fi
+
+# 3. Birim Testleri Çalıştır
+echo "[2/2] Birim testleri kosuluyor (Pytest)..."
+if command -v "$PYTEST" >/dev/null 2>&1; then
+    "$PYTEST" tests/ -q
+    if [ $? -ne 0 ]; then
+        echo "❌ [HATA] Testler basarisiz oldu! Commit iptal edildi."
+        exit 1
+    fi
+else
+    echo "⚠️ Pytest bulunamadi, testler atlaniyor."
+fi
+
+echo "✅ Tum kontroller basarili. Commit islemi yapiliyor!"
+exit 0

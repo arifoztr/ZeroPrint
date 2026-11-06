@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
@@ -23,7 +24,7 @@ class PrintRequest(BaseModel):
 
 
 @router.get("/health")
-async def health_check() -> Dict[str, Any]:
+async def health_check() -> dict[str, Any]:
     """Health check endpoint indicating server and zero-trace operational status."""
     return {
         "status": "ok",
@@ -33,7 +34,7 @@ async def health_check() -> Dict[str, Any]:
 
 
 @router.get("/status")
-async def queue_status() -> Dict[str, Any]:
+async def queue_status() -> dict[str, Any]:
     """Return active queue metadata and TTL parameters."""
     state = get_state()
     return {
@@ -43,7 +44,7 @@ async def queue_status() -> Dict[str, Any]:
 
 
 @router.get("/kiosk/qr")
-async def get_kiosk_qr(request: Request) -> Dict[str, Any]:
+async def get_kiosk_qr(request: Request) -> dict[str, Any]:
     """Generate dynamic QR token and base64 QR image for mobile pairing."""
     state = get_state()
     token = state.qr_manager.current_token()
@@ -61,7 +62,7 @@ async def get_kiosk_qr(request: Request) -> Dict[str, Any]:
 
 
 @router.get("/challenge")
-async def get_challenge() -> Dict[str, Any]:
+async def get_challenge() -> dict[str, Any]:
     """Issue a new single-use Proof of Work challenge."""
     state = get_state()
     return state.pow_manager.generate_challenge()
@@ -77,7 +78,7 @@ async def upload_document(
     copies: int = Form(1),
     color: bool = Form(False),
     page_range: str = Form("all"),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Accept and validate uploaded print document entirely in volatile RAM."""
     state = get_state()
 
@@ -138,14 +139,17 @@ async def upload_document(
             raise HTTPException(status_code=400, detail=str(exc))
 
         # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
-        pages: Optional[int] = None
+        pages: int | None = None
         if file_type == "pdf":
             try:
                 from core.pdf_engine import inspect_pdf, parse_page_range
+
                 pages = inspect_pdf(data)
                 parse_page_range(page_range, pages)
             except Exception as exc:
-                raise HTTPException(status_code=400, detail=f"PDF validation error: {exc}")
+                raise HTTPException(
+                    status_code=400, detail=f"PDF validation error: {exc}"
+                )
         else:
             # DOCX/PPTX have no page count (pages=null)
             pages = None
@@ -164,15 +168,17 @@ async def upload_document(
         state.job_clients[job.job_id] = client_ip
 
         # 8. Broadcast to kiosk
-        await state.ws_manager.broadcast_json({
-            "event": "job_added",
-            "tag": job.tag,
-            "filename": job.filename,
-            "pages": pages,
-            "copies": job.copies,
-            "color": job.color,
-            "job_id": job.job_id,
-        })
+        await state.ws_manager.broadcast_json(
+            {
+                "event": "job_added",
+                "tag": job.tag,
+                "filename": job.filename,
+                "pages": pages,
+                "copies": job.copies,
+                "color": job.color,
+                "job_id": job.job_id,
+            }
+        )
 
         # 9. Return job_id and tag
         return {
@@ -190,49 +196,53 @@ async def upload_document(
 
 
 @router.get("/printers")
-async def list_printers() -> List[Dict[str, Any]]:
+async def list_printers() -> list[dict[str, Any]]:
     """List available printers and their operational readiness."""
     state = get_state()
     printers = state.spooler.list_printers()
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for p in printers:
         if isinstance(p, dict):
             result.append(p)
         else:
-            result.append({
-                "name": getattr(p, "name", ""),
-                "is_default": getattr(p, "is_default", False),
-                "status": getattr(p, "status", 0),
-                "is_ready": getattr(p, "is_ready", True),
-            })
+            result.append(
+                {
+                    "name": getattr(p, "name", ""),
+                    "is_default": getattr(p, "is_default", False),
+                    "status": getattr(p, "status", 0),
+                    "is_ready": getattr(p, "is_ready", True),
+                }
+            )
     return result
 
 
 @router.get("/jobs")
-async def list_jobs() -> List[Dict[str, Any]]:
+async def list_jobs() -> list[dict[str, Any]]:
     """List queued print jobs metadata with strictly zero payload exposure."""
     state = get_state()
     now = time.time()
     jobs = state.store.list_jobs()
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for job in jobs:
         pages = getattr(job, "pages", None)
         if pages is None:
             pages = state.job_pages.get(job.job_id)
-        result.append({
-            "job_id": job.job_id,
-            "tag": job.tag,
-            "filename": job.filename,
-            "pages": pages,
-            "copies": job.copies,
-            "color": job.color,
-            "age": max(0, int(now - job.created_at)),
-        })
+        result.append(
+            {
+                "job_id": job.job_id,
+                "tag": job.tag,
+                "filename": job.filename,
+                "pages": pages,
+                "copies": job.copies,
+                "color": job.color,
+                "age": max(0, int(now - job.created_at)),
+            }
+        )
     return result
 
 
 @router.post("/jobs/{job_id}/print")
-async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
+async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
     """Send print job to target printer and guarantee in-memory zeroization upon finish."""
     state = get_state()
     job = state.store.get_job(job_id)
@@ -245,22 +255,33 @@ async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
     page_range = job.page_range
     file_type = job.file_type
 
-    if file_type in ("docx", "pptx") or (filename and filename.lower().endswith((".docx", ".pptx"))):
+    if file_type in ("docx", "pptx") or (
+        filename and filename.lower().endswith((".docx", ".pptx"))
+    ):
         raise HTTPException(status_code=415, detail="Bu format henuz yazdirilamiyor")
 
     try:
         payload_bytes = bytes(job.payload)
-        is_pdf = (file_type == "pdf") or (filename and filename.lower().endswith(".pdf"))
+        is_pdf = (file_type == "pdf") or (
+            filename and filename.lower().endswith(".pdf")
+        )
         if is_pdf:
             try:
                 from core.pdf_engine import extract_pages
+
                 print_bytes = extract_pages(payload_bytes, page_range=page_range)
             except Exception as exc:
-                logger.error("PDF page extraction failed for job %s: %s", job_id, type(exc).__name__)
+                logger.error(
+                    "PDF page extraction failed for job %s: %s",
+                    job_id,
+                    type(exc).__name__,
+                )
                 raise RuntimeError("PDF page extraction failed") from exc
 
             for _ in range(copies):
-                state.spooler.print_pdf(body.printer, filename, print_bytes, color=bool(job.color))
+                state.spooler.print_pdf(
+                    body.printer, filename, print_bytes, color=bool(job.color)
+                )
         else:
             print_bytes = payload_bytes
             for _ in range(copies):
@@ -270,7 +291,9 @@ async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
         raise
     except Exception as exc:
         logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
-        raise HTTPException(status_code=502, detail="Print spooler failed to process document") from exc
+        raise HTTPException(
+            status_code=502, detail="Print spooler failed to process document"
+        ) from exc
     finally:
         state.store.shred_job(job_id)
         client_id = state.job_clients.pop(job_id, None)
@@ -280,11 +303,13 @@ async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
             except Exception:
                 pass
         state.job_pages.pop(job_id, None)
-        await state.ws_manager.broadcast_json({
-            "event": "job_done",
-            "tag": tag,
-            "job_id": job_id,
-        })
+        await state.ws_manager.broadcast_json(
+            {
+                "event": "job_done",
+                "tag": tag,
+                "job_id": job_id,
+            }
+        )
 
     return {
         "status": "printed",
@@ -294,7 +319,7 @@ async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
 
 
 @router.delete("/jobs/{job_id}")
-async def cancel_job(job_id: str) -> Dict[str, Any]:
+async def cancel_job(job_id: str) -> dict[str, Any]:
     """Cancel and immediately shred a queued print job from memory."""
     state = get_state()
     job = state.store.get_job(job_id)
@@ -311,11 +336,13 @@ async def cancel_job(job_id: str) -> Dict[str, Any]:
             pass
     state.job_pages.pop(job_id, None)
 
-    await state.ws_manager.broadcast_json({
-        "event": "job_cancelled",
-        "tag": tag,
-        "job_id": job_id,
-    })
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_cancelled",
+            "tag": tag,
+            "job_id": job_id,
+        }
+    )
 
     return {
         "status": "cancelled",

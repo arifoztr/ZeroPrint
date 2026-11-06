@@ -16,7 +16,6 @@ from typing import Final
 
 class SecurityViolationError(Exception):
     """Raised when an uploaded file violates security rules or contains dangerous signatures."""
-    pass
 
 
 class FileSanitizer:
@@ -67,7 +66,9 @@ class FileSanitizer:
         # 2. Check for PDF (%PDF-)
         if raw_bytes.startswith(b"%PDF-"):
             # Reject if masked with executable extension
-            if lower_fn.endswith((".exe", ".dll", ".so", ".bin", ".bat", ".cmd", ".vbs", ".ps1", ".sh")):
+            if lower_fn.endswith(
+                (".exe", ".dll", ".so", ".bin", ".bat", ".cmd", ".vbs", ".ps1", ".sh")
+            ):
                 raise SecurityViolationError(
                     f"Executable file extension disguised as PDF: '{filename}'"
                 )
@@ -102,7 +103,9 @@ class FileSanitizer:
                             )
 
                         # Reject any embedded executables or binaries
-                        if normalized.endswith((".exe", ".dll", ".bat", ".cmd", ".vbs", ".ps1", ".sh")):
+                        if normalized.endswith(
+                            (".exe", ".dll", ".bat", ".cmd", ".vbs", ".ps1", ".sh")
+                        ):
                             raise SecurityViolationError(
                                 f"Dangerous embedded executable detected in archive: '{member_name}'"
                             )

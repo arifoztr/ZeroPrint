@@ -11,7 +11,6 @@ import io
 import re
 from typing import Final
 
-import pypdf
 from pypdf import PdfReader, PdfWriter
 
 MAX_PAGES: Final[int] = 50
@@ -19,7 +18,6 @@ MAX_PAGES: Final[int] = 50
 
 class PdfPolicyError(Exception):
     """Raised when a PDF violates security policy, formatting, or limits."""
-    pass
 
 
 # Compatibility shim for callers/tests using writer.add_js (deprecated/removed in pypdf 7.0.0)
@@ -69,8 +67,12 @@ def _check_action_dict(action: dict, location: str) -> None:
     if action_type == "/URI":
         # /URI actions are explicitly allowed
         return
-    if action_type in _DANGEROUS_ACTION_NAMES or any(k in _DANGEROUS_ACTION_NAMES for k in action.keys()):
-        raise PdfPolicyError(f"Dangerous action detected in {location}: {action_type or 'unknown'}")
+    if action_type in _DANGEROUS_ACTION_NAMES or any(
+        k in _DANGEROUS_ACTION_NAMES for k in action
+    ):
+        raise PdfPolicyError(
+            f"Dangerous action detected in {location}: {action_type or 'unknown'}"
+        )
     if "/JS" in action or "/JavaScript" in action:
         raise PdfPolicyError(f"JavaScript detected in {location}")
 
@@ -113,7 +115,9 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
     elif isinstance(data, bytes):
         raw_bytes = data
     else:
-        raise PdfPolicyError(f"PDF data must be bytes or bytearray, got {type(data).__name__}")
+        raise PdfPolicyError(
+            f"PDF data must be bytes or bytearray, got {type(data).__name__}"
+        )
 
     if not raw_bytes or len(raw_bytes) == 0:
         raise PdfPolicyError("PDF data is empty (0 bytes)")
@@ -180,7 +184,9 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
         if "/AA" in root:
             aa = _resolve(root["/AA"])
             if isinstance(aa, dict) and len(aa) > 0:
-                raise PdfPolicyError("Dangerous document catalog /AA (Additional Actions) detected")
+                raise PdfPolicyError(
+                    "Dangerous document catalog /AA (Additional Actions) detected"
+                )
 
     # 7. Scan individual pages (annotations and additional actions)
     for idx, page in enumerate(reader.pages):
@@ -192,7 +198,9 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
         if "/AA" in page_obj:
             page_aa = _resolve(page_obj["/AA"])
             if isinstance(page_aa, dict) and len(page_aa) > 0:
-                raise PdfPolicyError(f"Dangerous page /AA (Additional Actions) detected on page {idx + 1}")
+                raise PdfPolicyError(
+                    f"Dangerous page /AA (Additional Actions) detected on page {idx + 1}"
+                )
 
         # Page /Annots
         if "/Annots" in page_obj:
@@ -210,7 +218,9 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
                         )
 
                     if "/A" in annot_obj:
-                        _scan_action(annot_obj["/A"], f"page {idx + 1} annotation action")
+                        _scan_action(
+                            annot_obj["/A"], f"page {idx + 1} annotation action"
+                        )
 
                     if "/AA" in annot_obj:
                         annot_aa = _resolve(annot_obj["/AA"])
@@ -256,7 +266,9 @@ def parse_page_range(spec: str, total: int) -> list[int]:
             if len(parts) != 2 or not parts[0] or not parts[1]:
                 raise PdfPolicyError(f"Malformed range segment: {t!r}")
             if not parts[0].isdigit() or not parts[1].isdigit():
-                raise PdfPolicyError(f"Range endpoints must be positive integers: {t!r}")
+                raise PdfPolicyError(
+                    f"Range endpoints must be positive integers: {t!r}"
+                )
 
             start, end = int(parts[0]), int(parts[1])
             if start < 1 or end < 1:

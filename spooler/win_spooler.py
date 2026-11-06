@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Union
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +29,7 @@ except ImportError:  # pragma: no cover
 
 try:
     import pymupdf
+
     csGRAY = pymupdf.csGRAY
     csRGB = pymupdf.csRGB
 except ImportError:  # pragma: no cover
@@ -77,7 +77,9 @@ class WindowsSpooler:
             list[PrinterInfo]: Discovered printer entries with default flag and status.
         """
         if win32print is None:
-            logger.warning("win32print module is not available; returning empty printer list.")
+            logger.warning(
+                "win32print module is not available; returning empty printer list."
+            )
             return []
 
         default_printer: str | None = None
@@ -140,14 +142,20 @@ class WindowsSpooler:
 
             # If status is still 0 and item didn't supply non-zero status,
             # query live status via GetPrinter if available.
-            if status == 0 and hasattr(win32print, "OpenPrinter") and hasattr(win32print, "GetPrinter"):
+            if (
+                status == 0
+                and hasattr(win32print, "OpenPrinter")
+                and hasattr(win32print, "GetPrinter")
+            ):
                 try:
                     h_printer = win32print.OpenPrinter(name)
                     try:
                         info_dict = win32print.GetPrinter(h_printer, 2)
                         if isinstance(info_dict, dict):
                             status = int(info_dict.get("Status", 0))
-                        elif isinstance(info_dict, (tuple, list)) and len(info_dict) > 18:
+                        elif (
+                            isinstance(info_dict, (tuple, list)) and len(info_dict) > 18
+                        ):
                             status = int(info_dict[18])
                     finally:
                         win32print.ClosePrinter(h_printer)
@@ -156,9 +164,11 @@ class WindowsSpooler:
 
             is_def = False
             if default_printer:
-                is_def = (name == default_printer) or (name.lower() == default_printer.lower())
+                is_def = (name == default_printer) or (
+                    name.lower() == default_printer.lower()
+                )
 
-            is_ready = (status == 0)
+            is_ready = status == 0
 
             printers.append(
                 PrinterInfo(
@@ -175,7 +185,7 @@ class WindowsSpooler:
         self,
         printer_name: str,
         job_title: str,
-        data: Union[bytes, bytearray],
+        data: bytes | bytearray,
     ) -> int:
         """Sends raw bytes directly from RAM to the Windows Spooler without writing to disk.
 
@@ -200,14 +210,18 @@ class WindowsSpooler:
         if data is None or len(data) == 0:
             raise ValueError("Print payload data cannot be empty.")
         if not isinstance(data, (bytes, bytearray)):
-            raise TypeError(f"data must be bytes or bytearray, got {type(data).__name__}")
+            raise TypeError(
+                f"data must be bytes or bytearray, got {type(data).__name__}"
+            )
         if not printer_name or not printer_name.strip():
             raise ValueError("printer_name cannot be empty.")
         if not job_title or not job_title.strip():
             job_title = "ZeroPrint Document"
 
         if win32print is None:
-            raise RuntimeError("win32print module is not available in the current environment.")
+            raise RuntimeError(
+                "win32print module is not available in the current environment."
+            )
 
         h_printer = win32print.OpenPrinter(printer_name)
         try:
@@ -221,7 +235,9 @@ class WindowsSpooler:
                     try:
                         win32print.EndPagePrinter(h_printer)
                     except Exception as exc:
-                        logger.warning("EndPagePrinter error on '%s': %s", printer_name, exc)
+                        logger.warning(
+                            "EndPagePrinter error on '%s': %s", printer_name, exc
+                        )
             finally:
                 try:
                     win32print.EndDocPrinter(h_printer)
@@ -239,7 +255,7 @@ class WindowsSpooler:
         self,
         printer_name: str,
         job_title: str,
-        pdf_data: Union[bytes, bytearray],
+        pdf_data: bytes | bytearray,
         color: bool = False,
         dpi: int = 200,
     ) -> None:
@@ -266,18 +282,26 @@ class WindowsSpooler:
         if pdf_data is None or len(pdf_data) == 0:
             raise ValueError("Print payload data cannot be empty.")
         if not isinstance(pdf_data, (bytes, bytearray)):
-            raise TypeError(f"pdf_data must be bytes or bytearray, got {type(pdf_data).__name__}")
+            raise TypeError(
+                f"pdf_data must be bytes or bytearray, got {type(pdf_data).__name__}"
+            )
         if not printer_name or not printer_name.strip():
             raise ValueError("printer_name cannot be empty.")
         if not job_title or not job_title.strip():
             job_title = "ZeroPrint Document"
 
         if win32ui is None:
-            raise RuntimeError("win32ui module is not available in the current environment.")
+            raise RuntimeError(
+                "win32ui module is not available in the current environment."
+            )
         if pymupdf is None:
-            raise RuntimeError("pymupdf module is not available in the current environment.")
+            raise RuntimeError(
+                "pymupdf module is not available in the current environment."
+            )
         if Image is None or ImageWin is None:
-            raise RuntimeError("PIL module is not available in the current environment.")
+            raise RuntimeError(
+                "PIL module is not available in the current environment."
+            )
 
         doc = None
         dc = None
@@ -290,7 +314,9 @@ class WindowsSpooler:
             dc.CreatePrinterDC(printer_name)
 
             horzres_cap = getattr(win32con, "HORZRES", 8) if win32con is not None else 8
-            vertres_cap = getattr(win32con, "VERTRES", 10) if win32con is not None else 10
+            vertres_cap = (
+                getattr(win32con, "VERTRES", 10) if win32con is not None else 10
+            )
             try:
                 printable_w = int(dc.GetDeviceCaps(horzres_cap))
                 printable_h = int(dc.GetDeviceCaps(vertres_cap))
@@ -308,7 +334,11 @@ class WindowsSpooler:
             dc.StartDoc(job_title)
             doc_started = True
 
-            target_cs = getattr(pymupdf, "csRGB", csRGB) if color else getattr(pymupdf, "csGRAY", csGRAY)
+            target_cs = (
+                getattr(pymupdf, "csRGB", csRGB)
+                if color
+                else getattr(pymupdf, "csGRAY", csGRAY)
+            )
             mode = "RGB" if color else "L"
 
             for page in doc:
@@ -352,7 +382,9 @@ class WindowsSpooler:
                 try:
                     dc.AbortDoc()
                 except Exception as abort_exc:
-                    logger.warning("AbortDoc error on '%s': %s", printer_name, abort_exc)
+                    logger.warning(
+                        "AbortDoc error on '%s': %s", printer_name, abort_exc
+                    )
             raise
         finally:
             if dc is not None:
@@ -365,4 +397,3 @@ class WindowsSpooler:
                     doc.close()
                 except Exception:
                     pass
-

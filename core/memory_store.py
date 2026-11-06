@@ -18,6 +18,7 @@ from typing import Final
 @dataclass
 class PrintJob:
     """Represents an ephemeral in-memory print job."""
+
     job_id: str
     tag: str
     filename: str
@@ -50,7 +51,7 @@ class PrintJob:
 class EphemeralMemoryStore:
     """
     Thread-safe ephemeral memory store.
-    
+
     Jobs are stored strictly in memory without ever touching persistent storage.
     Tags are assigned sequentially (#01 to #99) and recycled when freed.
     """
@@ -175,7 +176,8 @@ class EphemeralMemoryStore:
         count = 0
         with self._lock:
             expired_ids = [
-                jid for jid, job in self._jobs.items()
+                jid
+                for jid, job in self._jobs.items()
                 if (now - job.created_at) >= ttl_seconds
             ]
             for jid in expired_ids:

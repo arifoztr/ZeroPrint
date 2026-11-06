@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import io
 import time
-from typing import Tuple
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
@@ -20,18 +19,18 @@ from server.state import AppState, get_state, reset_state, set_state
 from server.websocket import KioskConnectionManager
 from spooler.win_spooler import PrinterInfo
 
-
 # ============================================================================
 # Test Doubles and Helpers
 # ============================================================================
+
 
 class MockSpooler:
     """Mock WindowsSpooler for testing print job dispatch and error handling."""
 
     def __init__(self, should_fail: bool = False) -> None:
         self.should_fail = should_fail
-        self.printed_jobs: list[Tuple[str, str, bytes]] = []
-        self.printed_pdf_jobs: list[Tuple[str, str, bytes, bool, int]] = []
+        self.printed_jobs: list[tuple[str, str, bytes]] = []
+        self.printed_pdf_jobs: list[tuple[str, str, bytes, bool, int]] = []
 
     def list_printers(self) -> list[PrinterInfo]:
         return [
@@ -39,7 +38,9 @@ class MockSpooler:
             PrinterInfo(name="LaserJet", is_default=False, status=0, is_ready=True),
         ]
 
-    def raw_print_bytes(self, printer_name: str, job_title: str, data: bytes | bytearray) -> int:
+    def raw_print_bytes(
+        self, printer_name: str, job_title: str, data: bytes | bytearray
+    ) -> int:
         if self.should_fail:
             raise RuntimeError("Spooler pipe write error")
         self.printed_jobs.append((printer_name, job_title, bytes(data)))
@@ -55,7 +56,9 @@ class MockSpooler:
     ) -> None:
         if self.should_fail:
             raise RuntimeError("Spooler GDI print error")
-        self.printed_pdf_jobs.append((printer_name, job_title, bytes(pdf_data), color, dpi))
+        self.printed_pdf_jobs.append(
+            (printer_name, job_title, bytes(pdf_data), color, dpi)
+        )
 
 
 def solve_pow(challenge: str, difficulty: int = 4) -> str:
@@ -88,7 +91,7 @@ def create_valid_pdf_bytes(num_pages: int = 1) -> bytes:
 
 def make_test_environment(
     difficulty_bits: int = 4, spooler_fail: bool = False
-) -> Tuple[TestClient, AppState, MockSpooler]:
+) -> tuple[TestClient, AppState, MockSpooler]:
     """Assemble a fresh isolated AppState container and TestClient."""
     qr = QRTokenManager(secret=b"test-secret-key-32-bytes-long!!!", step=45)
     pow_mgr = ProofOfWork(difficulty_bits=difficulty_bits, ttl=120.0)
@@ -116,6 +119,7 @@ def make_test_environment(
 # ============================================================================
 # Existing 5 Server Tests (Preserved)
 # ============================================================================
+
 
 def test_health_endpoint() -> None:
     """Test GET /api/health returns 200 and expected zero-trace metadata."""
@@ -168,7 +172,10 @@ def test_websocket_kiosk_broadcast_handling() -> None:
 
     manager: KioskConnectionManager = test_app.state.kiosk_manager
 
-    with client.websocket_connect("/ws/kiosk") as ws1, client.websocket_connect("/ws/kiosk") as ws2:
+    with (
+        client.websocket_connect("/ws/kiosk") as ws1,
+        client.websocket_connect("/ws/kiosk") as ws2,
+    ):
         assert len(manager.active_connections) == 2
 
         payload = {"event": "job_spooled", "job_id": "job-123"}
@@ -206,6 +213,7 @@ def test_kiosk_connection_manager_prunes_dead_connections() -> None:
 # ============================================================================
 # Extended Server Suite Tests
 # ============================================================================
+
 
 def test_kiosk_qr_endpoint() -> None:
     """Test GET /api/kiosk/qr returns dynamic token, remaining TTL, and valid base64 QR."""
@@ -530,7 +538,13 @@ def test_print_docx_unsupported_415_retains_job() -> None:
     docx_bytes = create_in_memory_docx()
     upload_res = client.post(
         "/api/upload",
-        files={"file": ("report.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        files={
+            "file": (
+                "report.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
         data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
     )
     assert upload_res.status_code == 200

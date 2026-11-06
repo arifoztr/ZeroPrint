@@ -21,14 +21,16 @@ from __future__ import annotations
 
 import io
 import time
-import zipfile
 import unittest
+import zipfile
 
-from core.sanitizer import FileSanitizer, SecurityViolationError, validate_magic_bytes
 from core.memory_store import EphemeralMemoryStore, PrintJob
+from core.sanitizer import FileSanitizer, SecurityViolationError, validate_magic_bytes
 
 
-def create_in_memory_docx(with_vba: bool = False, missing_document_xml: bool = False) -> bytes:
+def create_in_memory_docx(
+    with_vba: bool = False, missing_document_xml: bool = False
+) -> bytes:
     """Helper to generate a minimal in-memory DOCX archive."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -41,7 +43,10 @@ def create_in_memory_docx(with_vba: bool = False, missing_document_xml: bool = F
             )
         if with_vba:
             # Emulate an embedded VBA project file
-            zf.writestr("word/vbaProject.bin", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1FAKE_VBA_PAYLOAD")
+            zf.writestr(
+                "word/vbaProject.bin",
+                b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1FAKE_VBA_PAYLOAD",
+            )
     return buffer.getvalue()
 
 
@@ -61,6 +66,7 @@ def create_in_memory_pptx(with_vba: bool = False) -> bytes:
 # =========================================================================
 # FileSanitizer Test Suite
 # =========================================================================
+
 
 class TestFileSanitizer(unittest.TestCase):
     """Tests for file validation and anti-malware magic bytes filtering."""
@@ -160,6 +166,7 @@ class TestFileSanitizer(unittest.TestCase):
 # =========================================================================
 # EphemeralMemoryStore Test Suite
 # =========================================================================
+
 
 class TestEphemeralMemoryStore(unittest.TestCase):
     """Tests for zero-trace in-memory print job store and shredding."""

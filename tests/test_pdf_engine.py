@@ -17,6 +17,7 @@ Covers:
 from __future__ import annotations
 
 import io
+
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -152,15 +153,21 @@ class TestPdfInspection:
         """Annotations attempting to launch external binaries must be rejected."""
         writer = PdfWriter()
         page = writer.add_blank_page(width=100, height=100)
-        link = DictionaryObject({
-            NameObject("/Type"): NameObject("/Annot"),
-            NameObject("/Subtype"): NameObject("/Link"),
-            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
-            NameObject("/A"): DictionaryObject({
-                NameObject("/S"): NameObject("/Launch"),
-                NameObject("/F"): TextStringObject("cmd.exe"),
-            }),
-        })
+        link = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Link"),
+                NameObject("/Rect"): ArrayObject(
+                    [FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]
+                ),
+                NameObject("/A"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/Launch"),
+                        NameObject("/F"): TextStringObject("cmd.exe"),
+                    }
+                ),
+            }
+        )
         page[NameObject("/Annots")] = ArrayObject([link])
         bio = io.BytesIO()
         writer.write(bio)
@@ -172,14 +179,20 @@ class TestPdfInspection:
         """Form submission actions must be rejected."""
         writer = PdfWriter()
         page = writer.add_blank_page(width=100, height=100)
-        annot = DictionaryObject({
-            NameObject("/Type"): NameObject("/Annot"),
-            NameObject("/Subtype"): NameObject("/Widget"),
-            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
-            NameObject("/A"): DictionaryObject({
-                NameObject("/S"): NameObject("/SubmitForm"),
-            }),
-        })
+        annot = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Widget"),
+                NameObject("/Rect"): ArrayObject(
+                    [FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]
+                ),
+                NameObject("/A"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/SubmitForm"),
+                    }
+                ),
+            }
+        )
         page[NameObject("/Annots")] = ArrayObject([annot])
         bio = io.BytesIO()
         writer.write(bio)
@@ -191,11 +204,15 @@ class TestPdfInspection:
         """RichMedia annotations must be rejected."""
         writer = PdfWriter()
         page = writer.add_blank_page(width=100, height=100)
-        annot = DictionaryObject({
-            NameObject("/Type"): NameObject("/Annot"),
-            NameObject("/Subtype"): NameObject("/RichMedia"),
-            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
-        })
+        annot = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/RichMedia"),
+                NameObject("/Rect"): ArrayObject(
+                    [FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]
+                ),
+            }
+        )
         page[NameObject("/Annots")] = ArrayObject([annot])
         bio = io.BytesIO()
         writer.write(bio)
@@ -207,12 +224,16 @@ class TestPdfInspection:
         """Catalog Additional Actions (/AA) must be rejected."""
         writer = PdfWriter()
         writer.add_blank_page(width=100, height=100)
-        writer.root_object[NameObject("/AA")] = DictionaryObject({
-            NameObject("/WP"): DictionaryObject({
-                NameObject("/S"): NameObject("/Named"),
-                NameObject("/N"): NameObject("/Print"),
-            })
-        })
+        writer.root_object[NameObject("/AA")] = DictionaryObject(
+            {
+                NameObject("/WP"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/Named"),
+                        NameObject("/N"): NameObject("/Print"),
+                    }
+                )
+            }
+        )
         bio = io.BytesIO()
         writer.write(bio)
 
@@ -223,12 +244,16 @@ class TestPdfInspection:
         """Page Additional Actions (/AA) must be rejected."""
         writer = PdfWriter()
         page = writer.add_blank_page(width=100, height=100)
-        page[NameObject("/AA")] = DictionaryObject({
-            NameObject("/O"): DictionaryObject({
-                NameObject("/S"): NameObject("/Named"),
-                NameObject("/N"): NameObject("/FirstPage"),
-            })
-        })
+        page[NameObject("/AA")] = DictionaryObject(
+            {
+                NameObject("/O"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/Named"),
+                        NameObject("/N"): NameObject("/FirstPage"),
+                    }
+                )
+            }
+        )
         bio = io.BytesIO()
         writer.write(bio)
 
@@ -239,15 +264,23 @@ class TestPdfInspection:
         """Safe /URI hyperlink annotations must be permitted."""
         writer = PdfWriter()
         page = writer.add_blank_page(width=100, height=100)
-        link = DictionaryObject({
-            NameObject("/Type"): NameObject("/Annot"),
-            NameObject("/Subtype"): NameObject("/Link"),
-            NameObject("/Rect"): ArrayObject([FloatObject(10), FloatObject(10), FloatObject(50), FloatObject(50)]),
-            NameObject("/A"): DictionaryObject({
-                NameObject("/S"): NameObject("/URI"),
-                NameObject("/URI"): TextStringObject("https://example.com/info"),
-            }),
-        })
+        link = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Link"),
+                NameObject("/Rect"): ArrayObject(
+                    [FloatObject(10), FloatObject(10), FloatObject(50), FloatObject(50)]
+                ),
+                NameObject("/A"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/URI"),
+                        NameObject("/URI"): TextStringObject(
+                            "https://example.com/info"
+                        ),
+                    }
+                ),
+            }
+        )
         page[NameObject("/Annots")] = ArrayObject([link])
         bio = io.BytesIO()
         writer.write(bio)
@@ -291,7 +324,10 @@ class TestParsePageRange:
         "invalid_spec,error_pattern",
         [
             ("0", "must be >= 1"),
-            ("-1", "Malformed range segment|must be positive integers|Invalid page number"),
+            (
+                "-1",
+                "Malformed range segment|must be positive integers|Invalid page number",
+            ),
             ("1-0", "must be >= 1"),
             ("0-5", "must be >= 1"),
             ("5-3", "Reversed page range"),
@@ -393,10 +429,12 @@ class TestExtractPages:
         """Extracted PDF should be a clean document without original metadata."""
         writer = PdfWriter()
         writer.add_blank_page(width=100, height=100)
-        writer.add_metadata({
-            "/Title": "Secret Title",
-            "/Author": "Secret Author",
-        })
+        writer.add_metadata(
+            {
+                "/Title": "Secret Title",
+                "/Author": "Secret Author",
+            }
+        )
         bio = io.BytesIO()
         writer.write(bio)
         original = bio.getvalue()

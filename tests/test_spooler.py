@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, call, patch
 
 from pypdf import PdfWriter
 
-from spooler.win_spooler import PrinterInfo, WindowsSpooler
+from spooler.win_spooler import WindowsSpooler
 
 
 class TestWindowsSpooler(unittest.TestCase):
@@ -18,7 +18,9 @@ class TestWindowsSpooler(unittest.TestCase):
         self.spooler = WindowsSpooler()
 
     @patch("spooler.win_spooler.win32print")
-    def test_list_printers_identifies_default_and_status(self, mock_win32print: MagicMock) -> None:
+    def test_list_printers_identifies_default_and_status(
+        self, mock_win32print: MagicMock
+    ) -> None:
         """list_printers should correctly identify default printer and operational statuses."""
         mock_win32print.PRINTER_ENUM_LOCAL = 2
         mock_win32print.PRINTER_ENUM_CONNECTIONS = 4
@@ -71,8 +73,8 @@ class TestWindowsSpooler(unittest.TestCase):
 
         # Mock OpenPrinter, GetPrinter, and ClosePrinter for live status discovery
         mock_win32print.OpenPrinter.side_effect = lambda name: f"handle_{name}"
-        mock_win32print.GetPrinter.side_effect = (
-            lambda h, level: {"Status": 0} if "Zebra_Thermal" in h else {"Status": 512}
+        mock_win32print.GetPrinter.side_effect = lambda h, level: (
+            {"Status": 0} if "Zebra_Thermal" in h else {"Status": 512}
         )
 
         printers = self.spooler.list_printers()
@@ -103,7 +105,9 @@ class TestWindowsSpooler(unittest.TestCase):
         """When GetDefaultPrinter raises an OS error, list_printers still returns printers."""
         mock_win32print.PRINTER_ENUM_LOCAL = 2
         mock_win32print.PRINTER_ENUM_CONNECTIONS = 4
-        mock_win32print.GetDefaultPrinter.side_effect = RuntimeError("No default printer set")
+        mock_win32print.GetDefaultPrinter.side_effect = RuntimeError(
+            "No default printer set"
+        )
         mock_win32print.EnumPrinters.return_value = [
             {"pPrinterName": "Generic_Text", "Status": 0}
         ]
@@ -133,7 +137,9 @@ class TestWindowsSpooler(unittest.TestCase):
         self.assertEqual(printers, [])
 
     @patch("spooler.win_spooler.win32print")
-    def test_raw_print_bytes_full_spooler_lifecycle(self, mock_win32print: MagicMock) -> None:
+    def test_raw_print_bytes_full_spooler_lifecycle(
+        self, mock_win32print: MagicMock
+    ) -> None:
         """raw_print_bytes must invoke Win32 spooler sequence and return job ID without disk I/O."""
         mock_handle = 12345
         mock_win32print.OpenPrinter.return_value = mock_handle
@@ -165,7 +171,9 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_win32print.ClosePrinter.assert_called_once_with(mock_handle)
 
     @patch("spooler.win_spooler.win32print")
-    def test_raw_print_bytes_accepts_bytearray(self, mock_win32print: MagicMock) -> None:
+    def test_raw_print_bytes_accepts_bytearray(
+        self, mock_win32print: MagicMock
+    ) -> None:
         """raw_print_bytes supports bytearray payloads directly from RAM."""
         mock_handle = 54321
         mock_win32print.OpenPrinter.return_value = mock_handle
@@ -191,7 +199,9 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_win32print.OpenPrinter.return_value = mock_handle
         mock_win32print.StartDocPrinter.return_value = 10
         mock_win32print.StartPagePrinter.return_value = None
-        mock_win32print.WritePrinter.side_effect = RuntimeError("Spooler pipe write error")
+        mock_win32print.WritePrinter.side_effect = RuntimeError(
+            "Spooler pipe write error"
+        )
 
         payload = b"TestData"
 
@@ -217,7 +227,9 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_handle = 8888
         mock_win32print.OpenPrinter.return_value = mock_handle
         mock_win32print.StartDocPrinter.return_value = 11
-        mock_win32print.StartPagePrinter.side_effect = RuntimeError("Page allocation failed")
+        mock_win32print.StartPagePrinter.side_effect = RuntimeError(
+            "Page allocation failed"
+        )
 
         with self.assertRaises(RuntimeError):
             self.spooler.raw_print_bytes(
@@ -230,7 +242,9 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_win32print.ClosePrinter.assert_called_once_with(mock_handle)
 
     @patch("spooler.win_spooler.win32print")
-    def test_raw_print_bytes_rejects_empty_payload(self, mock_win32print: MagicMock) -> None:
+    def test_raw_print_bytes_rejects_empty_payload(
+        self, mock_win32print: MagicMock
+    ) -> None:
         """raw_print_bytes must raise ValueError on empty bytes or bytearray without opening printer."""
         # Empty bytes
         with self.assertRaises(ValueError) as ctx:
@@ -265,7 +279,9 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_win32print.OpenPrinter.assert_not_called()
 
     @patch("spooler.win_spooler.win32print", None)
-    def test_raw_print_bytes_raises_runtime_error_when_win32print_unavailable(self) -> None:
+    def test_raw_print_bytes_raises_runtime_error_when_win32print_unavailable(
+        self,
+    ) -> None:
         """raw_print_bytes raises RuntimeError when win32print is missing."""
         with self.assertRaises(RuntimeError) as ctx:
             self.spooler.raw_print_bytes("HP_LaserJet", "Job", b"data")

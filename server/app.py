@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator, Optional
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from .routes import router
@@ -27,7 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 # Wait 10 seconds or until stop signal is received
                 await asyncio.wait_for(stop_event.wait(), timeout=10.0)
                 break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             except asyncio.CancelledError:
                 break
@@ -46,11 +47,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         cleanup_task.cancel()
         try:
             await cleanup_task
-        except (asyncio.CancelledError, asyncio.TimeoutError):
+        except (TimeoutError, asyncio.CancelledError):
             pass
 
 
-def create_app(kiosk_manager: Optional[KioskConnectionManager] = None) -> FastAPI:
+def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     app = FastAPI(
         title="ZeroPrint",
@@ -70,6 +71,19 @@ def create_app(kiosk_manager: Optional[KioskConnectionManager] = None) -> FastAP
 
     # Mount REST API endpoints
     app.include_router(router)
+
+    # Mount static client files if directory exists
+    import os
+
+    from fastapi.responses import RedirectResponse
+    from fastapi.staticfiles import StaticFiles
+
+    if os.path.exists("client"):
+        app.mount("/client", StaticFiles(directory="client", html=True), name="client")
+
+        @app.get("/", include_in_schema=False)
+        async def root_redirect():
+            return RedirectResponse(url="/client/kiosk/index.html")
 
     # Expose WebSocket route for print-shop kiosk dashboard
     @app.websocket("/ws/kiosk")

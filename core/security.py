@@ -17,7 +17,8 @@ import io
 import secrets
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 
 class SecurityError(Exception):
@@ -31,7 +32,7 @@ class QuotaExceededError(SecurityError):
 class QRTokenManager:
     """
     Manages time-windowed HMAC-SHA256 tokens and ephemeral QR code rendering.
-    
+
     Tokens roll over every `step` seconds. Verification allows the current window
     and the immediately preceding window for grace.
     """
@@ -44,7 +45,7 @@ class QRTokenManager:
     ) -> None:
         """
         Initialize QRTokenManager.
-        
+
         :param secret: 32-byte secret key. If None, random bytes are generated.
         :param step: Time window duration in seconds (default 45s).
         :param clock: Callable returning current epoch time in seconds.
@@ -79,7 +80,7 @@ class QRTokenManager:
     def verify(self, token: str) -> bool:
         """
         Verify token validity using constant-time comparison.
-        
+
         Accepts tokens from the current window and the previous window (grace period).
         """
         if not token or not isinstance(token, str):
@@ -99,7 +100,7 @@ class QRTokenManager:
     def qr_png_base64(url: str) -> str:
         """
         Render a QR code for the given URL into a base64-encoded PNG string in RAM.
-        
+
         Nothing is written to disk.
         """
         import qrcode
@@ -117,7 +118,7 @@ class QRTokenManager:
 class ProofOfWork:
     """
     Challenge-response proof-of-work mechanism to deter spam and denial-of-service.
-    
+
     Challenges are single-use and expire after `ttl` seconds.
     """
 
@@ -129,7 +130,7 @@ class ProofOfWork:
     ) -> None:
         """
         Initialize ProofOfWork manager.
-        
+
         :param difficulty_bits: Number of required leading zero bits in SHA-256 hash.
         :param ttl: Time-to-live for challenges in seconds.
         :param clock: Callable returning current epoch time in seconds.
@@ -162,7 +163,7 @@ class ProofOfWork:
     def generate_challenge(self) -> dict[str, Any]:
         """
         Generate and remember a new proof-of-work challenge.
-        
+
         :return: Dict containing challenge hex, difficulty, and expiration epoch.
         """
         with self._lock:
@@ -182,10 +183,10 @@ class ProofOfWork:
     def verify(self, challenge: str, nonce: str) -> bool:
         """
         Verify a proof-of-work solution.
-        
+
         Valid iff challenge is known, unexpired, and SHA-256(challenge + nonce) has
         at least difficulty_bits leading zero bits.
-        
+
         The challenge is consumed on any verify attempt (single-use).
         """
         if not challenge or not isinstance(challenge, str):
@@ -226,7 +227,7 @@ class QuotaManager:
     ) -> None:
         """
         Initialize QuotaManager.
-        
+
         :param max_bytes: Maximum allowed job size in bytes (default 30MB).
         :param max_active: Maximum concurrent active jobs per client (default 1).
         """
@@ -238,12 +239,14 @@ class QuotaManager:
     def check_and_reserve(self, client_id: str, size: int) -> None:
         """
         Check size and active job quota, and reserve job slot for client.
-        
+
         :raises QuotaExceededError: If size <= 0, size > max_bytes, or active >= max_active.
         """
         with self._lock:
             if size <= 0:
-                raise QuotaExceededError(f"Job size {size} bytes is invalid; size must be positive.")
+                raise QuotaExceededError(
+                    f"Job size {size} bytes is invalid; size must be positive."
+                )
 
             if size > self.max_bytes:
                 raise QuotaExceededError(

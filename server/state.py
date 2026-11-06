@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
-from spooler.win_spooler import WindowsSpooler
 from server.websocket import KioskConnectionManager
+from spooler.win_spooler import WindowsSpooler
 
 
 def _create_default_qr_manager() -> Any:
     try:
         from core.security import QRTokenManager
+
         return QRTokenManager()
     except ImportError:  # pragma: no cover
         return None
@@ -27,6 +28,7 @@ def _create_default_qr_manager() -> Any:
 def _create_default_pow_manager() -> Any:
     try:
         from core.security import ProofOfWork
+
         return ProofOfWork()
     except ImportError:  # pragma: no cover
         return None
@@ -35,6 +37,7 @@ def _create_default_pow_manager() -> Any:
 def _create_default_quota_manager() -> Any:
     try:
         from core.security import QuotaManager
+
         return QuotaManager()
     except ImportError:  # pragma: no cover
         return None
@@ -52,7 +55,7 @@ class AppState:
     sanitizer: FileSanitizer = field(default_factory=FileSanitizer)
     ws_manager: KioskConnectionManager = field(default_factory=KioskConnectionManager)
     job_clients: dict[str, str] = field(default_factory=dict)
-    job_pages: dict[str, Optional[int]] = field(default_factory=dict)
+    job_pages: dict[str, int | None] = field(default_factory=dict)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
@@ -77,7 +80,7 @@ class AppState:
         return count
 
 
-_global_state: Optional[AppState] = None
+_global_state: AppState | None = None
 
 
 def get_state() -> AppState:

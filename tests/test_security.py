@@ -46,6 +46,7 @@ class FakeClock:
 # QRTokenManager Tests
 # ============================================================================
 
+
 def test_qr_token_default_initialization():
     """Verify QRTokenManager initializes properly with default random secret and step."""
     mgr = QRTokenManager()
@@ -61,7 +62,9 @@ def test_qr_token_default_initialization():
 def test_qr_token_stable_within_window_and_changes_across_windows():
     """Token remains identical within a step window and rotates on step boundary."""
     clock = FakeClock(start_time=90.0)  # window = 90 // 45 = 2
-    mgr = QRTokenManager(secret=b"test_secret_32_bytes_long_12345", step=45, clock=clock)
+    mgr = QRTokenManager(
+        secret=b"test_secret_32_bytes_long_12345", step=45, clock=clock
+    )
 
     token_at_90 = mgr.current_token()
     assert len(token_at_90) == 32
@@ -158,6 +161,7 @@ def test_qr_png_base64_decodes_to_png_header():
 # ProofOfWork Tests
 # ============================================================================
 
+
 def test_pow_generate_challenge_structure():
     """Verify challenge dictionary structure and expiration timestamp."""
     clock = FakeClock(start_time=2000.0)
@@ -183,7 +187,9 @@ def test_pow_valid_solve():
     nonce = 0
     while True:
         candidate_nonce = str(nonce)
-        digest = hashlib.sha256((challenge_hex + candidate_nonce).encode("utf-8")).digest()
+        digest = hashlib.sha256(
+            (challenge_hex + candidate_nonce).encode("utf-8")
+        ).digest()
         if digest[0] == 0:  # 8 leading zero bits
             break
         nonce += 1
@@ -210,7 +216,9 @@ def test_pow_wrong_nonce_fails_and_consumes_challenge():
     nonce = 0
     while True:
         candidate_nonce = str(nonce)
-        digest = hashlib.sha256((challenge_hex + candidate_nonce).encode("utf-8")).digest()
+        digest = hashlib.sha256(
+            (challenge_hex + candidate_nonce).encode("utf-8")
+        ).digest()
         if digest[0] == 0:
             break
         nonce += 1
@@ -269,6 +277,7 @@ def test_pow_unknown_challenge():
 # ============================================================================
 # QuotaManager Tests
 # ============================================================================
+
 
 def test_quota_manager_exception_hierarchy():
     """Verify QuotaExceededError inherits from SecurityError."""
