@@ -1,0 +1,323 @@
+"""
+ZeroPrint In-Memory PDF Policy and Extraction Engine.
+
+Provides zero-trace RAM-only PDF inspection, policy validation,
+and clean page extraction using pypdf.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from typing import Final
+
+import pypdf
+from pypdf import PdfReader, PdfWriter
+
+MAX_PAGES: Final[int] = 50
+
+
+class PdfPolicyError(Exception):
+    """Raised when a PDF violates security policy, formatting, or limits."""
+    pass
+
+
+# Compatibility shim for callers/tests using writer.add_js (deprecated/removed in pypdf 7.0.0)
+try:
+    from pypdf.actions import JavaScript as _PypdfJavaScript
+
+    def _compat_add_js(self: PdfWriter, javascript: str) -> None:
+        self.add_open_action(_PypdfJavaScript(javascript))
+
+    PdfWriter.add_js = _compat_add_js  # type: ignore[assignment]
+except Exception:  # pragma: no cover
+    pass
+
+
+# Raw byte pattern for dangerous PDF name tokens terminated by standard PDF delimiters or EOF
+_DANGEROUS_RAW_PATTERN: Final[re.Pattern[bytes]] = re.compile(
+    rb"/(?:JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|SubmitForm)(?=[\s/<>\[\](){\%#]|$)",
+    re.IGNORECASE,
+)
+
+_DANGEROUS_ACTION_NAMES: Final[set[str]] = {
+    "/JavaScript",
+    "/JS",
+    "/Launch",
+    "/EmbeddedFile",
+    "/EmbeddedFiles",
+    "/RichMedia",
+    "/SubmitForm",
+    "/ImportData",
+    "/ResetForm",
+}
+
+
+def _resolve(obj: object) -> object:
+    """Safely dereference indirect PDF objects."""
+    if hasattr(obj, "get_object"):
+        try:
+            return obj.get_object()  # type: ignore[no-any-return]
+        except Exception:
+            return obj
+    return obj
+
+
+def _check_action_dict(action: dict, location: str) -> None:
+    """Verify an action dictionary does not execute prohibited operations."""
+    action_type = str(action.get("/S", ""))
+    if action_type == "/URI":
+        # /URI actions are explicitly allowed
+        return
+    if action_type in _DANGEROUS_ACTION_NAMES or any(k in _DANGEROUS_ACTION_NAMES for k in action.keys()):
+        raise PdfPolicyError(f"Dangerous action detected in {location}: {action_type or 'unknown'}")
+    if "/JS" in action or "/JavaScript" in action:
+        raise PdfPolicyError(f"JavaScript detected in {location}")
+
+
+def _scan_action(act: object, location: str) -> None:
+    """Recursively scan an action or list of actions."""
+    act_obj = _resolve(act)
+    if isinstance(act_obj, dict):
+        _check_action_dict(act_obj, location)
+        if "/Next" in act_obj:
+            next_acts = _resolve(act_obj["/Next"])
+            if isinstance(next_acts, list):
+                for sub in next_acts:
+                    _scan_action(sub, f"{location} -> /Next")
+            elif isinstance(next_acts, dict):
+                _scan_action(next_acts, f"{location} -> /Next")
+    elif isinstance(act_obj, list):
+        for sub in act_obj:
+            _scan_action(sub, location)
+
+
+def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
+    """
+    Parse a PDF in memory, validate against security policies, and return page count.
+
+    Args:
+        data: Raw PDF bytes or bytearray.
+        max_pages: Maximum permitted page count (defaults to MAX_PAGES).
+
+    Returns:
+        The total page count of the PDF.
+
+    Raises:
+        PdfPolicyError: For unparsable, encrypted, empty, over-limit PDFs,
+            or PDFs containing active/dangerous objects (JavaScript,
+            embedded attachments, launch actions, rich media, form submissions).
+    """
+    if isinstance(data, (bytearray, memoryview)):
+        raw_bytes = bytes(data)
+    elif isinstance(data, bytes):
+        raw_bytes = data
+    else:
+        raise PdfPolicyError(f"PDF data must be bytes or bytearray, got {type(data).__name__}")
+
+    if not raw_bytes or len(raw_bytes) == 0:
+        raise PdfPolicyError("PDF data is empty (0 bytes)")
+
+    # 1. Scan raw bytes for dangerous token signatures
+    raw_match = _DANGEROUS_RAW_PATTERN.search(raw_bytes)
+    if raw_match:
+        matched = raw_match.group(0).decode("latin1", errors="replace")
+        raise PdfPolicyError(f"Dangerous PDF token detected in raw bytes: {matched}")
+
+    # 2. Parse PDF structure strictly in memory
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes))
+    except Exception as e:
+        raise PdfPolicyError(f"Unparsable PDF document: {e}") from e
+
+    # 3. Disallow encrypted or password-protected PDFs
+    if getattr(reader, "is_encrypted", False):
+        raise PdfPolicyError("Encrypted PDFs are not permitted")
+
+    # 4. Check page count bounds
+    try:
+        page_count = len(reader.pages)
+    except Exception as e:
+        raise PdfPolicyError(f"Failed to read PDF pages: {e}") from e
+
+    if page_count == 0:
+        raise PdfPolicyError("PDF contains 0 pages")
+    if page_count > max_pages:
+        raise PdfPolicyError(
+            f"PDF page count ({page_count}) exceeds maximum allowed ({max_pages})"
+        )
+
+    # 5. Check embedded file attachments
+    try:
+        if bool(reader.attachments):
+            raise PdfPolicyError("PDF contains embedded file attachments")
+    except PdfPolicyError:
+        raise
+    except Exception:
+        pass
+
+    # 6. Scan document catalog (Names, OpenAction, AA)
+    root = _resolve(reader.root_object)
+    if isinstance(root, dict):
+        # Names tree
+        if "/Names" in root:
+            names = _resolve(root["/Names"])
+            if isinstance(names, dict):
+                if "/JavaScript" in names:
+                    raise PdfPolicyError("Dangerous Name tree detected: /JavaScript")
+                if "/EmbeddedFiles" in names:
+                    raise PdfPolicyError("Dangerous Name tree detected: /EmbeddedFiles")
+
+        # OpenAction
+        if "/OpenAction" in root:
+            oa = _resolve(root["/OpenAction"])
+            if isinstance(oa, dict):
+                _check_action_dict(oa, "document /OpenAction")
+                if "/Next" in oa:
+                    _scan_action(oa["/Next"], "document /OpenAction -> /Next")
+
+        # Catalog Additional Actions (/AA)
+        if "/AA" in root:
+            aa = _resolve(root["/AA"])
+            if isinstance(aa, dict) and len(aa) > 0:
+                raise PdfPolicyError("Dangerous document catalog /AA (Additional Actions) detected")
+
+    # 7. Scan individual pages (annotations and additional actions)
+    for idx, page in enumerate(reader.pages):
+        page_obj = _resolve(page)
+        if not isinstance(page_obj, dict):
+            continue
+
+        # Page /AA
+        if "/AA" in page_obj:
+            page_aa = _resolve(page_obj["/AA"])
+            if isinstance(page_aa, dict) and len(page_aa) > 0:
+                raise PdfPolicyError(f"Dangerous page /AA (Additional Actions) detected on page {idx + 1}")
+
+        # Page /Annots
+        if "/Annots" in page_obj:
+            annots = _resolve(page_obj["/Annots"])
+            if isinstance(annots, list):
+                for annot in annots:
+                    annot_obj = _resolve(annot)
+                    if not isinstance(annot_obj, dict):
+                        continue
+
+                    subtype = str(annot_obj.get("/Subtype", ""))
+                    if subtype in {"/RichMedia", "/3D", "/Movie", "/Screen", "/Sound"}:
+                        raise PdfPolicyError(
+                            f"Dangerous annotation subtype {subtype} on page {idx + 1}"
+                        )
+
+                    if "/A" in annot_obj:
+                        _scan_action(annot_obj["/A"], f"page {idx + 1} annotation action")
+
+                    if "/AA" in annot_obj:
+                        annot_aa = _resolve(annot_obj["/AA"])
+                        if isinstance(annot_aa, dict) and len(annot_aa) > 0:
+                            raise PdfPolicyError(
+                                f"Dangerous annotation /AA (Additional Actions) detected on page {idx + 1}"
+                            )
+
+    return page_count
+
+
+def parse_page_range(spec: str, total: int) -> list[int]:
+    """
+    Parse a page range specification into a sorted, unique list of 0-based page indices.
+
+    Args:
+        spec: Page spec string, e.g. "all", "", "1-5, 8", " 1 - 3 , 5 ".
+        total: Total number of pages in the PDF (must be >= 1).
+
+    Returns:
+        Sorted list of unique 0-based page index integers.
+
+    Raises:
+        PdfPolicyError: For malformed specs, zero/negative page numbers,
+            reversed ranges, or pages exceeding total.
+    """
+    if total < 1:
+        raise PdfPolicyError(f"Total page count must be positive (got {total})")
+
+    if spec is None or not spec.strip() or spec.strip().lower() == "all":
+        return list(range(total))
+
+    tokens = spec.split(",")
+    selected: set[int] = set()
+
+    for token in tokens:
+        t = token.strip()
+        if not t:
+            raise PdfPolicyError(f"Empty page token in range specifier: {spec!r}")
+
+        if "-" in t:
+            parts = [p.strip() for p in t.split("-")]
+            if len(parts) != 2 or not parts[0] or not parts[1]:
+                raise PdfPolicyError(f"Malformed range segment: {t!r}")
+            if not parts[0].isdigit() or not parts[1].isdigit():
+                raise PdfPolicyError(f"Range endpoints must be positive integers: {t!r}")
+
+            start, end = int(parts[0]), int(parts[1])
+            if start < 1 or end < 1:
+                raise PdfPolicyError(f"Page numbers must be >= 1: {t!r}")
+            if start > end:
+                raise PdfPolicyError(f"Reversed page range: {start}-{end}")
+            if end > total:
+                raise PdfPolicyError(
+                    f"Requested page {end} exceeds total pages ({total})"
+                )
+
+            selected.update(range(start - 1, end))
+        else:
+            if not t.isdigit():
+                raise PdfPolicyError(f"Invalid page number: {t!r}")
+
+            num = int(t)
+            if num < 1:
+                raise PdfPolicyError(f"Page number must be >= 1: {num}")
+            if num > total:
+                raise PdfPolicyError(
+                    f"Requested page {num} exceeds total pages ({total})"
+                )
+
+            selected.add(num - 1)
+
+    return sorted(selected)
+
+
+def extract_pages(data: bytes | bytearray, page_range: str = "all") -> bytes:
+    """
+    Sanitize and extract specified pages into a clean new in-memory PDF.
+
+    Runs inspect_pdf first. Builds a new PDF with PdfWriter into BytesIO,
+    copying only the selected pages with no metadata or attachments.
+
+    Args:
+        data: Raw PDF payload bytes.
+        page_range: Range specifier string (default "all").
+
+    Returns:
+        Bytes of the extracted PDF.
+
+    Raises:
+        PdfPolicyError: If inspect_pdf fails or page_range is invalid.
+    """
+    total = inspect_pdf(data)
+    indices = parse_page_range(page_range, total)
+
+    raw_bytes = bytes(data) if isinstance(data, (bytearray, memoryview)) else data
+
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        writer = PdfWriter()
+        for idx in indices:
+            writer.add_page(reader.pages[idx])
+
+        out_buffer = io.BytesIO()
+        writer.write(out_buffer)
+        return out_buffer.getvalue()
+    except PdfPolicyError:
+        raise
+    except Exception as e:
+        raise PdfPolicyError(f"Failed to extract PDF pages: {e}") from e

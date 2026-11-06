@@ -14,3 +14,20 @@ __all__ = [
     "PrintJob",
     "EphemeralMemoryStore",
 ]
+
+from .security import (
+    SecurityError,
+    QuotaExceededError,
+    QRTokenManager,
+    ProofOfWork,
+    QuotaManager,
+)
+
+__all__.extend([
+    "SecurityError",
+    "QuotaExceededError",
+    "QRTokenManager",
+    "ProofOfWork",
+    "QuotaManager",
+])
+

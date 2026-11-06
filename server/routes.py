@@ -1,9 +1,25 @@
 """REST API routes for ZeroPrint server."""
 
-from typing import Any, Dict
-from fastapi import APIRouter
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel
+
+from core.sanitizer import SecurityViolationError
+from server.state import get_state
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
+
+MAX_FILE_SIZE = 30 * 1024 * 1024  # 30 MB hard limit
+
+
+class PrintRequest(BaseModel):
+    printer: str
 
 
 @router.get("/health")
@@ -18,8 +34,291 @@ async def health_check() -> Dict[str, Any]:
 
 @router.get("/status")
 async def queue_status() -> Dict[str, Any]:
-    """Return basic queue metadata and TTL parameters."""
+    """Return active queue metadata and TTL parameters."""
+    state = get_state()
     return {
-        "active_jobs": 0,
+        "active_jobs": len(state.store.list_jobs()),
         "ttl_seconds": 180,
+    }
+
+
+@router.get("/kiosk/qr")
+async def get_kiosk_qr(request: Request) -> Dict[str, Any]:
+    """Generate dynamic QR token and base64 QR image for mobile pairing."""
+    state = get_state()
+    token = state.qr_manager.current_token()
+    remaining = state.qr_manager.seconds_remaining()
+
+    base_url = str(request.base_url).rstrip("/")
+    mobile_url = f"{base_url}/mobile/?t={token}"
+    qr_b64 = state.qr_manager.qr_png_base64(mobile_url)
+
+    return {
+        "token": token,
+        "seconds_remaining": remaining,
+        "qr_png_base64": qr_b64,
+    }
+
+
+@router.get("/challenge")
+async def get_challenge() -> Dict[str, Any]:
+    """Issue a new single-use Proof of Work challenge."""
+    state = get_state()
+    return state.pow_manager.generate_challenge()
+
+
+@router.post("/upload")
+async def upload_document(
+    request: Request,
+    file: UploadFile = File(...),
+    token: str = Form(...),
+    pow_challenge: str = Form(...),
+    pow_nonce: str = Form(...),
+    copies: int = Form(1),
+    color: bool = Form(False),
+    page_range: str = Form("all"),
+) -> Dict[str, Any]:
+    """Accept and validate uploaded print document entirely in volatile RAM."""
+    state = get_state()
+
+    # 1. Verify dynamic QR token
+    if not state.qr_manager.verify(token):
+        raise HTTPException(status_code=403, detail="Invalid or expired QR token")
+
+    # 2. Verify Proof of Work challenge and nonce
+    try:
+        pow_valid = state.pow_manager.verify(pow_challenge, pow_nonce)
+    except (TypeError, ValueError):
+        try:
+            pow_valid = state.pow_manager.verify(pow_challenge, int(pow_nonce))
+        except Exception:
+            pow_valid = False
+
+    if not pow_valid:
+        raise HTTPException(status_code=403, detail="Invalid or expired Proof of Work")
+
+    if copies < 1 or copies > 99:
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    # 3. Read file with a hard 30MB cap
+    chunk_size = 64 * 1024
+    content = bytearray()
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > MAX_FILE_SIZE:
+            content.clear()
+            raise HTTPException(
+                status_code=413,
+                detail="File size exceeds maximum permitted limit (30MB)",
+            )
+
+    data = bytes(content)
+
+    # 4. Quota reservation keyed by client IP
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    try:
+        state.quota_manager.check_and_reserve(client_ip, len(data))
+    except Exception as exc:
+        raise HTTPException(status_code=429, detail=f"Quota exceeded: {exc}")
+
+    quota_reserved = True
+    try:
+        filename = file.filename or "document"
+
+        # 5. Magic bytes sanitizer (400/415)
+        try:
+            file_type = state.sanitizer.validate_magic_bytes(data, filename)
+        except SecurityViolationError as exc:
+            msg = str(exc).lower()
+            if "unsupported" in msg or "permitted" in msg:
+                raise HTTPException(status_code=415, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
+        pages: Optional[int] = None
+        if file_type == "pdf":
+            try:
+                from core.pdf_engine import inspect_pdf, parse_page_range
+                pages = inspect_pdf(data)
+                parse_page_range(page_range, pages)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"PDF validation error: {exc}")
+        else:
+            # DOCX/PPTX have no page count (pages=null)
+            pages = None
+
+        # 7. Store in ephemeral volatile memory
+        job = state.store.add_job(
+            filename=filename,
+            data=data,
+            copies=copies,
+            color=color,
+            page_range=page_range,
+            file_type=file_type,
+        )
+        job.pages = pages
+        state.job_pages[job.job_id] = pages
+        state.job_clients[job.job_id] = client_ip
+
+        # 8. Broadcast to kiosk
+        await state.ws_manager.broadcast_json({
+            "event": "job_added",
+            "tag": job.tag,
+            "filename": job.filename,
+            "pages": pages,
+            "copies": job.copies,
+            "color": job.color,
+            "job_id": job.job_id,
+        })
+
+        # 9. Return job_id and tag
+        return {
+            "job_id": job.job_id,
+            "tag": job.tag,
+        }
+
+    except Exception:
+        if quota_reserved and state.quota_manager is not None:
+            try:
+                state.quota_manager.release(client_ip)
+            except Exception:
+                pass
+        raise
+
+
+@router.get("/printers")
+async def list_printers() -> List[Dict[str, Any]]:
+    """List available printers and their operational readiness."""
+    state = get_state()
+    printers = state.spooler.list_printers()
+    result: List[Dict[str, Any]] = []
+    for p in printers:
+        if isinstance(p, dict):
+            result.append(p)
+        else:
+            result.append({
+                "name": getattr(p, "name", ""),
+                "is_default": getattr(p, "is_default", False),
+                "status": getattr(p, "status", 0),
+                "is_ready": getattr(p, "is_ready", True),
+            })
+    return result
+
+
+@router.get("/jobs")
+async def list_jobs() -> List[Dict[str, Any]]:
+    """List queued print jobs metadata with strictly zero payload exposure."""
+    state = get_state()
+    now = time.time()
+    jobs = state.store.list_jobs()
+    result: List[Dict[str, Any]] = []
+    for job in jobs:
+        pages = getattr(job, "pages", None)
+        if pages is None:
+            pages = state.job_pages.get(job.job_id)
+        result.append({
+            "job_id": job.job_id,
+            "tag": job.tag,
+            "filename": job.filename,
+            "pages": pages,
+            "copies": job.copies,
+            "color": job.color,
+            "age": max(0, int(now - job.created_at)),
+        })
+    return result
+
+
+@router.post("/jobs/{job_id}/print")
+async def print_job(job_id: str, body: PrintRequest) -> Dict[str, Any]:
+    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    tag = job.tag
+    filename = job.filename
+    copies = max(1, job.copies)
+    page_range = job.page_range
+    file_type = job.file_type
+
+    if file_type in ("docx", "pptx") or (filename and filename.lower().endswith((".docx", ".pptx"))):
+        raise HTTPException(status_code=415, detail="Bu format henuz yazdirilamiyor")
+
+    try:
+        payload_bytes = bytes(job.payload)
+        is_pdf = (file_type == "pdf") or (filename and filename.lower().endswith(".pdf"))
+        if is_pdf:
+            try:
+                from core.pdf_engine import extract_pages
+                print_bytes = extract_pages(payload_bytes, page_range=page_range)
+            except Exception as exc:
+                logger.error("PDF page extraction failed for job %s: %s", job_id, type(exc).__name__)
+                raise RuntimeError("PDF page extraction failed") from exc
+
+            for _ in range(copies):
+                state.spooler.print_pdf(body.printer, filename, print_bytes, color=bool(job.color))
+        else:
+            print_bytes = payload_bytes
+            for _ in range(copies):
+                state.spooler.raw_print_bytes(body.printer, filename, print_bytes)
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Print spooler failed to process document") from exc
+    finally:
+        state.store.shred_job(job_id)
+        client_id = state.job_clients.pop(job_id, None)
+        if client_id and state.quota_manager is not None:
+            try:
+                state.quota_manager.release(client_id)
+            except Exception:
+                pass
+        state.job_pages.pop(job_id, None)
+        await state.ws_manager.broadcast_json({
+            "event": "job_done",
+            "tag": tag,
+            "job_id": job_id,
+        })
+
+    return {
+        "status": "printed",
+        "job_id": job_id,
+        "tag": tag,
+    }
+
+
+@router.delete("/jobs/{job_id}")
+async def cancel_job(job_id: str) -> Dict[str, Any]:
+    """Cancel and immediately shred a queued print job from memory."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    tag = job.tag
+    state.store.shred_job(job_id)
+    client_id = state.job_clients.pop(job_id, None)
+    if client_id and state.quota_manager is not None:
+        try:
+            state.quota_manager.release(client_id)
+        except Exception:
+            pass
+    state.job_pages.pop(job_id, None)
+
+    await state.ws_manager.broadcast_json({
+        "event": "job_cancelled",
+        "tag": tag,
+        "job_id": job_id,
+    })
+
+    return {
+        "status": "cancelled",
+        "job_id": job_id,
+        "tag": tag,
     }

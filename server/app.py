@@ -1,10 +1,53 @@
 """FastAPI application factory and module-level instance for ZeroPrint."""
 
+from __future__ import annotations
+
+import asyncio
 import json
-from typing import Optional
+import logging
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator, Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
 from .routes import router
+from .state import get_state
 from .websocket import KioskConnectionManager
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Background lifecycle manager running periodic TTL cleanup every 10 seconds."""
+    stop_event = asyncio.Event()
+
+    async def periodic_cleanup() -> None:
+        while not stop_event.is_set():
+            try:
+                # Wait 10 seconds or until stop signal is received
+                await asyncio.wait_for(stop_event.wait(), timeout=10.0)
+                break
+            except asyncio.TimeoutError:
+                pass
+            except asyncio.CancelledError:
+                break
+
+            try:
+                state = get_state()
+                state.cleanup_expired(ttl_seconds=180.0)
+            except Exception as exc:
+                logger.error("Periodic TTL cleanup failed: %s", exc)
+
+    cleanup_task = asyncio.create_task(periodic_cleanup())
+    try:
+        yield
+    finally:
+        stop_event.set()
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
 
 
 def create_app(kiosk_manager: Optional[KioskConnectionManager] = None) -> FastAPI:
@@ -13,10 +56,17 @@ def create_app(kiosk_manager: Optional[KioskConnectionManager] = None) -> FastAP
         title="ZeroPrint",
         description="Zero-trace local ephemeral print server",
         version="0.1.0",
+        lifespan=lifespan,
     )
 
-    manager = kiosk_manager if kiosk_manager is not None else KioskConnectionManager()
-    app.state.kiosk_manager = manager
+    state = get_state()
+    if kiosk_manager is not None:
+        state.ws_manager = kiosk_manager
+    else:
+        kiosk_manager = state.ws_manager
+
+    app.state.kiosk_manager = kiosk_manager
+    app.state.app_state = state
 
     # Mount REST API endpoints
     app.include_router(router)
@@ -24,6 +74,7 @@ def create_app(kiosk_manager: Optional[KioskConnectionManager] = None) -> FastAP
     # Expose WebSocket route for print-shop kiosk dashboard
     @app.websocket("/ws/kiosk")
     async def websocket_kiosk(websocket: WebSocket) -> None:
+        manager = get_state().ws_manager
         await manager.connect(websocket)
         try:
             while True:

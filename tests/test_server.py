@@ -1,15 +1,125 @@
 """Unit and integration tests for ZeroPrint FastAPI server."""
 
+from __future__ import annotations
+
 import asyncio
+import hashlib
+import io
+import time
+from typing import Tuple
 from unittest.mock import AsyncMock
+
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 
-from server.app import app, create_app
+from core.memory_store import EphemeralMemoryStore
+from core.sanitizer import FileSanitizer
+from core.security import ProofOfWork, QRTokenManager, QuotaManager
+from server.app import create_app
+from server.state import AppState, get_state, reset_state, set_state
 from server.websocket import KioskConnectionManager
+from spooler.win_spooler import PrinterInfo
 
+
+# ============================================================================
+# Test Doubles and Helpers
+# ============================================================================
+
+class MockSpooler:
+    """Mock WindowsSpooler for testing print job dispatch and error handling."""
+
+    def __init__(self, should_fail: bool = False) -> None:
+        self.should_fail = should_fail
+        self.printed_jobs: list[Tuple[str, str, bytes]] = []
+        self.printed_pdf_jobs: list[Tuple[str, str, bytes, bool, int]] = []
+
+    def list_printers(self) -> list[PrinterInfo]:
+        return [
+            PrinterInfo(name="DeskJet", is_default=True, status=0, is_ready=True),
+            PrinterInfo(name="LaserJet", is_default=False, status=0, is_ready=True),
+        ]
+
+    def raw_print_bytes(self, printer_name: str, job_title: str, data: bytes | bytearray) -> int:
+        if self.should_fail:
+            raise RuntimeError("Spooler pipe write error")
+        self.printed_jobs.append((printer_name, job_title, bytes(data)))
+        return len(self.printed_jobs)
+
+    def print_pdf(
+        self,
+        printer_name: str,
+        job_title: str,
+        pdf_data: bytes | bytearray,
+        color: bool = False,
+        dpi: int = 200,
+    ) -> None:
+        if self.should_fail:
+            raise RuntimeError("Spooler GDI print error")
+        self.printed_pdf_jobs.append((printer_name, job_title, bytes(pdf_data), color, dpi))
+
+
+def solve_pow(challenge: str, difficulty: int = 4) -> str:
+    """Compute a valid nonce for the given challenge at the target difficulty."""
+    nonce = 0
+    while True:
+        candidate = str(nonce)
+        digest = hashlib.sha256((challenge + candidate).encode("utf-8")).digest()
+        count = 0
+        for byte in digest:
+            if byte == 0:
+                count += 8
+            else:
+                count += 8 - byte.bit_length()
+                break
+        if count >= difficulty:
+            return candidate
+        nonce += 1
+
+
+def create_valid_pdf_bytes(num_pages: int = 1) -> bytes:
+    """Generate minimal valid PDF binary payload strictly in memory."""
+    writer = PdfWriter()
+    for _ in range(num_pages):
+        writer.add_blank_page(width=72, height=72)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def make_test_environment(
+    difficulty_bits: int = 4, spooler_fail: bool = False
+) -> Tuple[TestClient, AppState, MockSpooler]:
+    """Assemble a fresh isolated AppState container and TestClient."""
+    qr = QRTokenManager(secret=b"test-secret-key-32-bytes-long!!!", step=45)
+    pow_mgr = ProofOfWork(difficulty_bits=difficulty_bits, ttl=120.0)
+    quota = QuotaManager(max_bytes=30 * 1024 * 1024, max_active=1)
+    store = EphemeralMemoryStore()
+    spooler = MockSpooler(should_fail=spooler_fail)
+    sanitizer = FileSanitizer()
+    ws = KioskConnectionManager()
+
+    state = AppState(
+        qr_manager=qr,
+        pow_manager=pow_mgr,
+        quota_manager=quota,
+        store=store,
+        spooler=spooler,  # type: ignore[arg-type]
+        sanitizer=sanitizer,
+        ws_manager=ws,
+    )
+    set_state(state)
+    app = create_app(kiosk_manager=ws)
+    client = TestClient(app)
+    return client, state, spooler
+
+
+# ============================================================================
+# Existing 5 Server Tests (Preserved)
+# ============================================================================
 
 def test_health_endpoint() -> None:
     """Test GET /api/health returns 200 and expected zero-trace metadata."""
+    reset_state()
     client = TestClient(create_app())
     response = client.get("/api/health")
 
@@ -23,6 +133,7 @@ def test_health_endpoint() -> None:
 
 def test_status_endpoint() -> None:
     """Test GET /api/status returns 200 and initial queue metadata."""
+    reset_state()
     client = TestClient(create_app())
     response = client.get("/api/status")
 
@@ -35,6 +146,7 @@ def test_status_endpoint() -> None:
 
 def test_websocket_kiosk_connection() -> None:
     """Test WebSocket /ws/kiosk connects and cleans up upon disconnection."""
+    reset_state()
     test_app = create_app()
     client = TestClient(test_app)
 
@@ -50,6 +162,7 @@ def test_websocket_kiosk_connection() -> None:
 
 def test_websocket_kiosk_broadcast_handling() -> None:
     """Test WebSocket /ws/kiosk message broadcasting to multiple connected clients."""
+    reset_state()
     test_app = create_app()
     client = TestClient(test_app)
 
@@ -88,3 +201,421 @@ def test_kiosk_connection_manager_prunes_dead_connections() -> None:
         assert manager.active_connections[0] is live_ws
 
     asyncio.run(run_test())
+
+
+# ============================================================================
+# Extended Server Suite Tests
+# ============================================================================
+
+def test_kiosk_qr_endpoint() -> None:
+    """Test GET /api/kiosk/qr returns dynamic token, remaining TTL, and valid base64 QR."""
+    client, state, _ = make_test_environment()
+    response = client.get("/api/kiosk/qr")
+    assert response.status_code == 200
+    data = response.json()
+    assert "token" in data
+    assert "seconds_remaining" in data
+    assert "qr_png_base64" in data
+    assert state.qr_manager.verify(data["token"]) is True
+
+
+def test_challenge_endpoint() -> None:
+    """Test GET /api/challenge generates a fresh Proof of Work challenge."""
+    client, _, _ = make_test_environment()
+    response = client.get("/api/challenge")
+    assert response.status_code == 200
+    data = response.json()
+    assert "challenge" in data
+    assert "difficulty" in data
+    assert "expires" in data
+
+
+def test_happy_path_upload_list_print_shred() -> None:
+    """Happy-path upload -> list -> print -> shred zeroization flow."""
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(num_pages=2)
+    files = {"file": ("contract.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "copies": 2,
+        "color": "true",
+        "page_range": "1-2",
+    }
+    upload_res = client.post("/api/upload", files=files, data=data)
+    assert upload_res.status_code == 200
+    res_data = upload_res.json()
+    assert "job_id" in res_data
+    assert res_data["tag"] == "#01"
+    job_id = res_data["job_id"]
+
+    # In-memory store verification
+    job = state.store.get_job(job_id)
+    assert job is not None
+    assert not job.is_shredded
+    job_payload_ref = job.payload
+
+    # GET /api/jobs verification (NO payload exposure)
+    list_res = client.get("/api/jobs")
+    assert list_res.status_code == 200
+    jobs = list_res.json()
+    assert len(jobs) == 1
+    assert jobs[0]["job_id"] == job_id
+    assert jobs[0]["tag"] == "#01"
+    assert jobs[0]["filename"] == "contract.pdf"
+    assert jobs[0]["pages"] == 2
+    assert jobs[0]["copies"] == 2
+    assert jobs[0]["color"] is True
+    assert "age" in jobs[0]
+    assert "payload" not in jobs[0]
+
+    # POST /api/jobs/{job_id}/print
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 200
+    assert print_res.json() == {"status": "printed", "job_id": job_id, "tag": "#01"}
+
+    # Spooler must have received exactly 2 copies via print_pdf
+    assert len(spooler.printed_pdf_jobs) == 2
+    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+    assert spooler.printed_pdf_jobs[0][1] == "contract.pdf"
+    assert spooler.printed_pdf_jobs[0][3] is True  # color was True
+
+    # Zeroization verification: Job shredded and removed from memory
+    assert state.store.get_job(job_id) is None
+    assert job.is_shredded
+    assert all(b == 0 for b in job_payload_ref)
+
+    # Quota slot released
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_upload_bad_token_403() -> None:
+    """Upload must reject an invalid or expired QR token with 403."""
+    client, state, _ = make_test_environment()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    files = {"file": ("test.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": "invalid_forged_token_00000000000",
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 403
+    assert len(state.store.list_jobs()) == 0
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_upload_bad_pow_403() -> None:
+    """Upload must reject an invalid Proof of Work nonce with 403."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    files = {"file": ("test.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": "completely_wrong_nonce",
+    }
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 403
+    assert len(state.store.list_jobs()) == 0
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_upload_pow_replay_403() -> None:
+    """Reusing a consumed Proof of Work challenge must be rejected with 403."""
+    client, _, _ = make_test_environment()
+    token = get_state().qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    files = {"file": ("doc.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+    res1 = client.post("/api/upload", files=files, data=data)
+    assert res1.status_code == 200
+
+    # Delete job to ensure quota is free
+    client.delete(f"/api/jobs/{res1.json()['job_id']}")
+
+    # Replay identical PoW solution
+    files2 = {"file": ("doc.pdf", pdf_bytes, "application/pdf")}
+    res2 = client.post("/api/upload", files=files2, data=data)
+    assert res2.status_code == 403
+
+
+def test_second_concurrent_upload_429() -> None:
+    """Simultaneous active job uploads from the same client IP must return 429."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    # Upload first job
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    pdf_bytes = create_valid_pdf_bytes(1)
+    res1 = client.post(
+        "/api/upload",
+        files={"file": ("job1.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch1["challenge"], "pow_nonce": nonce1},
+    )
+    assert res1.status_code == 200
+    job1_id = res1.json()["job_id"]
+
+    # Second upload from same client while job 1 is still active
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res2 = client.post(
+        "/api/upload",
+        files={"file": ("job2.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch2["challenge"], "pow_nonce": nonce2},
+    )
+    assert res2.status_code == 429
+
+    # Free quota by cancelling job 1
+    cancel_res = client.delete(f"/api/jobs/{job1_id}")
+    assert cancel_res.status_code == 200
+
+    # Subsequent upload succeeds
+    ch3 = client.get("/api/challenge").json()
+    nonce3 = solve_pow(ch3["challenge"], ch3["difficulty"])
+    res3 = client.post(
+        "/api/upload",
+        files={"file": ("job3.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch3["challenge"], "pow_nonce": nonce3},
+    )
+    assert res3.status_code == 200
+
+
+def test_upload_disguised_exe_4xx() -> None:
+    """Disguised PE executable with MZ header must return 4xx and release quota."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    fake_pdf = b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff\x00\x00PE_PAYLOAD"
+    files = {"file": ("malware.pdf", fake_pdf, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+    res = client.post("/api/upload", files=files, data=data)
+    assert 400 <= res.status_code < 500
+    assert state.quota_manager.active_count("testclient") == 0
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_upload_oversize_413() -> None:
+    """Payloads exceeding 30MB hard cap must be rejected with 413."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    oversize_payload = b"%PDF-1.4 " + b"0" * (30 * 1024 * 1024 + 100)
+    files = {"file": ("oversize.pdf", oversize_payload, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 413
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_upload_js_pdf_400() -> None:
+    """PDF containing active JavaScript triggers PdfPolicyError and returns 400."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    js_pdf_bytes = create_valid_pdf_bytes(1) + b"\n% /JavaScript active script\n"
+    files = {"file": ("infected.pdf", js_pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+    }
+    res = client.post("/api/upload", files=files, data=data)
+    assert res.status_code == 400
+    assert state.quota_manager.active_count("testclient") == 0
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_cancel_flow() -> None:
+    """DELETE /jobs/{job_id} shreds memory and releases quota; returns 404 for unknown."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("to_cancel.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert upload_res.status_code == 200
+    job_id = upload_res.json()["job_id"]
+    tag = upload_res.json()["tag"]
+
+    # Cancel job
+    del_res = client.delete(f"/api/jobs/{job_id}")
+    assert del_res.status_code == 200
+    assert del_res.json() == {"status": "cancelled", "job_id": job_id, "tag": tag}
+
+    # Job is removed from store and quota is released
+    assert state.store.get_job(job_id) is None
+    assert state.quota_manager.active_count("testclient") == 0
+
+    # Repeating cancel on already shredded/unknown job returns 404
+    del_again = client.delete(f"/api/jobs/{job_id}")
+    assert del_again.status_code == 404
+
+
+def test_print_error_still_shreds() -> None:
+    """Spooler failure must map to 502, shred in-memory job, and release quota."""
+    client, state, _ = make_test_environment(spooler_fail=True)
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("broken_print.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert upload_res.status_code == 200
+    job_id = upload_res.json()["job_id"]
+    job = state.store.get_job(job_id)
+    assert job is not None
+
+    # Print attempt fails due to spooler hardware error
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 502
+
+    # Job must still be securely shredded from memory
+    assert state.store.get_job(job_id) is None
+    assert job.is_shredded
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_print_docx_unsupported_415_retains_job() -> None:
+    """DOCX print attempts must return 415, leaving the job intact in RAM for cancellation."""
+    from tests.test_core import create_in_memory_docx
+
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    docx_bytes = create_in_memory_docx()
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("report.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert upload_res.status_code == 200
+    job_id = upload_res.json()["job_id"]
+    job = state.store.get_job(job_id)
+    assert job is not None
+
+    # Printing DOCX must return 415 with generic message
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 415
+    assert print_res.json()["detail"] == "Bu format henuz yazdirilamiyor"
+
+    # Spooler was not called
+    assert len(spooler.printed_jobs) == 0
+    assert len(spooler.printed_pdf_jobs) == 0
+
+    # Job is NOT shredded; client quota remains active
+    assert state.store.get_job(job_id) is not None
+    assert not job.is_shredded
+    assert state.quota_manager.active_count("testclient") == 1
+
+    # Shop can cancel the job
+    cancel_res = client.delete(f"/api/jobs/{job_id}")
+    assert cancel_res.status_code == 200
+    assert state.store.get_job(job_id) is None
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_printers_with_mocked_spooler() -> None:
+    """GET /api/printers returns available devices with status attributes."""
+    client, _, _ = make_test_environment()
+    response = client.get("/api/printers")
+    assert response.status_code == 200
+    printers = response.json()
+    assert len(printers) == 2
+    assert printers[0]["name"] == "DeskJet"
+    assert printers[0]["is_default"] is True
+    assert printers[0]["is_ready"] is True
+    assert printers[1]["name"] == "LaserJet"
+
+
+def test_websocket_receives_job_added() -> None:
+    """Connected kiosk WebSocket receives 'job_added' event immediately on upload."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    with client.websocket_connect("/ws/kiosk") as ws:
+        pdf_bytes = create_valid_pdf_bytes(1)
+        upload_res = client.post(
+            "/api/upload",
+            files={"file": ("flyer.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+                "copies": 3,
+                "color": "false",
+                "page_range": "1",
+            },
+        )
+        assert upload_res.status_code == 200
+        job_id = upload_res.json()["job_id"]
+
+        msg = ws.receive_json()
+        assert msg["event"] == "job_added"
+        assert msg["tag"] == upload_res.json()["tag"]
+        assert msg["filename"] == "flyer.pdf"
+        assert msg["pages"] == 1
+        assert msg["copies"] == 3
+        assert msg["color"] is False
+        assert msg["job_id"] == job_id
+
+
+def test_cleanup_expired_jobs() -> None:
+    """State TTL cleanup purges jobs older than TTL and releases reserved quota."""
+    client, state, _ = make_test_environment()
+    now = time.time()
+    job = state.store.add_job("expired.pdf", b"%PDF-1.4 Data", created_at=now - 200.0)
+    state.job_clients[job.job_id] = "10.0.0.99"
+    state.quota_manager.check_and_reserve("10.0.0.99", len(job.payload))
+    assert state.quota_manager.active_count("10.0.0.99") == 1
+
+    shredded_count = state.cleanup_expired(ttl_seconds=180.0)
+    assert shredded_count == 1
+    assert state.store.get_job(job.job_id) is None
+    assert state.quota_manager.active_count("10.0.0.99") == 0

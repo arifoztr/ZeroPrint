@@ -1,0 +1,410 @@
+"""
+Unit tests for ZeroPrint PDF Engine (core.pdf_engine).
+
+Covers:
+- Valid page counts (1, 5, 50 pages)
+- Over-limit PDFs (>50 pages rejected, custom max_pages rejected)
+- 0-page and corrupted/garbage bytes rejected
+- Encrypted PDFs rejected
+- PDFs with JavaScript OpenAction (writer.add_js) rejected
+- PDFs with embedded file attachments (writer.add_attachment) rejected
+- Dangerous actions (Launch, SubmitForm, RichMedia, /AA) rejected
+- Benign /URI link annotations allowed
+- Page range parsing: happy paths and every error case
+- In-memory clean page extraction via extract_pages
+"""
+
+from __future__ import annotations
+
+import io
+import pytest
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    TextStringObject,
+)
+
+from core.pdf_engine import (
+    MAX_PAGES,
+    PdfPolicyError,
+    extract_pages,
+    inspect_pdf,
+    parse_page_range,
+)
+
+
+def _make_pdf(num_pages: int = 1, width: int = 100, height: int = 100) -> bytes:
+    """Helper to generate a clean multi-page PDF in RAM."""
+    writer = PdfWriter()
+    for _ in range(num_pages):
+        writer.add_blank_page(width=width, height=height)
+    bio = io.BytesIO()
+    writer.write(bio)
+    return bio.getvalue()
+
+
+class TestPdfInspection:
+    """Tests for inspect_pdf security checks and policies."""
+
+    def test_valid_page_counts(self) -> None:
+        """Valid page counts (1, 5, MAX_PAGES) should be correctly inspected."""
+        assert inspect_pdf(_make_pdf(1)) == 1
+        assert inspect_pdf(_make_pdf(5)) == 5
+        assert inspect_pdf(_make_pdf(MAX_PAGES)) == MAX_PAGES
+
+    def test_bytearray_input(self) -> None:
+        """inspect_pdf should accept bytearray as well as bytes."""
+        data = bytearray(_make_pdf(2))
+        assert inspect_pdf(data) == 2
+
+    def test_over_max_pages_rejected(self) -> None:
+        """>50 pages rejected with PdfPolicyError."""
+        pdf_51 = _make_pdf(51)
+        with pytest.raises(PdfPolicyError, match="exceeds maximum allowed"):
+            inspect_pdf(pdf_51)
+
+    def test_custom_max_pages(self) -> None:
+        """inspect_pdf respects custom max_pages argument."""
+        pdf_10 = _make_pdf(10)
+        assert inspect_pdf(pdf_10, max_pages=10) == 10
+        with pytest.raises(PdfPolicyError, match="exceeds maximum allowed"):
+            inspect_pdf(pdf_10, max_pages=5)
+
+    def test_garbage_bytes_rejected(self) -> None:
+        """Corrupted, empty, or non-PDF bytes must raise PdfPolicyError."""
+        with pytest.raises(PdfPolicyError, match="empty"):
+            inspect_pdf(b"")
+
+        with pytest.raises(PdfPolicyError, match="Unparsable PDF"):
+            inspect_pdf(b"not a valid pdf at all")
+
+        with pytest.raises(PdfPolicyError, match="Unparsable PDF"):
+            inspect_pdf(b"%PDF-1.4 truncated garbage\x00\xff")
+
+        with pytest.raises(PdfPolicyError, match="must be bytes or bytearray"):
+            inspect_pdf("string data not allowed")  # type: ignore[arg-type]
+
+    def test_zero_pages_rejected(self) -> None:
+        """PDF with 0 pages must be rejected."""
+        writer = PdfWriter()
+        bio = io.BytesIO()
+        writer.write(bio)
+        data = bio.getvalue()
+        with pytest.raises(PdfPolicyError, match="0 pages"):
+            inspect_pdf(data)
+
+    def test_encrypted_pdf_rejected(self) -> None:
+        """Encrypted / password-protected PDF must raise PdfPolicyError."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.encrypt("super_secret_password")
+        bio = io.BytesIO()
+        writer.write(bio)
+        data = bio.getvalue()
+
+        with pytest.raises(PdfPolicyError, match="Encrypted PDFs are not permitted"):
+            inspect_pdf(data)
+
+    def test_javascript_openaction_rejected(self) -> None:
+        """A PDF with a JavaScript OpenAction (writer.add_js) must be rejected."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_js("app.alert('Malicious Code Executed');")
+        bio = io.BytesIO()
+        writer.write(bio)
+        data = bio.getvalue()
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous|javascript|raw bytes"):
+            inspect_pdf(data)
+
+    def test_embedded_attachment_rejected(self) -> None:
+        """A PDF with an attachment (writer.add_attachment) must be rejected."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_attachment("exploit.bin", b"\x90\x90\x90\xcc")
+        bio = io.BytesIO()
+        writer.write(bio)
+        data = bio.getvalue()
+
+        with pytest.raises(PdfPolicyError, match="(?i)embedded|attachment|dangerous"):
+            inspect_pdf(data)
+
+    def test_raw_bytes_dangerous_tokens_rejected(self) -> None:
+        """Raw byte checks reject dangerous PDF names even if in malformed stream."""
+        clean_pdf = _make_pdf(1)
+        for token in [
+            b"/Launch",
+            b"/JavaScript",
+            b"/JS",
+            b"/EmbeddedFile",
+            b"/EmbeddedFiles",
+            b"/RichMedia",
+            b"/SubmitForm",
+        ]:
+            injected = clean_pdf + b"\n% " + token + b"\n"
+            with pytest.raises(PdfPolicyError, match="(?i)dangerous"):
+                inspect_pdf(injected)
+
+    def test_launch_action_in_annotation_rejected(self) -> None:
+        """Annotations attempting to launch external binaries must be rejected."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        link = DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Link"),
+            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
+            NameObject("/A"): DictionaryObject({
+                NameObject("/S"): NameObject("/Launch"),
+                NameObject("/F"): TextStringObject("cmd.exe"),
+            }),
+        })
+        page[NameObject("/Annots")] = ArrayObject([link])
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous"):
+            inspect_pdf(bio.getvalue())
+
+    def test_submit_form_action_rejected(self) -> None:
+        """Form submission actions must be rejected."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        annot = DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Widget"),
+            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
+            NameObject("/A"): DictionaryObject({
+                NameObject("/S"): NameObject("/SubmitForm"),
+            }),
+        })
+        page[NameObject("/Annots")] = ArrayObject([annot])
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous"):
+            inspect_pdf(bio.getvalue())
+
+    def test_rich_media_annotation_rejected(self) -> None:
+        """RichMedia annotations must be rejected."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        annot = DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/RichMedia"),
+            NameObject("/Rect"): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]),
+        })
+        page[NameObject("/Annots")] = ArrayObject([annot])
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous|richmedia"):
+            inspect_pdf(bio.getvalue())
+
+    def test_catalog_aa_rejected(self) -> None:
+        """Catalog Additional Actions (/AA) must be rejected."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.root_object[NameObject("/AA")] = DictionaryObject({
+            NameObject("/WP"): DictionaryObject({
+                NameObject("/S"): NameObject("/Named"),
+                NameObject("/N"): NameObject("/Print"),
+            })
+        })
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous"):
+            inspect_pdf(bio.getvalue())
+
+    def test_page_aa_rejected(self) -> None:
+        """Page Additional Actions (/AA) must be rejected."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        page[NameObject("/AA")] = DictionaryObject({
+            NameObject("/O"): DictionaryObject({
+                NameObject("/S"): NameObject("/Named"),
+                NameObject("/N"): NameObject("/FirstPage"),
+            })
+        })
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError, match="(?i)dangerous"):
+            inspect_pdf(bio.getvalue())
+
+    def test_uri_action_is_allowed(self) -> None:
+        """Safe /URI hyperlink annotations must be permitted."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        link = DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Link"),
+            NameObject("/Rect"): ArrayObject([FloatObject(10), FloatObject(10), FloatObject(50), FloatObject(50)]),
+            NameObject("/A"): DictionaryObject({
+                NameObject("/S"): NameObject("/URI"),
+                NameObject("/URI"): TextStringObject("https://example.com/info"),
+            }),
+        })
+        page[NameObject("/Annots")] = ArrayObject([link])
+        bio = io.BytesIO()
+        writer.write(bio)
+        data = bio.getvalue()
+
+        # Should pass inspection cleanly
+        assert inspect_pdf(data) == 1
+
+
+class TestParsePageRange:
+    """Tests for parse_page_range: happy paths and every error condition."""
+
+    def test_happy_paths(self) -> None:
+        """Verify valid range specs yield sorted, deduplicated 0-based indices."""
+        # "all", empty, whitespace
+        assert parse_page_range("all", 5) == [0, 1, 2, 3, 4]
+        assert parse_page_range("ALL", 3) == [0, 1, 2]
+        assert parse_page_range("All", 2) == [0, 1]
+        assert parse_page_range("", 4) == [0, 1, 2, 3]
+        assert parse_page_range("   ", 3) == [0, 1, 2]
+        assert parse_page_range(None, 3) == [0, 1, 2]  # type: ignore[arg-type]
+
+        # Single page
+        assert parse_page_range("1", 5) == [0]
+        assert parse_page_range("5", 5) == [4]
+
+        # Contiguous range
+        assert parse_page_range("1-5", 5) == [0, 1, 2, 3, 4]
+        assert parse_page_range("2-4", 6) == [1, 2, 3]
+        assert parse_page_range("3-3", 5) == [2]
+
+        # Comma-separated combination with whitespace
+        assert parse_page_range("1-5, 8", 10) == [0, 1, 2, 3, 4, 7]
+        assert parse_page_range(" 1 - 3 , 5 ", 6) == [0, 1, 2, 4]
+
+        # Duplicated and unordered ranges -> sorted and unique
+        assert parse_page_range("8, 1-3, 2, 1-2", 10) == [0, 1, 2, 7]
+        assert parse_page_range("5, 4, 3, 2, 1", 5) == [0, 1, 2, 3, 4]
+
+    @pytest.mark.parametrize(
+        "invalid_spec,error_pattern",
+        [
+            ("0", "must be >= 1"),
+            ("-1", "Malformed range segment|must be positive integers|Invalid page number"),
+            ("1-0", "must be >= 1"),
+            ("0-5", "must be >= 1"),
+            ("5-3", "Reversed page range"),
+            ("1-2-3", "Malformed range segment"),
+            ("foo", "Invalid page number"),
+            ("1-foo", "must be positive integers"),
+            ("foo-2", "must be positive integers"),
+            ("1,,2", "Empty page token"),
+            ("1,", "Empty page token"),
+            (",1", "Empty page token"),
+            (",", "Empty page token"),
+            ("-", "Malformed range segment"),
+            ("1-", "Malformed range segment"),
+            ("-5", "Malformed range segment"),
+            ("6", "exceeds total pages"),
+            ("1-6", "exceeds total pages"),
+            ("1-5, 11", "exceeds total pages"),
+        ],
+    )
+    def test_error_cases(self, invalid_spec: str, error_pattern: str) -> None:
+        """Every malformed or out-of-bounds range spec must raise PdfPolicyError."""
+        with pytest.raises(PdfPolicyError, match=error_pattern):
+            parse_page_range(invalid_spec, total=5)
+
+    def test_invalid_total(self) -> None:
+        """parse_page_range must reject non-positive total pages."""
+        with pytest.raises(PdfPolicyError, match="Total page count must be positive"):
+            parse_page_range("all", total=0)
+
+        with pytest.raises(PdfPolicyError, match="Total page count must be positive"):
+            parse_page_range("1-2", total=-3)
+
+
+class TestExtractPages:
+    """Tests for extract_pages in-memory operation."""
+
+    def test_extract_all_pages(self) -> None:
+        """extract_pages with 'all' returns a valid PDF with identical page count."""
+        original = _make_pdf(3)
+        extracted = extract_pages(original, "all")
+
+        reader = PdfReader(io.BytesIO(extracted))
+        assert len(reader.pages) == 3
+
+    def test_extract_subset_pages(self) -> None:
+        """extract_pages with '1-2, 5' extracts exactly 3 pages from a 5-page PDF."""
+        original = _make_pdf(5)
+        extracted = extract_pages(original, "1-2, 5")
+
+        reader = PdfReader(io.BytesIO(extracted))
+        assert len(reader.pages) == 3
+        # Verified valid by running inspect_pdf on extracted bytes
+        assert inspect_pdf(extracted) == 3
+
+    def test_extract_single_page(self) -> None:
+        """extract_pages with single page index returns 1 page PDF."""
+        original = _make_pdf(10)
+        extracted = extract_pages(original, "7")
+
+        assert inspect_pdf(extracted) == 1
+
+    def test_extract_bytearray_input(self) -> None:
+        """extract_pages supports bytearray input."""
+        original = bytearray(_make_pdf(4))
+        extracted = extract_pages(original, "2-3")
+
+        assert inspect_pdf(extracted) == 2
+
+    def test_extract_runs_inspect_first(self) -> None:
+        """extract_pages must reject dangerous or invalid PDFs before extracting."""
+        # Over-limit PDF
+        pdf_51 = _make_pdf(51)
+        with pytest.raises(PdfPolicyError, match="exceeds maximum allowed"):
+            extract_pages(pdf_51, "1")
+
+        # PDF with JS
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_js("app.alert(1);")
+        bio = io.BytesIO()
+        writer.write(bio)
+        with pytest.raises(PdfPolicyError):
+            extract_pages(bio.getvalue(), "1")
+
+        # Corrupted PDF
+        with pytest.raises(PdfPolicyError):
+            extract_pages(b"garbage bytes", "1")
+
+    def test_extract_invalid_range_raises_policy_error(self) -> None:
+        """extract_pages must raise PdfPolicyError on invalid range specifications."""
+        original = _make_pdf(3)
+        with pytest.raises(PdfPolicyError, match="exceeds total pages"):
+            extract_pages(original, "1-5")
+
+        with pytest.raises(PdfPolicyError, match="Reversed page range"):
+            extract_pages(original, "3-1")
+
+    def test_extract_strips_metadata(self) -> None:
+        """Extracted PDF should be a clean document without original metadata."""
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_metadata({
+            "/Title": "Secret Title",
+            "/Author": "Secret Author",
+        })
+        bio = io.BytesIO()
+        writer.write(bio)
+        original = bio.getvalue()
+
+        extracted = extract_pages(original, "1")
+        reader = PdfReader(io.BytesIO(extracted))
+        metadata = reader.metadata
+        # In extracted PDF, custom metadata /Title and /Author must not be present
+        if metadata:
+            assert metadata.get("/Title") is None
+            assert metadata.get("/Author") is None
