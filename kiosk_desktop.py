@@ -4,9 +4,12 @@ ZeroPrint — Tek Tıkla Masaüstü Kiosk Başlatıcısı (kiosk_desktop.py)
 Bu betik fotokopiciler ve kırtasiyeler için ZeroPrint sunucusunu arka planda
 yerel ağa (0.0.0.0:8000) açar ve Kiosk kontrol panelini bağımsız bir masaüstü
 uygulama penceresi olarak başlatır:
-1. Eğer sistemde `pywebview` kuruluysa doğrudan native masaüstü penceresi açar.
-2. Kurulu değilse Windows Microsoft Edge / Google Chrome `--app` (Uygulama Modu)
-   veya varsayılan web tarayıcısı üzerinden Kiosk ekranını otomatik başlatır.
+1. Eğer 8000 portu zaten açıksa (sunucu arka planda çalışıyorsa), çökmeden
+   doğrudan Kiosk veya Müşteri İstasyonu penceresini açar.
+2. `--silent` veya `--background` parametresi verilirse pencere açmadan yalnızca
+   arka plan sunucusu olarak çalışır (Windows Otomatik Başlangıç için).
+3. `--station` parametresi verilirse Müşteri / E-Devlet Laptopu (`/station/`)
+   ekranını tam ekran uygulama modunda açar.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -24,6 +28,7 @@ import uvicorn
 HOST = "0.0.0.0"
 PORT = 8000
 KIOSK_URL = f"http://127.0.0.1:{PORT}/kiosk/"
+STATION_URL = f"http://127.0.0.1:{PORT}/station/"
 
 
 def get_lan_ip() -> str:
@@ -39,17 +44,24 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
+def is_port_in_use(host: str = "127.0.0.1", port: int = PORT) -> bool:
+    """Belirtilen portun halihazırda dinlenip dinlenmediğini kontrol eder."""
+    try:
+        with socket.create_connection((host, port), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
 def wait_for_server(
     host: str = "127.0.0.1", port: int = PORT, timeout: float = 10.0
 ) -> bool:
     """Sunucu portu dinlemeye başlayana kadar bekler."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return True
-        except OSError:
-            time.sleep(0.15)
+        if is_port_in_use(host, port):
+            return True
+        time.sleep(0.15)
     return False
 
 
@@ -79,15 +91,37 @@ def run_server() -> None:
 
 
 def main() -> None:
-    lan_ip = get_lan_ip()
-    print("=" * 60)
-    print("  ZeroPrint — Sıfır-İzli Fotokopici Kiosk Başlatıcısı")
-    print("=" * 60)
-    print(f"  * Kiosk Ekranı (Yerel) : {KIOSK_URL}")
-    print(f"  * Mobil Yükleme (Wi-Fi): http://{lan_ip}:{PORT}/mobile/")
-    print("=" * 60)
+    args = {a.lower() for a in sys.argv[1:]}
+    silent_mode = bool(args & {"--silent", "--background", "--minimized"})
+    station_mode = "--station" in args
+    target_url = STATION_URL if station_mode else KIOSK_URL
+    window_title = (
+        "ZeroPrint — Müşteri Belge İstasyonu"
+        if station_mode
+        else "ZeroPrint — Kiosk Paneli"
+    )
 
-    # PyWebView varsa native pencerede çalıştır
+    lan_ip = get_lan_ip()
+    print("=" * 64)
+    print("  ZeroPrint — Sıfır-İzli Fotokopici Kiosk Başlatıcısı")
+    print("=" * 64)
+    print(f"  * Ana Kasa Kiosk Ekranı   : {KIOSK_URL}")
+    print(f"  * Müşteri Laptopu (2. PC) : http://{lan_ip}:{PORT}/station/")
+    print(f"  * Mobil Yükleme (Wi-Fi)   : http://{lan_ip}:{PORT}/mobile/")
+    print("=" * 64)
+
+    # 1. Sunucu zaten arka planda çalışıyorsa çökmeden doğrudan pencereyi aç
+    if is_port_in_use("127.0.0.1", PORT):
+        if not silent_mode:
+            launch_app_browser(target_url)
+        return
+
+    # 2. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
+    if silent_mode:
+        run_server()
+        return
+
+    # 3. PyWebView varsa native pencerede çalıştır
     try:
         import webview  # type: ignore
 
@@ -95,8 +129,8 @@ def main() -> None:
         server_thread.start()
         wait_for_server()
         webview.create_window(
-            "ZeroPrint — Kiosk Paneli",
-            KIOSK_URL,
+            window_title,
+            target_url,
             width=1280,
             height=820,
             min_size=(960, 640),
@@ -106,10 +140,10 @@ def main() -> None:
     except ImportError:
         pass
 
-    # PyWebView yoksa tarayıcıyı --app modunda aç ve sunucuyu ana thread'de tut
+    # 4. PyWebView yoksa tarayıcıyı --app modunda aç ve sunucuyu ana thread'de tut
     def _open_when_ready() -> None:
         if wait_for_server():
-            launch_app_browser(KIOSK_URL)
+            launch_app_browser(target_url)
 
     threading.Thread(target=_open_when_ready, daemon=True).start()
     run_server()

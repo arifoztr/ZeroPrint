@@ -637,6 +637,17 @@
                     <button id="btn-copy-url" class="btn-copy">Kopyala</button>
                 </div>
 
+                <div class="manual-url-box" style="margin-top: 0.6rem; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.08);">
+                    <div style="text-align: left; display: flex; flex-direction: column; gap: 0.15rem;">
+                        <span style="font-size: 0.68rem; color: var(--text-muted); font-family: 'Outfit', sans-serif;">💻 Müşteri Laptopu (2. Ekran) Adresi:</span>
+                        <span id="station-url-text" style="color: var(--accent-green); font-weight: 600;">http://.../station/</span>
+                    </div>
+                    <div style="display: flex; gap: 0.35rem;">
+                        <button id="btn-copy-station" class="btn-copy" title="Adresi Kopyala">Kopyala</button>
+                        <button id="btn-open-station" class="btn-copy" title="Yeni Sekmede Aç">Aç ↗</button>
+                    </div>
+                </div>
+
                 <div class="instructions-list">
                     <div class="instruction-item">
                         <span class="instruction-num">1</span>
@@ -696,6 +707,9 @@
         const qrTimerSec = document.getElementById("qr-timer-sec");
         const mobileUrlText = document.getElementById("mobile-url-text");
         const btnCopyUrl = document.getElementById("btn-copy-url");
+        const stationUrlText = document.getElementById("station-url-text");
+        const btnCopyStation = document.getElementById("btn-copy-station");
+        const btnOpenStation = document.getElementById("btn-open-station");
         const printerSelect = document.getElementById("printer-select");
         const wsDot = document.getElementById("ws-dot");
         const wsStatus = document.getElementById("ws-status");
@@ -863,6 +877,10 @@
                 const mobileUrl = data.mobile_url || `${window.location.origin}/mobile/?t=${currentToken}`;
                 mobileUrlText.textContent = mobileUrl;
                 mobileUrlText.title = mobileUrl;
+
+                const stationUrl = data.station_url || `${window.location.origin}/station/`;
+                stationUrlText.textContent = stationUrl;
+                stationUrlText.title = stationUrl;
             } catch (err) {
                 console.error("QR yükleme hatası:", err);
             }
@@ -886,6 +904,15 @@
         btnCopyUrl.addEventListener("click", () => {
             navigator.clipboard.writeText(mobileUrlText.textContent);
             showToast("Mobil yükleme bağlantısı panoya kopyalandı!", "success");
+        });
+
+        btnCopyStation.addEventListener("click", () => {
+            navigator.clipboard.writeText(stationUrlText.textContent);
+            showToast("Müşteri Laptopu (2. Ekran) adresi kopyalandı!", "success");
+        });
+
+        btnOpenStation.addEventListener("click", () => {
+            window.open(stationUrlText.textContent || "/station/", "_blank");
         });
 
         // Load Jobs Queue

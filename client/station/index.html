@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZeroPrint — Müşteri Belge Gönderim İstasyonu</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-base: #0b0f19;
+            --bg-surface: #121827;
+            --bg-card: #1a2236;
+            --bg-card-hover: #222d47;
+            --border: #2a3756;
+            --accent-cyan: #06b6d4;
+            --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-yellow: #f59e0b;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --text-dim: #6b7280;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        header {
+            background-color: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 2rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1.5rem;
+        }
+
+        .brand-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .brand-logo {
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: 700;
+            box-shadow: 0 0 16px var(--accent-cyan-glow);
+        }
+
+        .brand-title {
+            font-size: 1.45rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            color: #fff;
+        }
+
+        .brand-subtitle {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .header-badges {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+        }
+
+        .security-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-green);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .privacy-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(6, 182, 212, 0.35);
+        }
+
+        /* 2-Column Station Grid */
+        main {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1.15fr;
+            gap: 2rem;
+            padding: 1.75rem 2.25rem;
+            max-width: 1560px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 1024px) {
+            main {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 1.75rem 2rem;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1rem;
+        }
+
+        .panel-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            color: #fff;
+        }
+
+        .panel-tag {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 12px;
+            background: var(--bg-card);
+            color: var(--accent-cyan);
+            border: 1px solid var(--border);
+        }
+
+        /* Left Column: Giant QR Station */
+        .qr-station-body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex: 1;
+        }
+
+        .qr-frame {
+            background: #ffffff;
+            padding: 1.15rem;
+            border-radius: 20px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 24px var(--accent-cyan-glow);
+            margin-bottom: 1.4rem;
+            width: 324px;
+            height: 324px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .qr-frame img {
+            width: 300px;
+            height: 300px;
+            display: block;
+        }
+
+        .qr-timer-wrap {
+            width: 100%;
+            max-width: 380px;
+            margin-bottom: 1.25rem;
+        }
+
+        .qr-timer-bar {
+            width: 100%;
+            height: 8px;
+            background: var(--bg-card);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 0.5rem;
+        }
+
+        .qr-timer-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
+            transition: width 1s linear;
+        }
+
+        .qr-timer-text {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .qr-hero-desc {
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #fff;
+            max-width: 440px;
+            line-height: 1.45;
+            margin-bottom: 1.25rem;
+        }
+
+        .steps-box {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 1.15rem 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            text-align: left;
+        }
+
+        .step-row {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            font-size: 0.92rem;
+            color: var(--text-main);
+        }
+
+        .step-num {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #06b6d4, #3b82f6);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        /* Right Column: Local PC / E-Devlet Upload */
+        .upload-container {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            justify-content: space-between;
+        }
+
+        .drop-area {
+            border: 2.5px dashed var(--border);
+            border-radius: 16px;
+            padding: 2.25rem 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--bg-card);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 200px;
+        }
+
+        .drop-area:hover,
+        .drop-area.dragover {
+            border-color: var(--accent-cyan);
+            background: rgba(6, 182, 212, 0.08);
+            transform: translateY(-1px);
+        }
+
+        .drop-icon {
+            font-size: 3.2rem;
+            margin-bottom: 0.65rem;
+        }
+
+        .drop-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 0.35rem;
+        }
+
+        .drop-subtitle {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+        }
+
+        #file-input {
+            display: none;
+        }
+
+        .file-selected-badge {
+            display: none;
+            margin-top: 1rem;
+            background: rgba(6, 182, 212, 0.15);
+            border: 1px solid var(--accent-cyan);
+            padding: 0.65rem 1rem;
+            border-radius: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+            word-break: break-all;
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.15rem;
+            margin-top: 1.25rem;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+
+        .form-group.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .form-label {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .stepper-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.3rem 0.5rem;
+            width: fit-content;
+        }
+
+        .btn-stepper {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            color: #fff;
+            font-size: 1.25rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-stepper:hover {
+            border-color: var(--accent-cyan);
+        }
+
+        .stepper-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.25rem;
+            font-weight: 700;
+            width: 48px;
+            text-align: center;
+        }
+
+        .toggle-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.65rem;
+        }
+
+        .toggle-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.75rem 0.5rem;
+            border-radius: 10px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+        }
+
+        .toggle-btn.active {
+            background: rgba(6, 182, 212, 0.15);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+
+        .input-text {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            color: #fff;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.95rem;
+            outline: none;
+        }
+
+        .input-text:focus {
+            border-color: var(--accent-cyan);
+        }
+
+        .btn-submit {
+            margin-top: 1.4rem;
+            width: 100%;
+            background: linear-gradient(135deg, #06b6d4, #0284c7);
+            color: #fff;
+            border: none;
+            padding: 1.1rem;
+            border-radius: 12px;
+            font-size: 1.15rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 6px 20px rgba(6, 182, 212, 0.35);
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.6rem;
+        }
+
+        .btn-submit:hover:not(:disabled) {
+            filter: brightness(1.1);
+            transform: translateY(-1px);
+        }
+
+        .btn-submit:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            filter: grayscale(1);
+        }
+
+        /* Result View (Inside Right Panel) */
+        #result-view {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex: 1;
+            padding: 1.5rem 1rem;
+        }
+
+        .success-icon {
+            font-size: 4rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .tag-display-card {
+            background: var(--bg-card);
+            border: 2px dashed var(--accent-cyan);
+            border-radius: 18px;
+            padding: 1.75rem 2.5rem;
+            margin: 1.25rem 0;
+            width: 100%;
+            max-width: 380px;
+        }
+
+        .tag-label {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 0.35rem;
+        }
+
+        .tag-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 4.2rem;
+            font-weight: 800;
+            color: var(--accent-cyan);
+            letter-spacing: 3px;
+            text-shadow: 0 0 24px var(--accent-cyan-glow);
+        }
+
+        .auto-reset-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: var(--accent-green);
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.88rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .btn-reset {
+            background: var(--bg-card);
+            border: 1px solid var(--accent-cyan);
+            color: #fff;
+            padding: 0.95rem 2rem;
+            border-radius: 12px;
+            font-size: 1.05rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-reset:hover {
+            background: var(--accent-cyan);
+            color: #000;
+        }
+
+        /* Progress Modal */
+        #progress-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(5px);
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 1rem;
+        }
+
+        .modal-content {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 2.25rem;
+            text-align: center;
+            max-width: 380px;
+            width: 100%;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+        }
+
+        .spinner {
+            width: 52px;
+            height: 52px;
+            border: 4px solid var(--border);
+            border-top-color: var(--accent-cyan);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 1.25rem auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .modal-status {
+            font-size: 1.1rem;
+            font-weight: 700;
+            margin-bottom: 0.4rem;
+        }
+
+        .modal-sub {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand-container">
+            <div class="brand-logo">Z</div>
+            <div>
+                <h1 class="brand-title">ZeroPrint — Müşteri Belge Gönderim İstasyonu</h1>
+                <div class="brand-subtitle">WhatsApp veya E-posta açmadan, kişisel verileriniz bilgisayarda kalmadan güvenle yazdırın</div>
+            </div>
+        </div>
+        <div class="header-badges">
+            <span class="security-badge">🔒 0-İzli / Şifreli RAM</span>
+            <span class="privacy-badge">🛡️ Kişisel Gizlilik Korumalı</span>
+        </div>
+    </header>
+
+    <main>
+        <!-- SOL SÜTUN: Telefondan Gönder (Dev Dinamik QR) -->
+        <section class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">📱 Telefondan Gönder</h2>
+                <span class="panel-tag">Kamera ile Okutun</span>
+            </div>
+
+            <div class="qr-station-body">
+                <div class="qr-frame">
+                    <img id="qr-img" src="" alt="QR Kod Yükleniyor...">
+                </div>
+
+                <div class="qr-timer-wrap">
+                    <div class="qr-timer-bar">
+                        <div id="qr-timer-fill" class="qr-timer-fill"></div>
+                    </div>
+                    <div class="qr-timer-text">
+                        Güvenlik kodu yenileniyor: <span id="qr-timer-sec">--</span>s
+                    </div>
+                </div>
+
+                <p class="qr-hero-desc">
+                    Telefon kameranızla okutun, WhatsApp veya E-posta açmadan belgenizi anında gönderin.
+                </p>
+
+                <div class="steps-box">
+                    <div class="step-row">
+                        <span class="step-num">1</span>
+                        <span>Telefonunuzun kamerasını açıp yukarıdaki <strong>QR Kodu</strong> okutun.</span>
+                    </div>
+                    <div class="step-row">
+                        <span class="step-num">2</span>
+                        <span>Telefonunuzdaki PDF, Kimlik veya Fotoğrafı seçip <strong>Gönder</strong>'e basın.</span>
+                    </div>
+                    <div class="step-row">
+                        <span class="step-num">3</span>
+                        <span>Ekranda beliren <strong>#Sıra Numaranızı</strong> kasadaki görevliye söyleyin.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SAĞ SÜTUN: Bu Bilgisayardan / E-Devlet'ten Gönder -->
+        <section class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">💻 Bu Bilgisayardan / E-Devlet'ten Gönder</h2>
+                <span class="panel-tag">Sürükle & Bırak</span>
+            </div>
+
+            <!-- Yükleme Formu -->
+            <div id="upload-view" class="upload-container">
+                <div id="drop-area" class="drop-area">
+                    <div class="drop-icon">📂</div>
+                    <div class="drop-title">İndirdiğiniz E-Devlet Belgesini veya PDF/Resmi Buraya Sürükleyin</div>
+                    <div class="drop-subtitle">veya bilgisayardan dosya seçmek için buraya tıklayın (PDF, PNG, JPG — Maks. 30 MB)</div>
+                    <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg">
+                    <div id="file-badge" class="file-selected-badge"></div>
+                </div>
+
+                <div class="options-grid">
+                    <div class="form-group">
+                        <label class="form-label">Kopya Sayısı</label>
+                        <div class="stepper-wrap">
+                            <button type="button" class="btn-stepper" id="btn-minus">-</button>
+                            <div class="stepper-val" id="copies-val">1</div>
+                            <button type="button" class="btn-stepper" id="btn-plus">+</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Sayfa Aralığı (Örn: all veya 1-3)</label>
+                        <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Renk Seçimi</label>
+                        <div class="toggle-group">
+                            <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah-Beyaz</button>
+                            <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Baskı Yönü</label>
+                        <div class="toggle-group">
+                            <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yön</button>
+                            <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı-Önlü</button>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-submit" class="btn-submit" disabled>
+                    🚀 Kasaya / Baskıya Gönder
+                </button>
+            </div>
+
+            <!-- Başarılı Gönderim / Sıra Numarası Kartı -->
+            <div id="result-view">
+                <div class="success-icon">✅</div>
+                <h2>Belgeniz Kasaya İletildi!</h2>
+                <p style="color: var(--text-muted); margin-top: 0.35rem;">
+                    Lütfen aşağıdaki sıra numaranızı kasadaki görevliye bildirin:
+                </p>
+
+                <div class="tag-display-card">
+                    <div class="tag-label">SIRA NUMARANIZ</div>
+                    <div id="tag-number" class="tag-value">#---</div>
+                </div>
+
+                <div class="auto-reset-badge">
+                    🔄 Sonraki müşteri için ekran sıfırlanıyor: <span id="reset-countdown">15</span>s
+                </div>
+
+                <button type="button" id="btn-reset" class="btn-reset">
+                    ➕ Yeni Belge Gönder (Hemen Sıfırla)
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Progress Modal -->
+    <div id="progress-modal">
+        <div class="modal-content">
+            <div class="spinner"></div>
+            <div id="modal-status" class="modal-status">Güvenlik Doğrulaması...</div>
+            <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
+        </div>
+    </div>
+
+    <script>
+        // Saf JS SHA-256 & Proof-of-Work Çözücü (HTTP ve HTTPS her ortamda çalışır)
+        function sha256Words(ascii) {
+            function rightRotate(value, amount) { return (value >>> amount) | (value << (32 - amount)); }
+            let i, j;
+            const words = [];
+            const asciiBitLength = ascii.length * 8;
+            const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+            const k = [
+                0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+                0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+                0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+                0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+                0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+                0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+                0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+                0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+            ];
+            words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
+            words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
+            for (i = 0; i < ascii.length; i++) { words[i >> 2] |= ascii.charCodeAt(i) << (24 - ((i % 4) * 8)); }
+            const w = new Array(64);
+            for (i = 0; i < words.length; i += 16) {
+                let a = hash[0], b = hash[1], c = hash[2], d = hash[3];
+                let e = hash[4], f = hash[5], g = hash[6], h = hash[7];
+                for (j = 0; j < 64; j++) {
+                    if (j < 16) { w[j] = words[i + j] | 0; }
+                    else {
+                        const s0 = rightRotate(w[j - 15], 7) ^ rightRotate(w[j - 15], 18) ^ (w[j - 15] >>> 3);
+                        const s1 = rightRotate(w[j - 2], 17) ^ rightRotate(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+                        w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+                    }
+                    const ch = (e & f) ^ (~e & g);
+                    const maj = (a & b) ^ (a & c) ^ (b & c);
+                    const temp1 = (h + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ch + k[j] + w[j]) | 0;
+                    const temp2 = ((rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + maj) | 0;
+                    h = g; g = f; f = e; e = (d + temp1) | 0; d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+                }
+                hash[0] = (hash[0] + a) | 0; hash[1] = (hash[1] + b) | 0; hash[2] = (hash[2] + c) | 0; hash[3] = (hash[3] + d) | 0;
+                hash[4] = (hash[4] + e) | 0; hash[5] = (hash[5] + f) | 0; hash[6] = (hash[6] + g) | 0; hash[7] = (hash[7] + h) | 0;
+            }
+            return hash;
+        }
+
+        function countLeadingZeroBits(words) {
+            let count = 0;
+            for (let i = 0; i < words.length; i++) {
+                const val = words[i] >>> 0;
+                if (val === 0) { count += 32; }
+                else { count += Math.clz32(val); break; }
+            }
+            return count;
+        }
+
+        async function solvePoWAsync(challenge, targetDifficulty) {
+            return new Promise((resolve) => {
+                let nonce = 0;
+                function batch() {
+                    const limit = nonce + 3000;
+                    while (nonce < limit) {
+                        const words = sha256Words(challenge + nonce);
+                        if (countLeadingZeroBits(words) >= targetDifficulty) {
+                            resolve(nonce.toString());
+                            return;
+                        }
+                        nonce++;
+                    }
+                    setTimeout(batch, 0);
+                }
+                batch();
+            });
+        }
+
+        // State
+        let currentToken = null;
+        let qrTimeRemaining = 45;
+        let qrStepTotal = 45;
+        let qrTimerInterval = null;
+        let selectedFile = null;
+        let copies = 1;
+        let isColor = false;
+        let isDuplex = false;
+        let autoResetTimer = null;
+
+        // Elements
+        const qrImg = document.getElementById("qr-img");
+        const qrTimerFill = document.getElementById("qr-timer-fill");
+        const qrTimerSec = document.getElementById("qr-timer-sec");
+        const dropArea = document.getElementById("drop-area");
+        const fileInput = document.getElementById("file-input");
+        const fileBadge = document.getElementById("file-badge");
+        const btnMinus = document.getElementById("btn-minus");
+        const btnPlus = document.getElementById("btn-plus");
+        const copiesVal = document.getElementById("copies-val");
+        const btnColorBw = document.getElementById("btn-color-bw");
+        const btnColorColor = document.getElementById("btn-color-color");
+        const btnDuplexSingle = document.getElementById("btn-duplex-single");
+        const btnDuplexDouble = document.getElementById("btn-duplex-double");
+        const pageRangeInput = document.getElementById("page-range-input");
+        const btnSubmit = document.getElementById("btn-submit");
+        const uploadView = document.getElementById("upload-view");
+        const resultView = document.getElementById("result-view");
+        const tagNumber = document.getElementById("tag-number");
+        const resetCountdown = document.getElementById("reset-countdown");
+        const btnReset = document.getElementById("btn-reset");
+        const progressModal = document.getElementById("progress-modal");
+        const modalStatus = document.getElementById("modal-status");
+        const modalSub = document.getElementById("modal-sub");
+
+        // Canlı QR ve Token Çekme
+        async function fetchQR() {
+            try {
+                const res = await fetch("/api/kiosk/qr");
+                if (!res.ok) throw new Error("QR alınamadı");
+                const data = await res.json();
+                currentToken = data.token;
+                qrTimeRemaining = data.seconds_remaining || 45;
+                qrStepTotal = 45;
+                qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
+                qrTimerSec.textContent = qrTimeRemaining;
+            } catch (err) {
+                console.error("QR yenileme hatası:", err);
+            }
+        }
+
+        function startQRCountdown() {
+            if (qrTimerInterval) clearInterval(qrTimerInterval);
+            qrTimerInterval = setInterval(() => {
+                qrTimeRemaining--;
+                if (qrTimeRemaining <= 0) {
+                    fetchQR();
+                } else {
+                    qrTimerSec.textContent = qrTimeRemaining;
+                    const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
+                    qrTimerFill.style.width = pct + "%";
+                }
+            }, 1000);
+        }
+
+        // Dosya Seçimi & Sürükle-Bırak
+        dropArea.addEventListener("click", () => fileInput.click());
+        fileInput.addEventListener("change", (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        ["dragenter", "dragover"].forEach(name => {
+            dropArea.addEventListener(name, (e) => {
+                e.preventDefault();
+                dropArea.classList.add("dragover");
+            });
+        });
+
+        ["dragleave", "drop"].forEach(name => {
+            dropArea.addEventListener(name, (e) => {
+                e.preventDefault();
+                dropArea.classList.remove("dragover");
+            });
+        });
+
+        dropArea.addEventListener("drop", (e) => {
+            if (e.dataTransfer.files.length > 0) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        function handleFile(file) {
+            selectedFile = file;
+            const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+            fileBadge.textContent = `📎 ${file.name} (${sizeMb} MB)`;
+            fileBadge.style.display = "inline-block";
+            btnSubmit.disabled = false;
+        }
+
+        // Form Kontrolleri
+        btnMinus.addEventListener("click", () => {
+            if (copies > 1) {
+                copies--;
+                copiesVal.textContent = copies;
+            }
+        });
+        btnPlus.addEventListener("click", () => {
+            if (copies < 99) {
+                copies++;
+                copiesVal.textContent = copies;
+            }
+        });
+
+        btnColorBw.addEventListener("click", () => {
+            isColor = false;
+            btnColorBw.classList.add("active");
+            btnColorColor.classList.remove("active");
+        });
+        btnColorColor.addEventListener("click", () => {
+            isColor = true;
+            btnColorColor.classList.add("active");
+            btnColorBw.classList.remove("active");
+        });
+
+        btnDuplexSingle.addEventListener("click", () => {
+            isDuplex = false;
+            btnDuplexSingle.classList.add("active");
+            btnDuplexDouble.classList.remove("active");
+        });
+        btnDuplexDouble.addEventListener("click", () => {
+            isDuplex = true;
+            btnDuplexDouble.classList.add("active");
+            btnDuplexSingle.classList.remove("active");
+        });
+
+        function resetStationForm() {
+            if (autoResetTimer) {
+                clearInterval(autoResetTimer);
+                autoResetTimer = null;
+            }
+            selectedFile = null;
+            fileInput.value = "";
+            fileBadge.style.display = "none";
+            copies = 1;
+            copiesVal.textContent = "1";
+            isColor = false;
+            btnColorBw.classList.add("active");
+            btnColorColor.classList.remove("active");
+            isDuplex = false;
+            btnDuplexSingle.classList.add("active");
+            btnDuplexDouble.classList.remove("active");
+            pageRangeInput.value = "all";
+            btnSubmit.disabled = true;
+            resultView.style.display = "none";
+            uploadView.style.display = "flex";
+        }
+
+        btnReset.addEventListener("click", resetStationForm);
+
+        // Gönderim Akışı (Otomatik Token + PoW + Upload)
+        btnSubmit.addEventListener("click", async () => {
+            if (!selectedFile) return;
+
+            progressModal.style.display = "flex";
+            modalStatus.textContent = "🛡️ Güvenlik Anahtarı Alınıyor...";
+            modalSub.textContent = "Otomatik oturum ve DoS kalkanı doğrulanıyor";
+
+            try {
+                // 1. Güncel QR Token'ı al
+                const qrRes = await fetch("/api/kiosk/qr");
+                if (!qrRes.ok) throw new Error("Sunucu oturum anahtarı alınamadı");
+                const qrData = await qrRes.json();
+                const freshToken = qrData.token;
+
+                // 2. PoW meydan okumasını al ve çöz
+                const chalRes = await fetch("/api/challenge");
+                if (!chalRes.ok) throw new Error("PoW meydan okuması alınamadı");
+                const chalData = await chalRes.json();
+                const nonce = await solvePoWAsync(chalData.challenge, chalData.difficulty || 16);
+
+                // 3. Belgeyi RAM kuyruğuna yükle
+                modalStatus.textContent = "🚀 Belge Kasaya Gönderiliyor...";
+                modalSub.textContent = "AES-256 şifreli RAM transferi";
+
+                const formData = new FormData();
+                formData.append("file", selectedFile);
+                formData.append("token", freshToken);
+                formData.append("pow_challenge", chalData.challenge);
+                formData.append("pow_nonce", nonce);
+                formData.append("copies", copies);
+                formData.append("color", isColor);
+                formData.append("duplex", isDuplex);
+                formData.append("page_range", pageRangeInput.value.trim() || "all");
+
+                const upRes = await fetch("/api/upload", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (!upRes.ok) {
+                    const err = await upRes.json().catch(() => ({}));
+                    throw new Error(err.detail || "Belge gönderimi başarısız oldu");
+                }
+
+                const upData = await upRes.json();
+
+                progressModal.style.display = "none";
+                uploadView.style.display = "none";
+                resultView.style.display = "flex";
+                tagNumber.textContent = upData.tag || "#---";
+
+                // 15 saniye sonra bir sonraki müşteri için otomatik sıfırla
+                let rem = 15;
+                resetCountdown.textContent = rem;
+                if (autoResetTimer) clearInterval(autoResetTimer);
+                autoResetTimer = setInterval(() => {
+                    rem--;
+                    resetCountdown.textContent = rem;
+                    if (rem <= 0) {
+                        resetStationForm();
+                    }
+                }, 1000);
+
+            } catch (err) {
+                progressModal.style.display = "none";
+                alert("Hata: " + err.message);
+            }
+        });
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            await fetchQR();
+            startQRCountdown();
+        });
+    </script>
+</body>
+</html>

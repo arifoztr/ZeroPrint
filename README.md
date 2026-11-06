@@ -45,20 +45,43 @@ ZeroPrint/
 ├── server/
 │   └── app.py              # FastAPI REST & WebSocket sunucusu, LAN IP algılama, QR üretimi
 ├── client/
-│   ├── kiosk/index.html    # Fotokopici Kiosk Paneli (Canlı kuyruk, fiyat hesaplayıcı, sesli bildirim)
+│   ├── kiosk/index.html    # Fotokopici Ana Kasa Kiosk Paneli (Canlı kuyruk, fiyat hesaplayıcı, sesli zil)
+│   ├── station/index.html  # Müşteri / E-Devlet Laptopu İstasyonu (Dev QR + Sürükle-Bırak Gönderim, kuyruk gizli)
 │   └── mobile/index.html   # Müşteri Mobil Yükleme Ekranı (PoW çözücü, PDF/JPG/PNG, Duplex seçimi)
 ├── tests/                  # Pytest birim ve uçtan uca entegrasyon testleri
-├── kiosk_desktop.py        # Tek tıkla masaüstü uygulama başlatıcısı (PyWebView / Edge App Modu)
-├── 4-install-tools-windows.bat # Sanal ortam (.venv) ve bağımlılık kurulum betiği
-├── 5-format-code-windows.bat   # Ruff ile kod formatlama ve lint betiği
-├── 6-build-and-test-windows.bat # Otomatik test koşucu betik
-├── 8-run-app-windows.bat       # Yerel ağda (0.0.0.0:8000) sunucuyu başlatan betik
-└── 9-open-site-windows.bat     # Kiosk ekranını tarayıcıda açan yardımcı betik
+├── kiosk_desktop.py        # Tek tıkla masaüstü uygulama başlatıcısı (PyWebView / Edge App Modu / Sessiz Mod)
+├── 4-install-tools-windows.bat      # Sanal ortam (.venv) ve bağımlılık kurulum betiği
+├── 5-format-code-windows.bat        # Ruff ile kod formatlama ve lint betiği
+├── 6-build-and-test-windows.bat     # Otomatik test koşucu betik
+├── 8-run-app-windows.bat            # Yerel ağda (0.0.0.0:8000) sunucuyu başlatan betik
+├── 9-open-site-windows.bat          # Kiosk ekranını tarayıcıda açan yardımcı betik
+└── 10-install-autostart-windows.bat # Tek tıkla Windows Başlangıç (Startup), Firewall ve Masaüstü kısayol kurucu
 ```
 
 ---
 
-## 🚀 Kurulum ve Çalıştırma
+## 🏪 Fotokopici & Kırtasiye Kurulum Rehberi (Ana Kasa + Müşteri E-Devlet Laptopu)
+
+Fotokopicilerde ve kırtasiyelerde genellikle **2 bilgisayar** bulunur:
+1. **1. Bilgisayar (Ana Kasa — Yazıcının Bağlı Olduğu PC):** Sadece fotokopici personelin gördüğü, gelen belgelerin sıra numarasıyla (`#A42`) ve tahmini ücretiyle (`₺`) listelendiği ekran (`/kiosk/`).
+2. **2. Bilgisayar (Müşteri / E-Devlet Laptopu — Tezgah Üstü PC):** Müşterilerin E-Devlet'ten barkodlu belge indirdiği veya kendi telefonlarından QR okuttuğu ekran (`/station/`). **Bu ekranda diğer müşterilerin belgeleri, kuyruk listesi veya yazdırma/silme butonları kesinlikle görünmez!**
+
+### Adım 1: Ana Kasa Bilgisayarında Tek Seferlik Kurulum
+1. Proje klasöründeki **`4-install-tools-windows.bat`** dosyasına çift tıklayın (Python sanal ortamını kurar).
+2. **`10-install-autostart-windows.bat`** dosyasına **Sağ Tık -> Yönetici olarak çalıştır** deyin. Bu işlem:
+   - Windows Güvenlik Duvarı'nda `8000` portunu yerel ağ (Wi-Fi/LAN) için açar.
+   - Windows Başlangıç (`Startup`) klasörüne görünmez başlatıcı (`ZeroPrint-AutoStart.vbs`) ekler; bilgisayar her sabah açıldığında **siyah CMD penceresi bile çıkmadan** Kiosk ekranı otomatik açılır.
+   - Masaüstüne **"ZeroPrint Kiosk (Ana Kasa)"** ve **"ZeroPrint Müşteri Ekranı (QR)"** kısayollarını bırakır.
+
+### Adım 2: Müşteri / E-Devlet Laptopunda (2. Bilgisayar) Kurulum
+- **2. bilgisayara hiçbir program veya Python kurmanıza gerek yoktur!**
+- Ana Kasa Kiosk ekranının sol panelinde yazan **💻 Müşteri Laptopu (2. Ekran) Adresi**ni (Örn: `http://192.168.1.45:8000/station/`) müşteri laptopunun web tarayıcısında açın ve `F11` ile tam ekran yapıp yer imlerine ekleyin:
+  - **Sol Sütun (📱 Telefondan Gönder):** Müşteri telefon kamerasıyla dev QR kodu okutup WhatsApp açmadan belgesini gönderir.
+  - **Sağ Sütun (💻 Bu Bilgisayardan / E-Devlet'ten Gönder):** Müşteri o laptopta E-Devlet'ten indirdiği PDF'i doğrudan kutuya sürükleyip bırakır, **#Sıra Numarasını** alır; ekran 15 saniye sonra bir sonraki müşteri için otomatik sıfırlanır.
+
+---
+
+## 🚀 Geliştirici Kurulumu ve Çalıştırma
 
 ### 1. Hızlı Kurulum (Windows `.bat` Betikleri ile)
 1. **`4-install-tools-windows.bat`** dosyasına çift tıklayarak `.venv` sanal ortamını ve tüm gerekli kütüphaneleri kurun.
@@ -82,6 +105,7 @@ pip install -r requirements.txt
 *(veya `6-build-and-test-windows.bat` dosyasına çift tıklayın)*
 
 ### 4. Erişim Adresleri
-- **Kiosk Ekranı (Fotokopici):** `http://127.0.0.1:8000/kiosk/`
-- **Mobil Yükleme Ekranı (Müşteri):** Kiosk ekranındaki QR kodu telefon kamerasıyla okutun (`http://<YEREL_WIFI_IP>:8000/mobile/?t=<TOKEN>`)
+- **Ana Kasa Kiosk Ekranı (Fotokopici):** `http://127.0.0.1:8000/kiosk/`
+- **Müşteri / E-Devlet Laptopu İstasyonu (2. PC):** `http://<YEREL_WIFI_IP>:8000/station/`
+- **Mobil Yükleme Ekranı (Müşteri Telefonu):** `http://<YEREL_WIFI_IP>:8000/mobile/?t=<TOKEN>`
 - **API Dokümantasyonu (Swagger):** `http://127.0.0.1:8000/docs`

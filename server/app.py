@@ -86,6 +86,7 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
             return RedirectResponse(url="/client/kiosk/index.html")
 
         @app.get("/kiosk", include_in_schema=False)
+        @app.get("/kiosk/", include_in_schema=False)
         async def kiosk_redirect():
             return RedirectResponse(url="/client/kiosk/index.html")
 
@@ -97,6 +98,17 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
                 f"/client/mobile/index.html?{query}"
                 if query
                 else "/client/mobile/index.html"
+            )
+            return RedirectResponse(url=url)
+
+        @app.get("/station", include_in_schema=False)
+        @app.get("/station/", include_in_schema=False)
+        async def station_redirect(request: Request):
+            query = request.url.query
+            url = (
+                f"/client/station/index.html?{query}"
+                if query
+                else "/client/station/index.html"
             )
             return RedirectResponse(url=url)
 

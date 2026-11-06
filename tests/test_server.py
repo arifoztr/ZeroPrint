@@ -819,3 +819,90 @@ def test_duplex_pdf_upload_ws_and_print() -> None:
     assert print_res.status_code == 200
     assert len(spooler.printed_pdf_jobs) == 1
     assert spooler.printed_pdf_jobs[0][5] is True
+
+
+def test_station_redirect() -> None:
+    """Customer station endpoints (/station and /station/) redirect to /client/station/index.html."""
+    client, _, _ = make_test_environment()
+
+    res_station_bare = client.get("/station", follow_redirects=False)
+    assert res_station_bare.status_code == 307
+    assert res_station_bare.headers["location"] == "/client/station/index.html"
+
+    res_station_slash = client.get("/station/", follow_redirects=False)
+    assert res_station_slash.status_code == 307
+    assert res_station_slash.headers["location"] == "/client/station/index.html"
+
+    res_station_query = client.get("/station/?lang=tr&desk=2", follow_redirects=False)
+    assert res_station_query.status_code == 307
+    assert (
+        res_station_query.headers["location"]
+        == "/client/station/index.html?lang=tr&desk=2"
+    )
+
+    # Verify static file /client/station/index.html is served with 200 OK and has no queue exposure
+    res_html = client.get("/client/station/index.html")
+    assert res_html.status_code == 200
+    assert "ZeroPrint — Müşteri Belge Gönderim İstasyonu" in res_html.text
+    assert "/api/jobs" not in res_html.text
+    assert "/ws/kiosk" not in res_html.text
+
+
+def test_kiosk_qr_station_url_and_public_base_url_config() -> None:
+    """GET /api/kiosk/qr returns station_url and respects POST /api/kiosk/config public_base_url."""
+    from unittest.mock import patch
+
+    _, state, _ = make_test_environment()
+    app = create_app(kiosk_manager=state.ws_manager)
+
+    with patch("server.routes.get_local_lan_ip", return_value="192.168.1.77"):
+        client = TestClient(app, base_url="http://127.0.0.1:8000")
+
+        # 1. Default LAN mode: mobile_url uses LAN IP and station_url is populated
+        qr1 = client.get("/api/kiosk/qr").json()
+        assert qr1["lan_ip"] == "192.168.1.77"
+        assert qr1["station_url"] == "http://192.168.1.77:8000/station/"
+        assert qr1["public_base_url"] is None
+        assert qr1["mobile_url"] == f"http://192.168.1.77:8000/mobile/?t={qr1['token']}"
+
+        # 2. Set public_base_url via POST /api/kiosk/config
+        cfg_res = client.post(
+            "/api/kiosk/config",
+            json={"public_base_url": "https://kirtasiye.trycloudflare.com/"},
+        )
+        assert cfg_res.status_code == 200
+        assert cfg_res.json() == {
+            "status": "ok",
+            "public_base_url": "https://kirtasiye.trycloudflare.com",
+        }
+
+        qr2 = client.get("/api/kiosk/qr").json()
+        assert qr2["public_base_url"] == "https://kirtasiye.trycloudflare.com"
+        assert (
+            qr2["mobile_url"]
+            == f"https://kirtasiye.trycloudflare.com/mobile/?t={qr2['token']}"
+        )
+        assert qr2["station_url"] == "http://192.168.1.77:8000/station/"
+
+        # 3. Invalid scheme rejected with 400
+        bad_cfg = client.post(
+            "/api/kiosk/config",
+            json={"public_base_url": "ftp://invalid-scheme.example.com"},
+        )
+        assert bad_cfg.status_code == 400
+
+        # 4. Clearing public_base_url via empty string reverts to LAN IP
+        clear_res = client.post("/api/kiosk/config", json={"public_base_url": "   "})
+        assert clear_res.status_code == 200
+        assert clear_res.json() == {"status": "ok", "public_base_url": None}
+
+        qr3 = client.get("/api/kiosk/qr").json()
+        assert qr3["public_base_url"] is None
+        assert qr3["mobile_url"] == f"http://192.168.1.77:8000/mobile/?t={qr3['token']}"
+
+
+def test_app_state_public_url_from_env(monkeypatch) -> None:
+    """AppState initializes public_base_url from ZEROPRINT_PUBLIC_URL environment variable."""
+    monkeypatch.setenv("ZEROPRINT_PUBLIC_URL", "https://tunnel.example.com/")
+    st = AppState()
+    assert st.public_base_url == "https://tunnel.example.com"

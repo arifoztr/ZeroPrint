@@ -6,6 +6,7 @@ and WebSocket connection manager, with override support for unit/integration tes
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,6 +44,11 @@ def _create_default_quota_manager() -> Any:
         return None
 
 
+def _default_public_base_url() -> str | None:
+    val = os.environ.get("ZEROPRINT_PUBLIC_URL", "").strip()
+    return val.rstrip("/") if val else None
+
+
 @dataclass
 class AppState:
     """Encapsulates server state and operational singletons."""
@@ -56,6 +62,7 @@ class AppState:
     ws_manager: KioskConnectionManager = field(default_factory=KioskConnectionManager)
     job_clients: dict[str, str] = field(default_factory=dict)
     job_pages: dict[str, int | None] = field(default_factory=dict)
+    public_base_url: str | None = field(default_factory=_default_public_base_url)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""

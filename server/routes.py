@@ -24,6 +24,10 @@ class PrintRequest(BaseModel):
     printer: str
 
 
+class KioskConfigRequest(BaseModel):
+    public_base_url: str | None = None
+
+
 @router.get("/health")
 async def health_check() -> dict[str, Any]:
     """Health check endpoint indicating server and zero-trace operational status."""
@@ -64,11 +68,17 @@ async def get_kiosk_qr(request: Request) -> dict[str, Any]:
 
     lan_ip = get_local_lan_ip()
     parsed_base = request.base_url
-    if parsed_base.hostname in ("127.0.0.1", "localhost") and lan_ip != "127.0.0.1":
-        parsed_base = parsed_base.replace(hostname=lan_ip)
+    port = parsed_base.port or 8000
+    station_url = f"http://{lan_ip}:{port}/station/"
 
-    base_url = str(parsed_base).rstrip("/")
-    mobile_url = f"{base_url}/mobile/?t={token}"
+    if state.public_base_url:
+        mobile_url = f"{state.public_base_url.rstrip('/')}/mobile/?t={token}"
+    else:
+        if parsed_base.hostname in ("127.0.0.1", "localhost") and lan_ip != "127.0.0.1":
+            parsed_base = parsed_base.replace(hostname=lan_ip)
+        base_url = str(parsed_base).rstrip("/")
+        mobile_url = f"{base_url}/mobile/?t={token}"
+
     qr_b64 = state.qr_manager.qr_png_base64(mobile_url)
 
     return {
@@ -77,6 +87,29 @@ async def get_kiosk_qr(request: Request) -> dict[str, Any]:
         "qr_png_base64": qr_b64,
         "mobile_url": mobile_url,
         "lan_ip": lan_ip,
+        "station_url": station_url,
+        "public_base_url": state.public_base_url,
+    }
+
+
+@router.post("/kiosk/config")
+async def update_kiosk_config(body: KioskConfigRequest) -> dict[str, Any]:
+    """Configure or clear the public/tunnel base URL for dynamic QR generation."""
+    state = get_state()
+    raw_url = (body.public_base_url or "").strip()
+    if raw_url:
+        if not raw_url.startswith(("http://", "https://")):
+            raise HTTPException(
+                status_code=400,
+                detail="public_base_url must start with http:// or https://",
+            )
+        state.public_base_url = raw_url.rstrip("/")
+    else:
+        state.public_base_url = None
+
+    return {
+        "status": "ok",
+        "public_base_url": state.public_base_url,
     }
 
 
