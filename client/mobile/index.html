@@ -604,8 +604,8 @@
                     <span>KAĞIT YÖNÜ</span>
                 </label>
                 <div class="toggle-group">
-                    <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yüz</button>
-                    <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı Önlü</button>
+                    <button type="button" class="toggle-btn" id="btn-duplex-single">Tek Yüz</button>
+                    <button type="button" class="toggle-btn active" id="btn-duplex-double">Arkalı Önlü</button>
                 </div>
             </div>
 
@@ -744,7 +744,7 @@
         let selectedFile = null;
         let copies = 1;
         let isColor = false;
-        let isDuplex = false;
+        let isDuplex = true;
         let countdownTimer = null;
 
         // Elements
@@ -772,6 +772,29 @@
 
         if (!token) {
             tokenWarning.style.display = "block";
+        }
+
+        // Auto-refresh dynamic token periodically if initially provided
+        async function refreshMobileTokenIfNeeded() {
+            if (!token) return;
+            try {
+                const res = await fetch(`/api/kiosk/qr?_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Cache-Control": "no-cache" }
+                });
+                if (res.ok) {
+                    const qrData = await res.json();
+                    if (qrData && qrData.token) {
+                        token = qrData.token;
+                    }
+                }
+            } catch (err) {
+                console.warn("Mobile token refresh error:", err);
+            }
+        }
+
+        if (token) {
+            setInterval(refreshMobileTokenIfNeeded, 30000);
         }
 
         // File Selection Handlers
@@ -868,6 +891,11 @@
             modalSub.textContent = "Bağlantı kontrol ediliyor, lütfen bekleyin...";
 
             try {
+                // Ensure fresh dynamic token if initially provided
+                if (token) {
+                    await refreshMobileTokenIfNeeded();
+                }
+
                 // 1. Fetch PoW challenge
                 const chalRes = await fetch("/api/challenge");
                 if (!chalRes.ok) throw new Error("Güvenlik anahtarı alınamadı");
@@ -940,6 +968,15 @@
             selectedFile = null;
             fileInput.value = "";
             fileBadge.style.display = "none";
+            copies = 1;
+            copiesVal.textContent = "1";
+            isColor = false;
+            btnColorBw.classList.add("active");
+            btnColorColor.classList.remove("active");
+            isDuplex = true;
+            btnDuplexDouble.classList.add("active");
+            btnDuplexSingle.classList.remove("active");
+            pageRangeInput.value = "all";
             btnSubmit.disabled = true;
             resultView.style.display = "none";
             uploadView.style.display = "block";

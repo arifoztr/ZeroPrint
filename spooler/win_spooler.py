@@ -9,8 +9,20 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 logger = logging.getLogger(__name__)
+
+try:
+    from fastapi import HTTPException
+except ImportError:  # pragma: no cover
+
+    class HTTPException(Exception):  # type: ignore[no-redef]
+        def __init__(self, status_code: int, detail: str) -> None:
+            self.status_code = status_code
+            self.detail = detail
+            super().__init__(detail)
+
 
 try:
     import win32print
@@ -61,8 +73,155 @@ class PrinterInfo:
     is_ready: bool = True
 
 
+VIRTUAL_PRINTER_NAMES: tuple[str, ...] = (
+    "microsoft print to pdf",
+    "microsoft xps document writer",
+    "onenote",
+    "fax",
+    "send to onenote",
+)
+
+
+def is_virtual_printer(name: str) -> bool:
+    """Check if the given printer name matches known Windows virtual document writers."""
+    low = name.strip().lower()
+    return any(vp in low for vp in VIRTUAL_PRINTER_NAMES)
+
+
+def select_idle_printer_from_list(
+    printers: list[Any], preferred: str | None = None
+) -> str | None:
+    """Select the best candidate printer from a list of printer descriptors or dicts.
+
+    Args:
+        printers: List of PrinterInfo instances or dict representations.
+        preferred: Optional preferred printer name or 'auto'/'otomatik'.
+
+    Returns:
+        str | None: Selected printer name, or None if no suitable printer is found.
+    """
+    pref = (preferred or "").strip()
+    if pref and pref.lower() not in ("auto", "otomatik"):
+        return pref
+
+    if not printers:
+        return None
+
+    normalized: list[dict[str, Any]] = []
+    for p in printers:
+        if isinstance(p, dict):
+            name = str(p.get("name") or p.get("pPrinterName") or "").strip()
+            is_def = bool(p.get("is_default", False))
+            try:
+                status = int(p.get("status", 0))
+            except (ValueError, TypeError):
+                status = 0
+            is_ready = bool(p.get("is_ready", status == 0))
+        else:
+            name = str(getattr(p, "name", "")).strip()
+            is_def = bool(getattr(p, "is_default", False))
+            try:
+                status = int(getattr(p, "status", 0))
+            except (ValueError, TypeError):
+                status = 0
+            is_ready = bool(getattr(p, "is_ready", status == 0))
+
+        if name:
+            normalized.append(
+                {
+                    "name": name,
+                    "is_default": is_def,
+                    "status": status,
+                    "is_ready": is_ready,
+                }
+            )
+
+    if not normalized:
+        return None
+
+    # Deprioritize virtual document writers if any physical/other printer is present
+    non_virtual = [p for p in normalized if not is_virtual_printer(p["name"])]
+    candidates = non_virtual if non_virtual else normalized
+
+    # 1. Ready/Idle AND Default
+    for p in candidates:
+        if p["is_ready"] and p["status"] == 0 and p["is_default"]:
+            return p["name"]
+
+    # 2. Any Ready/Idle
+    for p in candidates:
+        if p["is_ready"] and p["status"] == 0:
+            return p["name"]
+
+    # 3. Default (even if not verified ready)
+    for p in candidates:
+        if p["is_default"]:
+            return p["name"]
+
+    # 4. First candidate in the list
+    return candidates[0]["name"]
+
+
+def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
+    """Resolve target printer from spooler and user preference.
+
+    Allows manual printer selection by operator and defaults to auto-selecting
+    the best idle printer when preferred is 'auto', 'otomatik', or empty.
+
+    Args:
+        spooler: A WindowsSpooler or mock spooler instance.
+        preferred: Requested printer name, or 'auto'/'otomatik'/empty.
+
+    Returns:
+        str: Selected printer name.
+
+    Raises:
+        HTTPException: If no connected or suitable printer is found (HTTP 502).
+    """
+    pref = (preferred or "").strip()
+    if pref and pref.lower() not in ("auto", "otomatik"):
+        return pref
+
+    chosen: str | None = None
+    if hasattr(spooler, "select_idle_printer"):
+        try:
+            chosen = spooler.select_idle_printer(pref)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("select_idle_printer call failed: %s", exc)
+
+    if not chosen and hasattr(spooler, "list_printers"):
+        try:
+            printers = spooler.list_printers()
+            chosen = select_idle_printer_from_list(printers, pref)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("spooler.list_printers call failed: %s", exc)
+
+    if not chosen:
+        raise HTTPException(
+            status_code=502, detail="Bagli veya uygun yazici bulunamadi"
+        )
+
+    return chosen
+
+
 class WindowsSpooler:
     """Interface for Windows Print Spooler management and raw stream transmission."""
+
+    def select_idle_printer(self, preferred: str | None = None) -> str | None:
+        """Select the best ready/idle printer, supporting manual override.
+
+        Args:
+            preferred: Optional preferred printer name or 'auto'/'otomatik'.
+
+        Returns:
+            str | None: Selected printer name, or None if no printers available.
+        """
+        pref = (preferred or "").strip()
+        if pref and pref.lower() not in ("auto", "otomatik"):
+            return pref
+
+        printers = self.list_printers()
+        return select_idle_printer_from_list(printers, pref)
 
     def list_printers(self) -> list[PrinterInfo]:
         """Discover connected printers and query their status.

@@ -27,16 +27,33 @@ from spooler.win_spooler import PrinterInfo
 class MockSpooler:
     """Mock WindowsSpooler for testing print job dispatch and error handling."""
 
-    def __init__(self, should_fail: bool = False) -> None:
+    def __init__(
+        self,
+        should_fail: bool = False,
+        printers: list[PrinterInfo] | None = None,
+    ) -> None:
         self.should_fail = should_fail
+        self.printers = (
+            printers
+            if printers is not None
+            else [
+                PrinterInfo(name="DeskJet", is_default=True, status=0, is_ready=True),
+                PrinterInfo(name="LaserJet", is_default=False, status=0, is_ready=True),
+            ]
+        )
         self.printed_jobs: list[tuple[str, str, bytes]] = []
         self.printed_pdf_jobs: list[tuple[str, str, bytes, bool, int, bool]] = []
 
     def list_printers(self) -> list[PrinterInfo]:
-        return [
-            PrinterInfo(name="DeskJet", is_default=True, status=0, is_ready=True),
-            PrinterInfo(name="LaserJet", is_default=False, status=0, is_ready=True),
-        ]
+        return list(self.printers)
+
+    def select_idle_printer(self, preferred: str | None = None) -> str | None:
+        from spooler.win_spooler import select_idle_printer_from_list
+
+        pref = (preferred or "").strip()
+        if pref and pref.lower() not in ("auto", "otomatik"):
+            return pref
+        return select_idle_printer_from_list(self.list_printers(), pref)
 
     def raw_print_bytes(
         self, printer_name: str, job_title: str, data: bytes | bytearray
@@ -91,14 +108,16 @@ def create_valid_pdf_bytes(num_pages: int = 1) -> bytes:
 
 
 def make_test_environment(
-    difficulty_bits: int = 4, spooler_fail: bool = False
+    difficulty_bits: int = 4,
+    spooler_fail: bool = False,
+    printers: list[PrinterInfo] | None = None,
 ) -> tuple[TestClient, AppState, MockSpooler]:
     """Assemble a fresh isolated AppState container and TestClient."""
     qr = QRTokenManager(secret=b"test-secret-key-32-bytes-long!!!", step=45)
     pow_mgr = ProofOfWork(difficulty_bits=difficulty_bits, ttl=120.0)
     quota = QuotaManager(max_bytes=30 * 1024 * 1024, max_active=1)
     store = EphemeralMemoryStore()
-    spooler = MockSpooler(should_fail=spooler_fail)
+    spooler = MockSpooler(should_fail=spooler_fail, printers=printers)
     sanitizer = FileSanitizer()
     ws = KioskConnectionManager()
 
@@ -1138,6 +1157,7 @@ def test_extract_trycloudflare_url_invalid_or_empty() -> None:
 def test_find_cloudflared_in_tools_dir() -> None:
     """find_cloudflared detects tools/cloudflared.exe when it exists."""
     from unittest.mock import patch
+
     from kiosk_desktop import find_cloudflared
 
     with patch("os.path.isfile", side_effect=lambda p: "cloudflared.exe" in p):
@@ -1149,6 +1169,7 @@ def test_find_cloudflared_in_tools_dir() -> None:
 def test_find_cloudflared_via_which() -> None:
     """find_cloudflared falls back to shutil.which when local binaries do not exist."""
     from unittest.mock import patch
+
     from kiosk_desktop import find_cloudflared
 
     with (
@@ -1167,6 +1188,7 @@ def test_find_cloudflared_via_which() -> None:
 def test_find_cloudflared_not_found() -> None:
     """find_cloudflared returns None when binary is not in tools or PATH."""
     from unittest.mock import patch
+
     from kiosk_desktop import find_cloudflared
 
     with (
@@ -1179,6 +1201,7 @@ def test_find_cloudflared_not_found() -> None:
 def test_start_cloudflare_tunnel_skipped_when_env_exists(monkeypatch) -> None:
     """start_cloudflare_tunnel does not start tunnel if ZEROPRINT_PUBLIC_URL is set."""
     from unittest.mock import patch
+
     from kiosk_desktop import start_cloudflare_tunnel
 
     monkeypatch.setenv("ZEROPRINT_PUBLIC_URL", "https://preconfigured.example.com")
@@ -1191,6 +1214,7 @@ def test_start_cloudflare_tunnel_skipped_when_env_exists(monkeypatch) -> None:
 def test_start_cloudflare_tunnel_skipped_when_no_tunnel_flag(monkeypatch) -> None:
     """start_cloudflare_tunnel does not start tunnel if --no-tunnel is passed."""
     from unittest.mock import patch
+
     from kiosk_desktop import start_cloudflare_tunnel
 
     monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
@@ -1204,6 +1228,7 @@ def test_start_cloudflare_tunnel_skipped_when_no_tunnel_flag(monkeypatch) -> Non
 def test_start_cloudflare_tunnel_skipped_when_no_binary(monkeypatch) -> None:
     """start_cloudflare_tunnel prints notice and returns None if cloudflared is missing."""
     from unittest.mock import patch
+
     from kiosk_desktop import start_cloudflare_tunnel
 
     monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
@@ -1220,6 +1245,7 @@ def test_start_cloudflare_tunnel_skipped_when_no_binary(monkeypatch) -> None:
 def test_start_cloudflare_tunnel_success(monkeypatch, tmp_path) -> None:
     """start_cloudflare_tunnel launches process with CREATE_NO_WINDOW on Windows and registers cleanup."""
     from unittest.mock import MagicMock, patch
+
     from kiosk_desktop import start_cloudflare_tunnel
 
     monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
@@ -1254,6 +1280,7 @@ def test_watch_and_update_tunnel_flow(monkeypatch, tmp_path) -> None:
     import json
     import os
     from unittest.mock import MagicMock, patch
+
     from kiosk_desktop import _watch_and_update_tunnel
 
     monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
@@ -1298,6 +1325,7 @@ def test_ensure_standard_streams_when_none(monkeypatch, tmp_path) -> None:
     """ensure_standard_streams sets file streams when sys.stdout and sys.stderr are None (pythonw mode)."""
     import sys
     from unittest.mock import patch
+
     from kiosk_desktop import ensure_standard_streams
 
     monkeypatch.setattr(sys, "stdout", None)
@@ -1325,6 +1353,7 @@ def test_ensure_standard_streams_preserves_existing(monkeypatch) -> None:
     """ensure_standard_streams does not replace existing active stdout/stderr streams."""
     import io
     import sys
+
     from kiosk_desktop import ensure_standard_streams
 
     dummy_out = io.StringIO()
@@ -1336,3 +1365,181 @@ def test_ensure_standard_streams_preserves_existing(monkeypatch) -> None:
 
     assert sys.stdout is dummy_out
     assert sys.stderr is dummy_err
+
+
+def test_kiosk_qr_no_cache_headers() -> None:
+    """GET /api/kiosk/qr must return anti-caching HTTP headers to prevent stale QR display."""
+    client, _, _ = make_test_environment()
+    response = client.get("/api/kiosk/qr")
+    assert response.status_code == 200
+    cache_ctrl = response.headers.get("cache-control", "").lower()
+    assert "no-store" in cache_ctrl
+    assert "no-cache" in cache_ctrl
+    assert "must-revalidate" in cache_ctrl
+    assert response.headers.get("pragma", "").lower() == "no-cache"
+    assert response.headers.get("expires") == "0"
+
+
+def test_print_auto_printer_skips_busy_and_picks_idle() -> None:
+    """POST /api/jobs/{job_id}/print with 'AUTO' or '' skips busy/offline default and prints to ready idle printer."""
+    busy_offline_printers = [
+        PrinterInfo(name="BusyDefault", is_default=True, status=128, is_ready=False),
+        PrinterInfo(name="ReadySecondary", is_default=False, status=0, is_ready=True),
+    ]
+    client, state, spooler = make_test_environment(printers=busy_offline_printers)
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    # Test 1: with {"printer": "AUTO"}
+    pdf_bytes1 = create_valid_pdf_bytes(1)
+    res1 = client.post(
+        "/api/upload",
+        files={"file": ("doc1.pdf", pdf_bytes1, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert res1.status_code == 200
+    job1_id = res1.json()["job_id"]
+
+    print_res1 = client.post(f"/api/jobs/{job1_id}/print", json={"printer": "AUTO"})
+    assert print_res1.status_code == 200
+    assert print_res1.json() == {"status": "printed", "job_id": job1_id, "tag": "#01"}
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "ReadySecondary"
+
+    # Test 2: with {"printer": ""}
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    pdf_bytes2 = create_valid_pdf_bytes(1)
+    res2 = client.post(
+        "/api/upload",
+        files={"file": ("doc2.pdf", pdf_bytes2, "application/pdf")},
+        data={"token": token, "pow_challenge": ch2["challenge"], "pow_nonce": nonce2},
+    )
+    assert res2.status_code == 200
+    job2_id = res2.json()["job_id"]
+
+    print_res2 = client.post(f"/api/jobs/{job2_id}/print", json={"printer": ""})
+    assert print_res2.status_code == 200
+    assert print_res2.json() == {"status": "printed", "job_id": job2_id, "tag": "#02"}
+    assert len(spooler.printed_pdf_jobs) == 2
+    assert spooler.printed_pdf_jobs[1][0] == "ReadySecondary"
+
+
+def test_print_explicit_printer_override() -> None:
+    """POST /api/jobs/{job_id}/print with explicit printer name sends job to that printer."""
+    client, state, spooler = make_test_environment()  # DeskJet is default
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("override.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert upload_res.status_code == 200
+    job_id = upload_res.json()["job_id"]
+
+    print_res = client.post(
+        f"/api/jobs/{job_id}/print", json={"printer": "CustomPrinter"}
+    )
+    assert print_res.status_code == 200
+    assert print_res.json() == {"status": "printed", "job_id": job_id, "tag": "#01"}
+
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "CustomPrinter"
+
+
+def test_print_default_body_auto_selects_printer() -> None:
+    """POST /api/jobs/{job_id}/print with empty JSON body defaults to auto idle printer selection."""
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("default.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    job_id = upload_res.json()["job_id"]
+
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={})
+    assert print_res.status_code == 200
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+
+
+def test_print_auto_printer_502_when_no_printers_available() -> None:
+    """POST /api/jobs/{job_id}/print returns 502 when no printers are available."""
+    client, state, _ = make_test_environment(printers=[])
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pdf_bytes = create_valid_pdf_bytes(1)
+    upload_res = client.post(
+        "/api/upload",
+        files={"file": ("noprinter.pdf", pdf_bytes, "application/pdf")},
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    job_id = upload_res.json()["job_id"]
+
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "auto"})
+    assert print_res.status_code == 502
+    assert "uygun yazici" in print_res.json()["detail"].lower()
+    # Zero-trace: job shredded upon 502 error
+    assert state.store.get_job(job_id) is None
+
+
+def test_frontend_default_duplex_and_bw_settings() -> None:
+    """Verify GET /client/mobile/index.html and GET /client/station/index.html default to duplex and bw."""
+    client, _, _ = make_test_environment()
+
+    # Mobile
+    res_mobile = client.get("/client/mobile/index.html")
+    assert res_mobile.status_code == 200
+    mobile_html = res_mobile.text
+    assert 'id="btn-duplex-double"' in mobile_html
+    assert 'class="toggle-btn active" id="btn-duplex-double"' in mobile_html
+    assert "let isDuplex = true;" in mobile_html
+    assert 'class="toggle-btn active" id="btn-color-bw"' in mobile_html
+    assert "let isColor = false;" in mobile_html
+
+    # Station
+    res_station = client.get("/client/station/index.html")
+    assert res_station.status_code == 200
+    station_html = res_station.text
+    assert 'id="btn-duplex-double"' in station_html
+    assert 'class="toggle-btn active" id="btn-duplex-double"' in station_html
+    assert "let isDuplex = true;" in station_html
+    assert 'class="toggle-btn active" id="btn-color-bw"' in station_html
+    assert "let isColor = false;" in station_html
+
+
+def test_frontend_kiosk_automatic_idle_printer_and_qr_refresh() -> None:
+    """Verify GET /client/kiosk/index.html contains findIdlePrinter, job-printer-select, and qrExpiresAt."""
+    client, _, _ = make_test_environment()
+    res_kiosk = client.get("/client/kiosk/index.html")
+    assert res_kiosk.status_code == 200
+    kiosk_html = res_kiosk.text
+
+    assert "findIdlePrinter" in kiosk_html
+    assert "job-printer-select" in kiosk_html
+    assert "qrExpiresAt" in kiosk_html
+    assert 'cache: "no-store"' in kiosk_html
+
+
+def test_frontend_station_wall_clock_qr_refresh_and_no_store() -> None:
+    """Verify GET /client/station/index.html includes qrExpiresAt and cache: 'no-store' dynamic QR refresh logic."""
+    client, _, _ = make_test_environment()
+    res_station = client.get("/client/station/index.html")
+    assert res_station.status_code == 200
+    station_html = res_station.text
+
+    assert "qrExpiresAt" in station_html
+    assert 'cache: "no-store"' in station_html
+    assert "/api/kiosk/qr" in station_html

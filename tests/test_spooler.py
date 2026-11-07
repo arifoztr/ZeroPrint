@@ -6,9 +6,10 @@ import io
 import unittest
 from unittest.mock import MagicMock, call, patch
 
+from fastapi import HTTPException
 from pypdf import PdfWriter
 
-from spooler.win_spooler import WindowsSpooler
+from spooler.win_spooler import PrinterInfo, WindowsSpooler, resolve_target_printer
 
 
 class TestWindowsSpooler(unittest.TestCase):
@@ -505,6 +506,94 @@ class TestWindowsSpooler(unittest.TestCase):
         mock_dc.StartDoc.assert_called_once_with("Duplex_Job")
         mock_dc.EndDoc.assert_called_once()
         mock_dc.DeleteDC.assert_called_once()
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_picks_ready_default_printer(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer picks the ready default printer when available."""
+        mock_list_printers.return_value = [
+            PrinterInfo(name="DeskJet", is_default=True, status=0, is_ready=True),
+            PrinterInfo(name="LaserJet", is_default=False, status=0, is_ready=True),
+        ]
+        chosen = self.spooler.select_idle_printer("auto")
+        self.assertEqual(chosen, "DeskJet")
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_skips_busy_default_for_ready_printer(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer skips busy/offline default printer and chooses a ready idle printer."""
+        mock_list_printers.return_value = [
+            PrinterInfo(
+                name="BusyDefault", is_default=True, status=128, is_ready=False
+            ),
+            PrinterInfo(
+                name="ReadySecondary", is_default=False, status=0, is_ready=True
+            ),
+        ]
+        chosen = self.spooler.select_idle_printer()
+        self.assertEqual(chosen, "ReadySecondary")
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_manual_override(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer respects manual override without querying spooler list."""
+        chosen = self.spooler.select_idle_printer("SpecialPrinter")
+        self.assertEqual(chosen, "SpecialPrinter")
+        mock_list_printers.assert_not_called()
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_empty_list_returns_none(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer returns None when no printers are available."""
+        mock_list_printers.return_value = []
+        chosen = self.spooler.select_idle_printer("auto")
+        self.assertIsNone(chosen)
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_deprioritizes_virtual_printers(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer skips Microsoft Print to PDF when physical printer exists."""
+        mock_list_printers.return_value = [
+            PrinterInfo(
+                name="Microsoft Print to PDF", is_default=True, status=0, is_ready=True
+            ),
+            PrinterInfo(name="Canon_TS5300", is_default=False, status=0, is_ready=True),
+        ]
+        chosen = self.spooler.select_idle_printer("otomatik")
+        self.assertEqual(chosen, "Canon_TS5300")
+
+    @patch.object(WindowsSpooler, "list_printers")
+    def test_select_idle_printer_supports_dict_items(
+        self, mock_list_printers: MagicMock
+    ) -> None:
+        """select_idle_printer correctly parses dict printer items."""
+        mock_list_printers.return_value = [
+            {
+                "pPrinterName": "OfflinePrinter",
+                "is_default": True,
+                "status": 128,
+                "is_ready": False,
+            },
+            {"name": "IdlePrinter", "is_default": False, "status": 0, "is_ready": True},
+        ]
+        chosen = self.spooler.select_idle_printer("")
+        self.assertEqual(chosen, "IdlePrinter")
+
+    def test_resolve_target_printer_raises_502_when_no_printers(self) -> None:
+        """resolve_target_printer raises HTTPException 502 when no printers found."""
+        mock_spooler = MagicMock()
+        mock_spooler.list_printers.return_value = []
+        mock_spooler.select_idle_printer.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            resolve_target_printer(mock_spooler, "auto")
+        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertIn("uygun yazici", ctx.exception.detail)
 
 
 if __name__ == "__main__":

@@ -947,8 +947,8 @@
                                 <span>KAĞIT YÖNÜ</span>
                             </label>
                             <div class="toggle-group">
-                                <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yüz</button>
-                                <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı Önlü</button>
+                                <button type="button" class="toggle-btn" id="btn-duplex-single">Tek Yüz</button>
+                                <button type="button" class="toggle-btn active" id="btn-duplex-double">Arkalı Önlü</button>
                             </div>
                         </div>
                     </div>
@@ -1080,11 +1080,13 @@
         let qrTimeRemaining = 45;
         let qrStepTotal = 45;
         let qrTimerInterval = null;
+        let qrExpiresAt = 0;
+        let isFetchingQR = false;
         let selectedFiles = [];
         let selectedFile = null;
         let copies = 1;
         let isColor = false;
-        let isDuplex = false;
+        let isDuplex = true;
         let autoResetTimer = null;
 
         // Elements
@@ -1112,35 +1114,62 @@
         const modalStatus = document.getElementById("modal-status");
         const modalSub = document.getElementById("modal-sub");
 
-        // Canlı QR ve Token Çekme
-        async function fetchQR() {
+        // Canlı QR ve Token Çekme (Resilient Wall-Clock & Auto Sync)
+        async function fetchQR(forceRetryOnSameToken = false) {
+            if (isFetchingQR) return;
+            isFetchingQR = true;
             try {
-                const res = await fetch("/api/kiosk/qr");
+                const res = await fetch(`/api/kiosk/qr?_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Cache-Control": "no-cache" }
+                });
                 if (!res.ok) throw new Error("QR alınamadı");
+                const prevToken = currentToken;
                 const data = await res.json();
                 currentToken = data.token;
-                qrTimeRemaining = data.seconds_remaining || 45;
                 qrStepTotal = 45;
+                qrTimeRemaining = Math.max(1, Number(data.seconds_remaining) || 45);
+                qrExpiresAt = Date.now() + (qrTimeRemaining * 1000);
+
                 qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
                 qrTimerSec.textContent = qrTimeRemaining;
+                const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
+                if (qrTimerFill) qrTimerFill.style.width = pct + "%";
+
+                if (forceRetryOnSameToken && prevToken && data.token === prevToken) {
+                    setTimeout(() => fetchQR(false), 450);
+                }
             } catch (err) {
                 console.error("QR yenileme hatası:", err);
+            } finally {
+                isFetchingQR = false;
             }
         }
 
         function startQRCountdown() {
             if (qrTimerInterval) clearInterval(qrTimerInterval);
             qrTimerInterval = setInterval(() => {
-                qrTimeRemaining--;
-                if (qrTimeRemaining <= 0) {
-                    fetchQR();
+                const rem = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
+                qrTimeRemaining = rem;
+                if (rem <= 0) {
+                    fetchQR(true);
                 } else {
-                    qrTimerSec.textContent = qrTimeRemaining;
-                    const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
-                    qrTimerFill.style.width = pct + "%";
+                    qrTimerSec.textContent = rem;
+                    const pct = Math.max(0, Math.min(100, (rem / qrStepTotal) * 100));
+                    if (qrTimerFill) qrTimerFill.style.width = pct + "%";
                 }
-            }, 1000);
+            }, 500);
         }
+
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") {
+                fetchQR(false);
+            }
+        });
+        window.addEventListener("focus", () => {
+            fetchQR(false);
+        });
+        setInterval(() => fetchQR(false), 15000);
 
         // Dosya Seçimi & Sürükle-Bırak
         dropArea.addEventListener("click", () => fileInput.click());
@@ -1238,9 +1267,9 @@
             isColor = false;
             btnColorBw.classList.add("active");
             btnColorColor.classList.remove("active");
-            isDuplex = false;
-            btnDuplexSingle.classList.add("active");
-            btnDuplexDouble.classList.remove("active");
+            isDuplex = true;
+            btnDuplexDouble.classList.add("active");
+            btnDuplexSingle.classList.remove("active");
             pageRangeInput.value = "all";
             btnSubmit.disabled = true;
             resultView.style.display = "none";
@@ -1259,7 +1288,10 @@
 
             try {
                 // 1. Güncel QR Token'ı al
-                const qrRes = await fetch("/api/kiosk/qr");
+                const qrRes = await fetch(`/api/kiosk/qr?_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Cache-Control": "no-cache" }
+                });
                 if (!qrRes.ok) throw new Error("Sunucu oturum anahtarı alınamadı");
                 const qrData = await qrRes.json();
                 const freshToken = qrData.token;

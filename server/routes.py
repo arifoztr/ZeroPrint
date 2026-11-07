@@ -7,11 +7,12 @@ import socket
 import time
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from core.sanitizer import FileSanitizer, SecurityViolationError
 from server.state import get_state
+from spooler.win_spooler import resolve_target_printer
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ MAX_FILE_SIZE = 30 * 1024 * 1024  # 30 MB hard limit
 
 
 class PrintRequest(BaseModel):
-    printer: str
+    printer: str = "auto"
 
 
 class KioskConfigRequest(BaseModel):
@@ -60,8 +61,12 @@ def get_local_lan_ip() -> str:
 
 
 @router.get("/kiosk/qr")
-async def get_kiosk_qr(request: Request) -> dict[str, Any]:
+async def get_kiosk_qr(request: Request, response: Response) -> dict[str, Any]:
     """Generate dynamic QR token and base64 QR image for mobile pairing."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
     state = get_state()
     token = state.qr_manager.current_token()
     remaining = state.qr_manager.seconds_remaining()
@@ -391,7 +396,7 @@ async def list_jobs() -> list[dict[str, Any]]:
 
 
 @router.post("/jobs/{job_id}/print")
-async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
+async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
     """Send print job to target printer and guarantee in-memory zeroization upon finish."""
     state = get_state()
     job = state.store.get_job(job_id)
@@ -410,6 +415,8 @@ async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
         raise HTTPException(status_code=415, detail="Bu format henuz yazdirilamiyor")
 
     try:
+        pref_printer = body.printer if body and body.printer is not None else "auto"
+        target_printer = resolve_target_printer(state.spooler, pref_printer)
         payload_bytes = bytes(job.payload)
         is_pdf = (file_type == "pdf") or (
             filename and filename.lower().endswith(".pdf")
@@ -429,7 +436,7 @@ async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
 
             for _ in range(copies):
                 state.spooler.print_pdf(
-                    body.printer,
+                    target_printer,
                     filename,
                     print_bytes,
                     color=bool(job.color),
@@ -441,7 +448,7 @@ async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
             pdf_bytes = image_to_pdf_bytes(payload_bytes)
             for _ in range(copies):
                 state.spooler.print_pdf(
-                    body.printer,
+                    target_printer,
                     filename,
                     pdf_bytes,
                     color=bool(job.color),
@@ -450,7 +457,7 @@ async def print_job(job_id: str, body: PrintRequest) -> dict[str, Any]:
         else:
             print_bytes = payload_bytes
             for _ in range(copies):
-                state.spooler.raw_print_bytes(body.printer, filename, print_bytes)
+                state.spooler.raw_print_bytes(target_printer, filename, print_bytes)
 
     except HTTPException:
         raise
