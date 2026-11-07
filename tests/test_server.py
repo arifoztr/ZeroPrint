@@ -556,8 +556,8 @@ def test_print_error_still_shreds() -> None:
     assert state.quota_manager.active_count("testclient") == 0
 
 
-def test_print_docx_unsupported_415_retains_job() -> None:
-    """DOCX print attempts must return 415, leaving the job intact in RAM for cancellation."""
+def test_print_docx_converts_to_pdf_and_shreds_job() -> None:
+    """DOCX upload converts in RAM to flattened PDF with page count and prints via GDI spooler."""
     from tests.test_core import create_in_memory_docx
 
     client, state, spooler = make_test_environment()
@@ -581,25 +581,26 @@ def test_print_docx_unsupported_415_retains_job() -> None:
     job_id = upload_res.json()["job_id"]
     job = state.store.get_job(job_id)
     assert job is not None
+    assert job.payload.startswith(b"%PDF-")
 
-    # Printing DOCX must return 415 with generic message
+    jobs_list = client.get("/api/jobs").json()
+    assert len(jobs_list) == 1
+    assert jobs_list[0]["pages"] == 1
+
+    # Printing DOCX now succeeds (200 OK) via flattened PDF GDI pipeline
     print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
-    assert print_res.status_code == 415
-    assert print_res.json()["detail"] == "Bu format henuz yazdirilamiyor"
+    assert print_res.status_code == 200
+    assert print_res.json()["status"] == "printed"
 
-    # Spooler was not called
-    assert len(spooler.printed_jobs) == 0
-    assert len(spooler.printed_pdf_jobs) == 0
+    # Spooler print_pdf was called once with flattened PDF bytes
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+    assert spooler.printed_pdf_jobs[0][1] == "report.docx"
+    assert spooler.printed_pdf_jobs[0][2].startswith(b"%PDF-")
 
-    # Job is NOT shredded; client quota remains active
-    assert state.store.get_job(job_id) is not None
-    assert not job.is_shredded
-    assert state.quota_manager.active_count("testclient") == 1
-
-    # Shop can cancel the job
-    cancel_res = client.delete(f"/api/jobs/{job_id}")
-    assert cancel_res.status_code == 200
+    # Job is securely shredded and client quota is released
     assert state.store.get_job(job_id) is None
+    assert job.is_shredded
     assert state.quota_manager.active_count("testclient") == 0
 
 

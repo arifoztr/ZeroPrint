@@ -1,0 +1,189 @@
+"""Unit and integration tests for ZeroPrint single-file (.exe / PyInstaller) packaging infrastructure."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import kiosk_desktop
+import server.main
+from scripts.build_exe import (
+    REQUIRED_CLIENT_DIRS,
+    REQUIRED_CLIENT_FILES,
+    REQUIRED_SPEC_TOKENS,
+    build_pyinstaller_command,
+    run_build,
+    verify_packaging_layout,
+)
+from scripts.build_exe import (
+    main as build_exe_main,
+)
+from server.main import create_app, get_client_dir, get_resource_base_dir
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_get_resource_base_dir_normal_mode(monkeypatch) -> None:
+    """In normal (unfrozen) Python execution, get_resource_base_dir returns the project root."""
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+    resolved = get_resource_base_dir()
+    assert resolved == PROJECT_ROOT
+    assert (resolved / "client" / "kiosk" / "index.html").is_file()
+    assert get_client_dir() == PROJECT_ROOT / "client"
+
+
+def test_get_resource_base_dir_frozen_meipass_mode(monkeypatch, tmp_path: Path) -> None:
+    """When frozen with PyInstaller (sys.frozen=True and sys._MEIPASS set), returns Path(sys._MEIPASS)."""
+    fake_meipass = tmp_path / "_MEI99999"
+    fake_meipass.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(fake_meipass), raising=False)
+
+    resolved = server.main.get_resource_base_dir()
+    assert resolved == fake_meipass
+    assert server.main.get_client_dir() == fake_meipass / "client"
+
+
+def test_create_app_serves_static_client_from_frozen_meipass(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """FastAPI create_app() mounts and serves client/kiosk, mobile, and station from sys._MEIPASS when frozen."""
+    fake_meipass = tmp_path / "_MEI_BUNDLE"
+    for sub in ("kiosk", "mobile", "station"):
+        sub_dir = fake_meipass / "client" / sub
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "index.html").write_text(
+            f"<html><body>Frozen {sub} bundle</body></html>",
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(fake_meipass), raising=False)
+
+    app = create_app()
+    client = TestClient(app)
+
+    for sub in ("kiosk", "mobile", "station"):
+        res = client.get(f"/client/{sub}/index.html")
+        assert res.status_code == 200
+        assert f"Frozen {sub} bundle" in res.text
+
+
+def test_kiosk_desktop_get_app_base_dir_normal_and_frozen(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """kiosk_desktop.get_app_base_dir returns script dir normally and sys.executable parent when frozen."""
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert kiosk_desktop.get_app_base_dir() == PROJECT_ROOT
+
+    fake_dist_dir = tmp_path / "dist"
+    fake_dist_dir.mkdir(parents=True, exist_ok=True)
+    fake_exe = fake_dist_dir / "ZeroPrint.exe"
+    fake_exe.write_bytes(b"MZ")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+
+    assert kiosk_desktop.get_app_base_dir() == fake_dist_dir.resolve()
+
+
+def test_kiosk_desktop_find_cloudflared_and_logs_in_frozen_mode(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """When frozen, find_cloudflared and ensure_standard_streams resolve tools/ next to ZeroPrint.exe."""
+    fake_dist = tmp_path / "ZeroPrintRelease"
+    tools_dir = fake_dist / "tools"
+    tools_dir.mkdir(parents=True, exist_ok=True)
+
+    fake_exe = fake_dist / "ZeroPrint.exe"
+    fake_exe.write_bytes(b"MZ")
+
+    fake_cloudflared = tools_dir / "cloudflared.exe"
+    fake_cloudflared.write_bytes(b"MZ-CLOUDFLARED")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+
+    found_bin = kiosk_desktop.find_cloudflared()
+    assert found_bin is not None
+    assert Path(found_bin).resolve() == fake_cloudflared.resolve()
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    kiosk_desktop.ensure_standard_streams()
+    try:
+        assert sys.stdout is not None
+        assert sys.stderr is not None
+        sys.stdout.write("frozen startup log check\n")
+        sys.stdout.flush()
+    finally:
+        if hasattr(sys.stdout, "close"):
+            sys.stdout.close()
+        if hasattr(sys.stderr, "close"):
+            sys.stderr.close()
+
+    expected_log = tools_dir / "kiosk_startup.log"
+    assert expected_log.is_file()
+    assert "frozen startup log check" in expected_log.read_text(encoding="utf-8")
+
+
+def test_zeroprint_spec_and_verify_packaging_layout() -> None:
+    """ZeroPrint.spec and verify_packaging_layout validate all required modules and client assets."""
+    report = verify_packaging_layout(PROJECT_ROOT)
+    assert report["ok"] is True
+    assert report["missing_paths"] == []
+    assert report["missing_spec_tokens"] == []
+
+    spec_file = PROJECT_ROOT / "ZeroPrint.spec"
+    assert spec_file.is_file()
+    spec_content = spec_file.read_text(encoding="utf-8")
+
+    for token in REQUIRED_SPEC_TOKENS:
+        assert token in spec_content
+
+    for client_dir in REQUIRED_CLIENT_DIRS:
+        assert (PROJECT_ROOT / client_dir).is_dir()
+
+    for client_file in REQUIRED_CLIENT_FILES:
+        assert (PROJECT_ROOT / client_file).is_file()
+
+
+def test_build_exe_cli_verify_and_dry_run() -> None:
+    """scripts/build_exe.py --verify and --dry-run return exit code 0 and validate spec command."""
+    assert build_exe_main(["--verify"]) == 0
+    assert build_exe_main(["--dry-run"]) == 0
+
+    cmd = build_pyinstaller_command(PROJECT_ROOT, clean=True)
+    assert "-m" in cmd
+    assert "PyInstaller" in cmd
+    assert "--clean" in cmd
+    assert str(PROJECT_ROOT / "ZeroPrint.spec") in cmd
+
+    proc = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "scripts" / "build_exe.py"), "--verify"],
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "BAŞARILI" in proc.stdout
+
+
+def test_build_exe_detects_missing_files_in_incomplete_root(tmp_path: Path) -> None:
+    """verify_packaging_layout and run_build return failure when required files or spec are missing."""
+    report = verify_packaging_layout(tmp_path)
+    assert report["ok"] is False
+    assert len(report["missing_paths"]) > 0
+    assert run_build(verify_only=True, project_root=tmp_path) == 1
+
+    # Also test graceful exit code 2 when PyInstaller is not installed during non-verify build
+    with patch("scripts.build_exe.is_pyinstaller_installed", return_value=False):
+        assert run_build(verify_only=False, project_root=PROJECT_ROOT) == 2

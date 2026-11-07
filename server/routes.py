@@ -220,7 +220,7 @@ async def upload_document(
                         raise HTTPException(status_code=415, detail=str(exc))
                     raise HTTPException(status_code=400, detail=str(exc))
 
-            # 6. For PDFs: inspect_pdf + parse_page_range validation (400)
+            # 6. For PDFs and Office docs: convert (if docx/pptx) + inspect_pdf + parse_page_range validation (400)
             pages: int | None = None
             if file_type == "pdf":
                 try:
@@ -234,12 +234,31 @@ async def upload_document(
                     )
             elif file_type in ("png", "jpg", "jpeg"):
                 pages = 1
+            elif file_type in ("docx", "pptx"):
+                try:
+                    from core.office_converter import (
+                        OfficeConversionError,
+                        convert_office_to_pdf,
+                    )
+                    from core.pdf_engine import inspect_pdf, parse_page_range
+
+                    data = convert_office_to_pdf(data, file_type)
+                    pages = inspect_pdf(data)
+                    parse_page_range(page_range, pages)
+                except OfficeConversionError as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"Office conversion error: {exc}"
+                    )
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"PDF validation error: {exc}"
+                    )
             else:
-                # DOCX/PPTX have no page count (pages=null)
                 pages = None
 
         else:
-            # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG)
+            # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX)
+            normalized_items: list[tuple[str, bytes]] = []
             for item_name, item_data in read_items:
                 if not item_data:
                     raise HTTPException(
@@ -281,10 +300,39 @@ async def upload_document(
                             status_code=400,
                             detail=f"Executable file extension disguised as PDF: '{item_name}'",
                         )
-                elif not (is_png or is_jpg):
+                    normalized_items.append((item_name, item_data))
+                elif is_png or is_jpg:
+                    normalized_items.append((item_name, item_data))
+                elif item_data.startswith(b"PK\x03\x04") and lower_fn.endswith(
+                    (".docx", ".pptx")
+                ):
+                    try:
+                        item_type = state.sanitizer.validate_magic_bytes(
+                            item_data, item_name
+                        )
+                    except SecurityViolationError as exc:
+                        msg = str(exc).lower()
+                        if "unsupported" in msg or "permitted" in msg:
+                            raise HTTPException(status_code=415, detail=str(exc))
+                        raise HTTPException(status_code=400, detail=str(exc))
+
+                    try:
+                        from core.office_converter import (
+                            OfficeConversionError,
+                            convert_office_to_pdf,
+                        )
+
+                        converted_pdf = convert_office_to_pdf(item_data, item_type)
+                        normalized_items.append((item_name, converted_pdf))
+                    except OfficeConversionError as exc:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Office conversion error in '{item_name}': {exc}",
+                        )
+                else:
                     raise HTTPException(
                         status_code=415,
-                        detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, PNG, JPG/JPEG permitted)",
+                        detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, DOCX, PPTX, PNG, JPG/JPEG permitted)",
                     )
 
             from core.pdf_engine import (
@@ -294,7 +342,7 @@ async def upload_document(
             )
 
             try:
-                filename, data, pages = merge_documents_in_ram(read_items)
+                filename, data, pages = merge_documents_in_ram(normalized_items)
                 parse_page_range(page_range, pages)
             except PdfPolicyError as exc:
                 raise HTTPException(
@@ -409,17 +457,27 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
     page_range = job.page_range
     file_type = job.file_type
 
-    if file_type in ("docx", "pptx") or (
-        filename and filename.lower().endswith((".docx", ".pptx"))
-    ):
-        raise HTTPException(status_code=415, detail="Bu format henuz yazdirilamiyor")
-
     try:
         pref_printer = body.printer if body and body.printer is not None else "auto"
         target_printer = resolve_target_printer(state.spooler, pref_printer)
         payload_bytes = bytes(job.payload)
-        is_pdf = (file_type == "pdf") or (
-            filename and filename.lower().endswith(".pdf")
+        if (
+            file_type in ("docx", "pptx")
+            or (filename and filename.lower().endswith((".docx", ".pptx")))
+        ) and not payload_bytes.startswith(b"%PDF-"):
+            from core.office_converter import convert_office_to_pdf
+
+            ext_type = (
+                file_type
+                if file_type in ("docx", "pptx")
+                else ("docx" if filename.lower().endswith(".docx") else "pptx")
+            )
+            payload_bytes = convert_office_to_pdf(payload_bytes, ext_type)
+
+        is_pdf = (
+            file_type in ("pdf", "docx", "pptx")
+            or payload_bytes.startswith(b"%PDF-")
+            or (filename and filename.lower().endswith((".pdf", ".docx", ".pptx")))
         )
         if is_pdf:
             try:

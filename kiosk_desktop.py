@@ -29,6 +29,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from pathlib import Path
 
 import uvicorn
 
@@ -38,9 +39,16 @@ KIOSK_URL = f"http://127.0.0.1:{PORT}/kiosk/"
 STATION_URL = f"http://127.0.0.1:{PORT}/station/"
 
 
+def get_app_base_dir() -> Path:
+    """Uygulama taban dizinini döndürür: PyInstaller (.exe) modunda sys.executable dizini, normal modda betik dizini."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(os.path.dirname(os.path.abspath(__file__)))
+
+
 def ensure_standard_streams() -> None:
-    """pythonw.exe altında sys.stdout ve sys.stderr None olduğunda log dosyasına yönlendirir."""
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    """pythonw.exe veya frozen --noconsole altında sys.stdout ve sys.stderr None olduğunda log dosyasına yönlendirir."""
+    base_dir = str(get_app_base_dir())
     tools_dir = os.path.join(base_dir, "tools")
     os.makedirs(tools_dir, exist_ok=True)
     log_path = os.path.join(tools_dir, "kiosk_startup.log")
@@ -97,7 +105,7 @@ def wait_for_server(
 
 def find_cloudflared() -> str | None:
     """Cloudflared çalıştırılabilir dosyasını proje dizininde veya PATH'te arar."""
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    base_dir = str(get_app_base_dir())
     candidates = [
         os.path.join(base_dir, "tools", "cloudflared.exe"),
         os.path.join(base_dir, "tools", "cloudflared"),
@@ -194,7 +202,7 @@ def start_cloudflare_tunnel(
         )
         return None
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    base_dir = str(get_app_base_dir())
     tools_dir = os.path.join(base_dir, "tools")
     os.makedirs(tools_dir, exist_ok=True)
     log_path = os.path.join(tools_dir, "tunnel.log")
@@ -267,7 +275,12 @@ def launch_app_browser(url: str) -> None:
 
 def run_server() -> None:
     """Uvicorn ASGI sunucusunu başlatır."""
-    uvicorn.run("server.app:app", host=HOST, port=PORT, log_level="info")
+    if getattr(sys, "frozen", False):
+        from server.main import app as fastapi_app
+
+        uvicorn.run(fastapi_app, host=HOST, port=PORT, log_level="info")
+    else:
+        uvicorn.run("server.app:app", host=HOST, port=PORT, log_level="info")
 
 
 def main() -> None:

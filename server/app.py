@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 
@@ -15,6 +17,16 @@ from .state import get_state
 from .websocket import KioskConnectionManager
 
 logger = logging.getLogger(__name__)
+
+
+def get_resource_base_dir() -> Path:
+    """Resolve base directory for static resources (supports PyInstaller sys._MEIPASS)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent.parent
+
+
+CLIENT_DIR: Path = get_resource_base_dir() / "client"
 
 
 @asynccontextmanager
@@ -73,13 +85,19 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
     app.include_router(router)
 
     # Mount static client files if directory exists
-    import os
-
     from fastapi.responses import RedirectResponse
     from fastapi.staticfiles import StaticFiles
 
-    if os.path.exists("client"):
-        app.mount("/client", StaticFiles(directory="client", html=True), name="client")
+    if "server.main" in sys.modules:
+        base_dir = sys.modules["server.main"].get_resource_base_dir()
+    else:
+        base_dir = get_resource_base_dir()
+    client_dir = base_dir / "client"
+
+    if client_dir.exists():
+        app.mount(
+            "/client", StaticFiles(directory=str(client_dir), html=True), name="client"
+        )
 
         @app.get("/", include_in_schema=False)
         async def root_redirect():
