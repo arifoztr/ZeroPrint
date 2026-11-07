@@ -1097,3 +1097,198 @@ def test_multi_file_upload_websocket_broadcast() -> None:
         assert msg["tag"] == res.json()["tag"]
         assert msg["filename"] == "docA.pdf (+1 dosya)"
         assert msg["pages"] == 3
+
+
+# ============================================================================
+# Kiosk Desktop Cloudflare Tunnel Automation Tests
+# ============================================================================
+
+
+def test_extract_trycloudflare_url_valid() -> None:
+    """extract_trycloudflare_url extracts clean URL from various cloudflared log lines."""
+    from kiosk_desktop import extract_trycloudflare_url
+
+    sample_log = """
+    {"level":"info","time":"2026-11-07T10:11:20Z","message":"+--------------------------------------------------------------------------------------------+"}
+    {"level":"info","time":"2026-11-07T10:11:20Z","message":"|  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |"}
+    {"level":"info","time":"2026-11-07T10:11:20Z","message":"|  https://sweet-mango-123.trycloudflare.com                          |"}
+    {"level":"info","time":"2026-11-07T10:11:20Z","message":"+--------------------------------------------------------------------------------------------+"}
+    """
+    url = extract_trycloudflare_url(sample_log)
+    assert url == "https://sweet-mango-123.trycloudflare.com"
+
+    # Single plain text line
+    assert (
+        extract_trycloudflare_url(
+            "Visit https://alpha-beta-99.trycloudflare.com to test"
+        )
+        == "https://alpha-beta-99.trycloudflare.com"
+    )
+
+
+def test_extract_trycloudflare_url_invalid_or_empty() -> None:
+    """extract_trycloudflare_url returns None when no trycloudflare URL is present."""
+    from kiosk_desktop import extract_trycloudflare_url
+
+    assert extract_trycloudflare_url("") is None
+    assert extract_trycloudflare_url("Starting tunnel on 127.0.0.1:8000") is None
+    assert extract_trycloudflare_url("https://example.com/not-trycloudflare") is None
+
+
+def test_find_cloudflared_in_tools_dir() -> None:
+    """find_cloudflared detects tools/cloudflared.exe when it exists."""
+    from unittest.mock import patch
+    from kiosk_desktop import find_cloudflared
+
+    with patch("os.path.isfile", side_effect=lambda p: "cloudflared.exe" in p):
+        found = find_cloudflared()
+        assert found is not None
+        assert "cloudflared.exe" in found
+
+
+def test_find_cloudflared_via_which() -> None:
+    """find_cloudflared falls back to shutil.which when local binaries do not exist."""
+    from unittest.mock import patch
+    from kiosk_desktop import find_cloudflared
+
+    with (
+        patch("os.path.isfile", return_value=False),
+        patch(
+            "shutil.which",
+            side_effect=lambda name: (
+                f"/usr/bin/{name}" if "cloudflared" in name else None
+            ),
+        ),
+    ):
+        found = find_cloudflared()
+        assert found == "/usr/bin/cloudflared"
+
+
+def test_find_cloudflared_not_found() -> None:
+    """find_cloudflared returns None when binary is not in tools or PATH."""
+    from unittest.mock import patch
+    from kiosk_desktop import find_cloudflared
+
+    with (
+        patch("os.path.isfile", return_value=False),
+        patch("shutil.which", return_value=None),
+    ):
+        assert find_cloudflared() is None
+
+
+def test_start_cloudflare_tunnel_skipped_when_env_exists(monkeypatch) -> None:
+    """start_cloudflare_tunnel does not start tunnel if ZEROPRINT_PUBLIC_URL is set."""
+    from unittest.mock import patch
+    from kiosk_desktop import start_cloudflare_tunnel
+
+    monkeypatch.setenv("ZEROPRINT_PUBLIC_URL", "https://preconfigured.example.com")
+    with patch("subprocess.Popen") as mock_popen:
+        proc = start_cloudflare_tunnel(port=8000)
+        assert proc is None
+        mock_popen.assert_not_called()
+
+
+def test_start_cloudflare_tunnel_skipped_when_no_tunnel_flag(monkeypatch) -> None:
+    """start_cloudflare_tunnel does not start tunnel if --no-tunnel is passed."""
+    from unittest.mock import patch
+    from kiosk_desktop import start_cloudflare_tunnel
+
+    monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["kiosk_desktop.py", "--no-tunnel"])
+    with patch("subprocess.Popen") as mock_popen:
+        proc = start_cloudflare_tunnel(port=8000)
+        assert proc is None
+        mock_popen.assert_not_called()
+
+
+def test_start_cloudflare_tunnel_skipped_when_no_binary(monkeypatch) -> None:
+    """start_cloudflare_tunnel prints notice and returns None if cloudflared is missing."""
+    from unittest.mock import patch
+    from kiosk_desktop import start_cloudflare_tunnel
+
+    monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["kiosk_desktop.py"])
+    with (
+        patch("kiosk_desktop.find_cloudflared", return_value=None),
+        patch("subprocess.Popen") as mock_popen,
+    ):
+        proc = start_cloudflare_tunnel(port=8000)
+        assert proc is None
+        mock_popen.assert_not_called()
+
+
+def test_start_cloudflare_tunnel_success(monkeypatch, tmp_path) -> None:
+    """start_cloudflare_tunnel launches process with CREATE_NO_WINDOW on Windows and registers cleanup."""
+    from unittest.mock import MagicMock, patch
+    from kiosk_desktop import start_cloudflare_tunnel
+
+    monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["kiosk_desktop.py"])
+
+    mock_proc = MagicMock()
+    mock_proc.poll.return_value = None
+
+    with (
+        patch(
+            "kiosk_desktop.find_cloudflared",
+            return_value=str(tmp_path / "cloudflared.exe"),
+        ),
+        patch("subprocess.Popen", return_value=mock_proc) as mock_popen,
+        patch("atexit.register") as mock_atexit,
+        patch("threading.Thread") as mock_thread,
+    ):
+        proc = start_cloudflare_tunnel(port=8000)
+        assert proc is mock_proc
+        assert mock_popen.called
+        cmd = mock_popen.call_args[0][0]
+        assert cmd[0] == str(tmp_path / "cloudflared.exe")
+        assert cmd[1] == "tunnel"
+        assert cmd[2] == "--url"
+        assert cmd[3] == "http://127.0.0.1:8000"
+        assert mock_atexit.called
+        assert mock_thread.called
+
+
+def test_watch_and_update_tunnel_flow(monkeypatch, tmp_path) -> None:
+    """_watch_and_update_tunnel parses log file, updates env, and sends config POST to server."""
+    import json
+    import os
+    from unittest.mock import MagicMock, patch
+    from kiosk_desktop import _watch_and_update_tunnel
+
+    monkeypatch.delenv("ZEROPRINT_PUBLIC_URL", raising=False)
+    log_file = tmp_path / "tunnel.log"
+    log_file.write_text(
+        '{"level":"info","message":"| https://tunnel-ok-123.trycloudflare.com |"}\n',
+        encoding="utf-8",
+    )
+
+    mock_proc = MagicMock()
+    mock_proc.poll.return_value = None
+
+    posted_urls: list[str] = []
+
+    def mock_urlopen(req, timeout=5.0):
+        body = json.loads(req.data.decode("utf-8"))
+        posted_urls.append(body["public_base_url"])
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.__enter__.return_value = mock_resp
+        return mock_resp
+
+    with (
+        patch("kiosk_desktop.wait_for_server", return_value=True),
+        patch("urllib.request.urlopen", side_effect=mock_urlopen),
+    ):
+        result = _watch_and_update_tunnel(
+            proc=mock_proc,
+            log_path=str(log_file),
+            port=8000,
+            timeout=2.0,
+        )
+        assert result == "https://tunnel-ok-123.trycloudflare.com"
+        assert (
+            os.environ.get("ZEROPRINT_PUBLIC_URL")
+            == "https://tunnel-ok-123.trycloudflare.com"
+        )
+        assert posted_urls == ["https://tunnel-ok-123.trycloudflare.com"]

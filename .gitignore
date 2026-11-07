@@ -38,3 +38,7 @@ desktop.ini
 # IDE & Editors
 .vscode/
 .idea/
+
+# Tools & Local Binaries
+tools/
+*.exe

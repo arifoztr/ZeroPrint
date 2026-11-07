@@ -10,17 +10,24 @@ uygulama penceresi olarak başlatır:
    arka plan sunucusu olarak çalışır (Windows Otomatik Başlangıç için).
 3. `--station` parametresi verilirse Müşteri / E-Devlet Laptopu (`/station/`)
    ekranını tam ekran uygulama modunda açar.
+4. Cloudflare Tunnel (`cloudflared.exe`) mevcutsa tamamen arka planda (konsol
+   penceresi açmadan) çalıştırılarak Kiosk dinamik QR kodu mobil 4.5G/5G
+   erişimine otomatik bağlanır.
 """
 
 from __future__ import annotations
 
+import atexit
+import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 
 import uvicorn
@@ -63,6 +70,156 @@ def wait_for_server(
             return True
         time.sleep(0.15)
     return False
+
+
+def find_cloudflared() -> str | None:
+    """Cloudflared çalıştırılabilir dosyasını proje dizininde veya PATH'te arar."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "tools", "cloudflared.exe"),
+        os.path.join(base_dir, "tools", "cloudflared"),
+        os.path.join(base_dir, "cloudflared.exe"),
+        os.path.join(base_dir, "cloudflared"),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+
+    which_bin = shutil.which("cloudflared")
+    if which_bin:
+        return which_bin
+    if sys.platform == "win32":
+        which_exe = shutil.which("cloudflared.exe")
+        if which_exe:
+            return which_exe
+    return None
+
+
+def extract_trycloudflare_url(log_text: str) -> str | None:
+    """Verilen log metni içinden trycloudflare.com HTTPS bağlantısını regex ile yakalar."""
+    if not log_text:
+        return None
+    match = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", log_text)
+    return match.group(0) if match else None
+
+
+def _watch_and_update_tunnel(
+    proc: subprocess.Popen,
+    log_path: str,
+    port: int,
+    timeout: float,
+) -> str | None:
+    """Arka planda tunnel.log dosyasını izler, URL yakalandığında sunucu QR kodunu günceller."""
+    deadline = time.monotonic() + timeout
+    found_url: str | None = None
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        if os.path.isfile(log_path):
+            try:
+                with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read()
+                found_url = extract_trycloudflare_url(content)
+                if found_url:
+                    break
+            except OSError:
+                pass
+        time.sleep(0.4)
+
+    if not found_url:
+        print("  * [Tunnel] Cloudflare Tunnel URL alınamadı veya zaman aşımına uğradı.")
+        return None
+
+    print(f"  * Cloudflare Tunnel (4.5G/5G) : {found_url}")
+    os.environ["ZEROPRINT_PUBLIC_URL"] = found_url
+
+    # Yerel sunucu dinlemeye başlayana kadar bekle
+    if wait_for_server("127.0.0.1", port=port, timeout=15.0):
+        try:
+            req_data = json.dumps({"public_base_url": found_url}).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/kiosk/config",
+                data=req_data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                pass
+            print(f"  * Kiosk QR kodu tünel adresi ile güncellendi: {found_url}")
+        except Exception as exc:
+            print(f"  * Kiosk QR tünel adresi güncellenemedi: {exc}")
+
+    return found_url
+
+
+def start_cloudflare_tunnel(
+    port: int = PORT, timeout: float = 25.0
+) -> subprocess.Popen | None:
+    """Cloudflare Quick Tunnel sürecini arka planda başlatır ve QR koduna bağlar."""
+    if os.environ.get("ZEROPRINT_PUBLIC_URL"):
+        print("  * [Tunnel] ZEROPRINT_PUBLIC_URL tanımlı, otomatik tünel atlandı.")
+        return None
+
+    if any(arg.lower() == "--no-tunnel" for arg in sys.argv):
+        print("  * [Tunnel] --no-tunnel bayrağı verildi, tünel başlatılmadı.")
+        return None
+
+    bin_path = find_cloudflared()
+    if not bin_path:
+        print(
+            "  * [Tunnel] cloudflared bulunamadı. Yerel Wi-Fi modunda devam ediliyor."
+        )
+        return None
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    tools_dir = os.path.join(base_dir, "tools")
+    os.makedirs(tools_dir, exist_ok=True)
+    log_path = os.path.join(tools_dir, "tunnel.log")
+
+    try:
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.truncate(0)
+    except OSError:
+        pass
+
+    cmd = [
+        bin_path,
+        "tunnel",
+        "--url",
+        f"http://127.0.0.1:{port}",
+        "--logfile",
+        log_path,
+    ]
+
+    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+    try:
+        proc = subprocess.Popen(cmd, creationflags=creationflags)
+    except OSError as exc:
+        print(f"  * [Tunnel] cloudflared başlatılamadı: {exc}")
+        return None
+
+    def _cleanup_proc() -> None:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    atexit.register(_cleanup_proc)
+
+    watcher = threading.Thread(
+        target=_watch_and_update_tunnel,
+        args=(proc, log_path, port, timeout),
+        daemon=True,
+    )
+    watcher.start()
+
+    return proc
 
 
 def launch_app_browser(url: str) -> None:
@@ -115,6 +272,11 @@ def main() -> None:
         if not silent_mode:
             launch_app_browser(target_url)
         return
+
+    # Otomatik Cloudflare Tunnel yönetimini arka plan thread'i olarak başlat
+    threading.Thread(
+        target=start_cloudflare_tunnel, kwargs={"port": PORT}, daemon=True
+    ).start()
 
     # 2. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
     if silent_mode:
