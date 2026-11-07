@@ -85,10 +85,12 @@ class FileSanitizer:
             try:
                 with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
                     namelist = zf.namelist()
+                    normalized_members: set[str] = set()
 
                     # Inspect every member inside the ZIP
                     for member_name in namelist:
-                        normalized = member_name.lower().replace("\\", "/")
+                        normalized = member_name.lower().replace("\\", "/").lstrip("/")
+                        normalized_members.add(normalized)
                         basename = os.path.basename(normalized)
 
                         # Check for VBA macro projects or macro scripts
@@ -111,13 +113,13 @@ class FileSanitizer:
                             )
 
                     if lower_fn.endswith(".docx"):
-                        if "word/document.xml" not in namelist:
+                        if "word/document.xml" not in normalized_members:
                             raise SecurityViolationError(
                                 "Invalid DOCX container: missing required 'word/document.xml'"
                             )
                         return "docx"
                     elif lower_fn.endswith(".pptx"):
-                        if "ppt/presentation.xml" not in namelist:
+                        if "ppt/presentation.xml" not in normalized_members:
                             raise SecurityViolationError(
                                 "Invalid PPTX container: missing required 'ppt/presentation.xml'"
                             )

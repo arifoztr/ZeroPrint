@@ -295,6 +295,46 @@ class TestOfficeConverterCore:
         with pytest.raises(OfficeConversionError, match="Corrupted|invalid"):
             convert_office_to_pdf(b"PK\x03\x04CORRUPTED_GARBAGE", "docx")
 
+    def test_pptx_and_docx_nonstandard_zip_paths_and_corrupted_media_graceful_fallback(
+        self,
+    ) -> None:
+        """Archive entries with backslashes, mixed casing, or corrupted embedded images do not crash conversion."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "[Content_Types].xml",
+                b"<?xml version='1.0' encoding='UTF-8'?><Types></Types>",
+            )
+            zf.writestr(
+                "PPT\\Presentation.XML",
+                b"<?xml version='1.0' encoding='UTF-8'?><p:presentation xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main'/>",
+            )
+            zf.writestr(
+                "PPT\\Slides\\Slide1.XML",
+                b"<?xml version='1.0' encoding='UTF-8'?>"
+                b"<p:sld xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main' "
+                b"xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' "
+                b"xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>"
+                b"<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Dayanikli Slayt 1</a:t></a:r></a:p></p:txBody></p:sp>"
+                b"<p:pic><p:blipFill><a:blip r:embed='rBadImg'/></p:blipFill></p:pic>"
+                b"</p:spTree></p:cSld></p:sld>",
+            )
+            zf.writestr(
+                "PPT\\Slides\\_rels\\Slide1.XML.rels",
+                b"<?xml version='1.0' encoding='UTF-8'?>"
+                b"<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
+                b"<Relationship Id='rBadImg' Type='image' Target='../media/corrupt.png'/>"
+                b"</Relationships>",
+            )
+            zf.writestr("PPT\\media\\corrupt.png", b"NOT_A_VALID_PNG_STREAM")
+
+        pptx_payload = buf.getvalue()
+        assert FileSanitizer.validate_magic_bytes(pptx_payload, "Sunum.PPTX") == "pptx"
+
+        pdf_bytes = convert_office_to_pdf(pptx_payload, "pptx")
+        assert pdf_bytes.startswith(b"%PDF-")
+        assert inspect_pdf(pdf_bytes) == 1
+
 
 # ============================================================================
 # End-to-End FastAPI Upload & Print Tests for DOCX / PPTX
@@ -562,3 +602,33 @@ class TestOfficeServerIntegration:
         assert len(spooler.printed_pdf_jobs) == 1
         assert inspect_pdf(spooler.printed_pdf_jobs[0][2]) == 7
         assert len(state.store) == 0
+
+    def test_mobile_and_station_file_inputs_accept_docx_and_pptx(self) -> None:
+        """Both mobile (/mobile) and station (/station) HTML views include .docx and .pptx in <input type='file'> accept attribute."""
+        import re
+
+        client, _, _ = _make_api_test_env()
+
+        for route in ("/mobile", "/station"):
+            res = client.get(route)
+            assert res.status_code == 200
+            html = res.text
+
+            match = re.search(
+                r'<input[^>]*id=["\']file-input["\'][^>]*accept=["\']([^"\']+)["\']',
+                html,
+                re.IGNORECASE,
+            )
+            assert match is not None, f"file-input accept attribute missing in {route}"
+            accept_val = match.group(1).lower()
+            assert ".docx" in accept_val, f".docx missing from accept in {route}"
+            assert ".pptx" in accept_val, f".pptx missing from accept in {route}"
+            assert (
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                in accept_val
+            )
+            assert (
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                in accept_val
+            )
+            assert "PDF / DOCX / PPTX / JPG / PNG" in html

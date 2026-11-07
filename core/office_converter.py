@@ -294,14 +294,37 @@ def _extract_docx_table(tbl_elem: ET.Element) -> list[list[str]]:
     return rows
 
 
+def _normalize_member_path(path: str) -> str:
+    """Normalize a ZIP archive member path (lowercase, forward slashes, no leading slash)."""
+    cleaned = path.replace("\\", "/").lstrip("/")
+    return posixpath.normpath(cleaned).lower() if cleaned else ""
+
+
+def _build_archive_member_map(zf: zipfile.ZipFile) -> dict[str, str]:
+    """Map normalized lowercase ZIP paths to their actual member names in the archive."""
+    member_map: dict[str, str] = {}
+    for name in zf.namelist():
+        norm = _normalize_member_path(name)
+        if norm and norm not in member_map:
+            member_map[norm] = name
+    return member_map
+
+
 def _parse_rels_map(
-    zf: zipfile.ZipFile, rels_path: str, base_dir: str
+    zf: zipfile.ZipFile,
+    rels_path: str,
+    base_dir: str,
+    member_map: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Parse an OpenXML .rels file and map Relationship Id -> normalized archive member path."""
-    if rels_path not in zf.namelist():
+    if member_map is None:
+        member_map = _build_archive_member_map(zf)
+    norm_rels = _normalize_member_path(rels_path)
+    actual_rels = member_map.get(norm_rels)
+    if not actual_rels:
         return {}
     try:
-        root = _safe_parse_xml(zf.read(rels_path), source_name=rels_path)
+        root = _safe_parse_xml(zf.read(actual_rels), source_name=actual_rels)
     except OfficeConversionError:
         raise
     except Exception:
@@ -317,9 +340,13 @@ def _parse_rels_map(
                 and target
                 and not target.startswith(("http://", "https://", "mailto:"))
             ):
-                normalized = posixpath.normpath(
-                    posixpath.join(base_dir, target.lstrip("/"))
-                )
+                clean_target = target.replace("\\", "/")
+                if clean_target.startswith("/"):
+                    normalized = _normalize_member_path(clean_target)
+                else:
+                    normalized = _normalize_member_path(
+                        posixpath.join(base_dir, clean_target)
+                    )
                 rel_map[rid] = normalized
     return rel_map
 
@@ -347,16 +374,17 @@ def _images_to_pdf_bytes(pages: list[Image.Image]) -> bytes:
 
 def _convert_docx_to_pdf(zf: zipfile.ZipFile) -> bytes:
     """Render Word (.docx) paragraphs, headings, tables, and embedded images into flattened A4 PDF bytes."""
-    if "word/document.xml" not in zf.namelist():
+    member_map = _build_archive_member_map(zf)
+    doc_member = member_map.get("word/document.xml")
+    if not doc_member:
         raise OfficeConversionError(
             "Invalid DOCX container: missing 'word/document.xml'."
         )
 
-    root = _safe_parse_xml(
-        zf.read("word/document.xml"), source_name="word/document.xml"
+    root = _safe_parse_xml(zf.read(doc_member), source_name=doc_member)
+    rels_map = _parse_rels_map(
+        zf, "word/_rels/document.xml.rels", "word", member_map=member_map
     )
-    rels_map = _parse_rels_map(zf, "word/_rels/document.xml.rels", "word")
-    archive_members = set(zf.namelist())
 
     body = None
     for child in root:
@@ -426,10 +454,11 @@ def _convert_docx_to_pdf(zf: zipfile.ZipFile) -> bytes:
 
             # Render any embedded images referenced in this paragraph
             for rid in embed_rids:
-                media_path = rels_map.get(rid)
-                if media_path and media_path in archive_members:
+                media_norm = rels_map.get(rid)
+                actual_media = member_map.get(media_norm) if media_norm else None
+                if actual_media:
                     try:
-                        with Image.open(io.BytesIO(zf.read(media_path))) as emb_img:
+                        with Image.open(io.BytesIO(zf.read(actual_media))) as emb_img:
                             emb_rgb = emb_img.convert("RGB")
                             emb_rgb.thumbnail((usable_width, 500))
                             img_w, img_h = emb_rgb.size
@@ -552,18 +581,20 @@ def _extract_slide_paragraphs(
 def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
     """Render PowerPoint (.pptx) slides (1 slide = 1 flattened PDF page) in RAM."""
     namelist = zf.namelist()
-    if "ppt/presentation.xml" not in namelist:
+    member_map = _build_archive_member_map(zf)
+    pres_member = member_map.get("ppt/presentation.xml")
+    if not pres_member:
         raise OfficeConversionError(
             "Invalid PPTX container: missing 'ppt/presentation.xml'."
         )
 
     # Validate presentation.xml structure & XXE safety
-    _safe_parse_xml(zf.read("ppt/presentation.xml"), source_name="ppt/presentation.xml")
+    _safe_parse_xml(zf.read(pres_member), source_name=pres_member)
 
     # Find all slide XMLs in natural numeric order
     slide_items: list[tuple[int, str]] = []
     for member in namelist:
-        normalized = member.replace("\\", "/")
+        normalized = member.replace("\\", "/").lstrip("/")
         m = _SLIDE_NAME_RE.match(normalized)
         if m:
             slide_items.append((int(m.group(1)), member))
@@ -574,7 +605,8 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
     media_files = sorted(
         m
         for m in namelist
-        if m.replace("\\", "/").lower().startswith("ppt/media/") and not m.endswith("/")
+        if m.replace("\\", "/").lstrip("/").lower().startswith("ppt/media/")
+        and not m.replace("\\", "/").endswith("/")
     )
 
     if not slide_items:
@@ -587,7 +619,6 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
     title_font = _load_font(size=38, bold=True)
     body_font = _load_font(size=26, bold=False)
     table_font = _load_font(size=20, bold=False)
-    archive_set = set(namelist)
 
     slide_pages: list[Image.Image] = []
     margin_x = 100
@@ -595,9 +626,6 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
     usable_w = A4_LANDSCAPE_WIDTH - (2 * margin_x)
 
     for slide_idx, (_, slide_path) in enumerate(slide_items):
-        slide_root = _safe_parse_xml(zf.read(slide_path), source_name=slide_path)
-        paragraphs, tables, embed_rids = _extract_slide_paragraphs(slide_root)
-
         slide_img = Image.new(
             "RGB", (A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT), color=(255, 255, 255)
         )
@@ -610,77 +638,94 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
             width=2,
         )
 
+        try:
+            slide_root = _safe_parse_xml(zf.read(slide_path), source_name=slide_path)
+            paragraphs, tables, embed_rids = _extract_slide_paragraphs(slide_root)
+        except OfficeConversionError as exc:
+            if "security violation" in str(exc).lower() or "xxe" in str(exc).lower():
+                raise
+            paragraphs, tables, embed_rids = [], [], []
+        except Exception:
+            paragraphs, tables, embed_rids = [], [], []
+
         cursor_y = margin_y
 
-        if paragraphs:
-            # Render first paragraph as slide title
-            title_lines = _wrap_text(draw, paragraphs[0], title_font, usable_w)
-            for tline in title_lines:
-                draw.text(
-                    (margin_x, cursor_y), tline, fill=(15, 23, 42), font=title_font
+        try:
+            if paragraphs:
+                # Render first paragraph as slide title
+                title_lines = _wrap_text(draw, paragraphs[0], title_font, usable_w)
+                for tline in title_lines:
+                    draw.text(
+                        (margin_x, cursor_y), tline, fill=(15, 23, 42), font=title_font
+                    )
+                    cursor_y += 52
+                draw.line(
+                    [
+                        (margin_x, cursor_y + 6),
+                        (A4_LANDSCAPE_WIDTH - margin_x, cursor_y + 6),
+                    ],
+                    fill=(180, 190, 210),
+                    width=2,
                 )
-                cursor_y += 52
-            draw.line(
-                [
-                    (margin_x, cursor_y + 6),
-                    (A4_LANDSCAPE_WIDTH - margin_x, cursor_y + 6),
-                ],
-                fill=(180, 190, 210),
-                width=2,
-            )
-            cursor_y += 30
+                cursor_y += 30
 
-            # Render remaining paragraphs as slide body lines
-            for body_p in paragraphs[1:]:
-                wrapped_body = _wrap_text(draw, f"• {body_p}", body_font, usable_w)
-                for bline in wrapped_body:
-                    if cursor_y + 38 > A4_LANDSCAPE_HEIGHT - 80:
+                # Render remaining paragraphs as slide body lines
+                for body_p in paragraphs[1:]:
+                    wrapped_body = _wrap_text(draw, f"• {body_p}", body_font, usable_w)
+                    for bline in wrapped_body:
+                        if cursor_y + 38 > A4_LANDSCAPE_HEIGHT - 80:
+                            break
+                        draw.text(
+                            (margin_x, cursor_y),
+                            bline,
+                            fill=(30, 41, 59),
+                            font=body_font,
+                        )
+                        cursor_y += 38
+                    cursor_y += 12
+
+            # Render any slide tables
+            for tbl in tables:
+                if not tbl:
+                    continue
+                num_cols = max(len(r) for r in tbl)
+                if num_cols <= 0:
+                    continue
+                col_w = max(80, usable_w // num_cols)
+                row_h = 40
+                for row in tbl:
+                    if cursor_y + row_h > A4_LANDSCAPE_HEIGHT - 80:
                         break
-                    draw.text(
-                        (margin_x, cursor_y), bline, fill=(30, 41, 59), font=body_font
-                    )
-                    cursor_y += 38
-                cursor_y += 12
-
-        # Render any slide tables
-        for tbl in tables:
-            if not tbl:
-                continue
-            num_cols = max(len(r) for r in tbl)
-            if num_cols <= 0:
-                continue
-            col_w = max(80, usable_w // num_cols)
-            row_h = 40
-            for row in tbl:
-                if cursor_y + row_h > A4_LANDSCAPE_HEIGHT - 80:
-                    break
-                for c_idx in range(num_cols):
-                    val = row[c_idx] if c_idx < len(row) else ""
-                    x0 = margin_x + c_idx * col_w
-                    draw.rectangle(
-                        [x0, cursor_y, x0 + col_w, cursor_y + row_h],
-                        outline=(120, 130, 145),
-                        width=1,
-                    )
-                    draw.text(
-                        (x0 + 8, cursor_y + 8),
-                        val[:40],
-                        fill=(20, 20, 20),
-                        font=table_font,
-                    )
-                cursor_y += row_h
-            cursor_y += 16
+                    for c_idx in range(num_cols):
+                        val = row[c_idx] if c_idx < len(row) else ""
+                        x0 = margin_x + c_idx * col_w
+                        draw.rectangle(
+                            [x0, cursor_y, x0 + col_w, cursor_y + row_h],
+                            outline=(120, 130, 145),
+                            width=1,
+                        )
+                        draw.text(
+                            (x0 + 8, cursor_y + 8),
+                            val[:40],
+                            fill=(20, 20, 20),
+                            font=table_font,
+                        )
+                    cursor_y += row_h
+                cursor_y += 16
+        except Exception:
+            pass
 
         # Resolve embedded images for this slide
         slide_filename = posixpath.basename(slide_path.replace("\\", "/"))
         rels_path = f"ppt/slides/_rels/{slide_filename}.rels"
-        rels_map = _parse_rels_map(zf, rels_path, "ppt/slides")
+        rels_map = _parse_rels_map(zf, rels_path, "ppt/slides", member_map=member_map)
 
         candidate_media: list[str] = []
         for rid in embed_rids:
-            target_media = rels_map.get(rid)
-            if target_media and target_media in archive_set:
-                candidate_media.append(target_media)
+            target_norm = rels_map.get(rid)
+            actual_media = member_map.get(target_norm) if target_norm else None
+            if actual_media:
+                candidate_media.append(actual_media)
 
         # If slide had blip or if no rels existed but media_files has a matching index
         if not candidate_media and embed_rids and slide_idx < len(media_files):
