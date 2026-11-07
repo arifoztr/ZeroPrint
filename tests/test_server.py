@@ -1292,3 +1292,47 @@ def test_watch_and_update_tunnel_flow(monkeypatch, tmp_path) -> None:
             == "https://tunnel-ok-123.trycloudflare.com"
         )
         assert posted_urls == ["https://tunnel-ok-123.trycloudflare.com"]
+
+
+def test_ensure_standard_streams_when_none(monkeypatch, tmp_path) -> None:
+    """ensure_standard_streams sets file streams when sys.stdout and sys.stderr are None (pythonw mode)."""
+    import sys
+    from unittest.mock import patch
+    from kiosk_desktop import ensure_standard_streams
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+
+    with patch("os.path.abspath", return_value=str(tmp_path / "kiosk_desktop.py")):
+        ensure_standard_streams()
+
+        assert sys.stdout is not None
+        assert sys.stderr is not None
+        # Verify writing to streams works without throwing AttributeError
+        sys.stdout.write("Hello from stdout\n")
+        sys.stderr.write("Hello from stderr\n")
+        sys.stdout.flush()
+        sys.stderr.flush()
+
+        # Close opened files to release handles
+        if hasattr(sys.stdout, "close"):
+            sys.stdout.close()
+        if hasattr(sys.stderr, "close"):
+            sys.stderr.close()
+
+
+def test_ensure_standard_streams_preserves_existing(monkeypatch) -> None:
+    """ensure_standard_streams does not replace existing active stdout/stderr streams."""
+    import io
+    import sys
+    from kiosk_desktop import ensure_standard_streams
+
+    dummy_out = io.StringIO()
+    dummy_err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", dummy_out)
+    monkeypatch.setattr(sys, "stderr", dummy_err)
+
+    ensure_standard_streams()
+
+    assert sys.stdout is dummy_out
+    assert sys.stderr is dummy_err

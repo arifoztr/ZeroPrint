@@ -38,6 +38,29 @@ KIOSK_URL = f"http://127.0.0.1:{PORT}/kiosk/"
 STATION_URL = f"http://127.0.0.1:{PORT}/station/"
 
 
+def ensure_standard_streams() -> None:
+    """pythonw.exe altında sys.stdout ve sys.stderr None olduğunda log dosyasına yönlendirir."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    tools_dir = os.path.join(base_dir, "tools")
+    os.makedirs(tools_dir, exist_ok=True)
+    log_path = os.path.join(tools_dir, "kiosk_startup.log")
+
+    if sys.stdout is None:
+        try:
+            sys.stdout = open(log_path, "a", encoding="utf-8", buffering=1)
+        except OSError:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")
+
+    if sys.stderr is None:
+        try:
+            sys.stderr = open(log_path, "a", encoding="utf-8", buffering=1)
+        except OSError:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
+ensure_standard_streams()
+
+
 def get_lan_ip() -> str:
     """Yerel Wi-Fi / LAN IPv4 adresini tespit eder."""
     try:
