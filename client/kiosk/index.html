@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZEROPRINT // SPOOLER OS & POS CONSOLE</title>
+    <title>ZeroPrint — Baskı &amp; Kasa Paneli</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -97,6 +97,7 @@
             display: flex;
             flex-direction: column;
             gap: 1px;
+            white-space: nowrap;
         }
 
         .sys-title {
@@ -105,6 +106,7 @@
             font-weight: 700;
             letter-spacing: 0.06em;
             color: var(--paper-white);
+            white-space: nowrap;
         }
 
         .sys-subtitle {
@@ -112,6 +114,7 @@
             font-size: 0.65rem;
             color: var(--text-muted);
             letter-spacing: 0.08em;
+            white-space: nowrap;
         }
 
         .tech-spec-tag {
@@ -136,6 +139,7 @@
             font-weight: 600;
             letter-spacing: 0.05em;
             text-transform: uppercase;
+            white-space: nowrap;
         }
 
         .led-indicator {
@@ -373,7 +377,7 @@
         }
 
         /* ==========================================================================
-           LEFT PANEL: SYS.01 // GATEWAY & TERMINALS
+           LEFT PANEL: GATEWAY & TERMINALS
            ========================================================================== */
         .gateway-section {
             padding: 1.25rem;
@@ -581,7 +585,7 @@
         }
 
         /* ==========================================================================
-           RIGHT PANEL: SPOOL.02 // ACTIVE PRINT QUEUE
+           RIGHT PANEL: ACTIVE PRINT QUEUE
            ========================================================================== */
         .spool-panel {
             background-color: var(--bg-base);
@@ -972,19 +976,16 @@
         <div class="telemetry-group left">
             <div class="telemetry-cell">
                 <div class="sys-mark">ZP</div>
-                <div class="sys-title-block">
-                    <h1 class="sys-title">ZEROPRINT // SPOOLER OS</h1>
-                    <span class="sys-subtitle">INDUSTRIAL POS &amp; PRINT CONSOLE</span>
+                <div class="sys-title-block" style="white-space: nowrap;">
+                    <h1 class="sys-title" style="white-space: nowrap;">ZEROPRINT</h1>
+                    <span class="sys-subtitle" style="white-space: nowrap;">BASKI &amp; KASA PANELİ</span>
                 </div>
             </div>
             <div class="telemetry-cell">
-                <span class="tech-spec-tag">RAM-ONLY AES-256-GCM</span>
-            </div>
-            <div class="telemetry-cell">
-                <div class="conn-module" id="connBadgeWrap">
+                <div class="conn-module" id="connBadgeWrap" style="white-space: nowrap;">
                     <span id="connBadge" class="led-indicator"></span>
                     <span id="ws-dot" style="display:none;"></span>
-                    <span id="connText">ONLINE // WS-READY</span>
+                    <span id="connText">BAĞLI</span>
                     <span id="ws-status" style="display:none;"></span>
                 </div>
             </div>
@@ -992,9 +993,9 @@
 
         <div class="telemetry-group right">
             <!-- Mini POS Telemetry Counter -->
-            <div class="telemetry-cell" title="Günlük Kasa / Ciro Özeti (Mini POS)">
+            <div class="telemetry-cell" title="Günlük Kasa / Ciro Özeti">
                 <div class="pos-summary-bar">
-                    [KASA GÜNLÜK] S/B: <span id="posMono" class="pos-val">0</span> sf | RENKLİ: <span id="posColor" class="pos-val">0</span> sf | CİRO: <span id="posRevenue" class="pos-val highlight">₺0.00</span> <button type="button" id="btnResetPos" class="btn-terminal">[SIFIRLA]</button>
+                    [KASA GÜNLÜK] S/B: <span id="posMono" class="pos-val">0</span> sf | RENKLİ: <span id="posColor" class="pos-val">0</span> sf | CİRO: <span id="posRevenue" class="pos-val highlight">₺0.00</span> <button type="button" id="btnResetPos" class="btn-terminal" title="Günlük kasayı sıfırla">[SIFIRLA]</button>
                 </div>
             </div>
 
@@ -1017,7 +1018,7 @@
             <!-- Audio Alert Switch -->
             <div class="telemetry-cell">
                 <button type="button" id="btnSoundToggle" class="hw-btn sound-toggle active" title="Yeni iş geldiğinde sesli uyarı ver">
-                    [AUDIO: ON]
+                    [SES: AÇIK]
                 </button>
                 <button type="button" id="btn-sound-toggle" style="display:none;"></button>
             </div>
@@ -1025,7 +1026,7 @@
             <!-- Hardware Printer Selector -->
             <div class="telemetry-cell">
                 <div class="printer-module">
-                    <label for="printerSelect" class="printer-label">[PRN]</label>
+                    <label for="printerSelect" class="printer-label">YAZICI:</label>
                     <select id="printerSelect" class="hw-select">
                         <option value="">TARANIYOR...</option>
                     </select>
@@ -1035,7 +1036,7 @@
                             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                             <polyline points="21 3 21 9 15 9" />
                         </svg>
-                        SYNC
+                        YENİLE
                     </button>
                 </div>
             </div>
@@ -1044,20 +1045,18 @@
 
     <!-- MAIN SWISS GRID WORKSPACE -->
     <main class="workspace-grid">
-        <!-- LEFT PANEL: SYS.01 // GATEWAY & TERMINALS -->
+        <!-- LEFT PANEL: MÜŞTERİ BAĞLANTISI & QR -->
         <aside class="console-panel left-gateway">
             <div class="panel-header-bar">
-                <h2 class="panel-code-title">
-                    <span class="panel-code-prefix">SYS.01 //</span> GATEWAY &amp; TERMINALS
-                </h2>
-                <span class="tech-spec-tag">HMAC-TOTP</span>
+                <h2 class="panel-code-title">QR KOD &amp; BAĞLANTI</h2>
+                <span class="tech-spec-tag">GÜVENLİ</span>
             </div>
 
             <!-- Dynamic Optical QR Area -->
             <div class="gateway-section">
                 <div class="section-sub-label">
-                    <span>OPTICAL PAIRING MATRIX</span>
-                    <span>[STEP: 45S]</span>
+                    <span>MÜŞTERİ QR KODU</span>
+                    <span>[45 SN]</span>
                 </div>
                 <div id="qrContainer" class="optical-qr-box">
                     <div class="qr-frame">
@@ -1068,7 +1067,7 @@
                         <div id="qr-timer-fill" style="display:none;"></div>
                     </div>
                     <div class="qr-telemetry-row">
-                        <span>TOKEN ROTATION TTL</span>
+                        <span>KOD GEÇERLİLİK SÜRESİ</span>
                         <span id="qrTimerText" class="qr-timer-val">--s</span>
                         <span id="qr-timer-sec" style="display:none;">--</span>
                     </div>
@@ -1078,15 +1077,15 @@
             <!-- Network Terminal Endpoints -->
             <div class="gateway-section">
                 <div class="section-sub-label">
-                    <span>TERMINAL ENDPOINTS</span>
-                    <span>[LAN / TUNNEL]</span>
+                    <span>BAĞLANTI ADRESLERİ</span>
+                    <span>[YEREL AĞ]</span>
                 </div>
 
                 <!-- Mobile Upload Gateway URL -->
                 <div class="terminal-block">
                     <div class="terminal-block-header">
-                        <span>MOBILE GATEWAY URI</span>
-                        <span>[PORT: 8000]</span>
+                        <span>MOBİL YÜKLEME ADRESİ</span>
+                        <span>[MÜŞTERİ]</span>
                     </div>
                     <div class="terminal-address-row">
                         <span id="mobile-url-text" class="terminal-url">http://...</span>
@@ -1099,8 +1098,8 @@
                 <!-- Customer Station (2nd Screen) URL -->
                 <div class="terminal-block">
                     <div class="terminal-block-header">
-                        <span>CUSTOMER STATION (2. EKRAN)</span>
-                        <span>[E-DEVLET / WEB]</span>
+                        <span>MÜŞTERİ EKRANI (2. EKRAN)</span>
+                        <span>[E-DEVLET &amp; DOSYA]</span>
                     </div>
                     <div class="terminal-address-row">
                         <a id="stationUrlLink" href="/station/" target="_blank" rel="noopener" class="terminal-url station-link">http://.../station/</a>
@@ -1118,16 +1117,16 @@
             <!-- Session Telemetry Counters -->
             <div class="gateway-section">
                 <div class="section-sub-label">
-                    <span>SESSION TELEMETRY</span>
-                    <span>[VOLATILE RAM]</span>
+                    <span>İŞLEM İSTATİSTİKLERİ</span>
+                    <span>[BUGÜN]</span>
                 </div>
                 <div class="telemetry-counters-grid">
                     <div class="counter-module">
-                        <span class="counter-label">BASILAN İŞ [PRINTED]</span>
+                        <span class="counter-label">BASILAN BELGE</span>
                         <span id="statPrinted" class="counter-value printed">0</span>
                     </div>
                     <div class="counter-module">
-                        <span class="counter-label">BELLEK İMHA [WIPED]</span>
+                        <span class="counter-label">SİLİNEN / TAMAMLANAN</span>
                         <span id="statWiped" class="counter-value wiped">0</span>
                     </div>
                 </div>
@@ -1136,33 +1135,31 @@
             <!-- Operator Protocol Reference -->
             <div class="gateway-section" style="border-bottom: none;">
                 <div class="section-sub-label">
-                    <span>OPERATION PROTOCOL</span>
-                    <span>[ZERO-TRACE]</span>
+                    <span>NASIL ÇALIŞIR?</span>
+                    <span>[GÜVENLİ BASKI]</span>
                 </div>
                 <div class="protocol-steps">
                     <div class="protocol-row">
                         <span class="protocol-idx">01.</span>
-                        <span>Müşteri optik QR matrisini okutur veya 2. Ekran terminalini kullanır.</span>
+                        <span>Müşteri QR kodu telefonla okutur veya müşteri ekranını kullanır.</span>
                     </div>
                     <div class="protocol-row">
                         <span class="protocol-idx">02.</span>
-                        <span>PoW doğrulaması sonrası belge doğrudan şifreli RAM tamponuna alınır.</span>
+                        <span>Belge doğrudan sisteme aktarılır, kesinlikle diske kaydedilmez.</span>
                     </div>
                     <div class="protocol-row">
                         <span class="protocol-idx">03.</span>
-                        <span>Baskı tamamlandığında veya 180sn TTL sonunda veri sıfırlanarak imha edilir.</span>
+                        <span>Baskı alındığında veya 3 dakika sonra belge otomatik olarak kalıcı silinir.</span>
                     </div>
                 </div>
             </div>
         </aside>
 
-        <!-- RIGHT PANEL: SPOOL.02 // ACTIVE PRINT QUEUE -->
+        <!-- RIGHT PANEL: BASKI KUYRUĞU -->
         <section class="console-panel spool-panel">
             <div class="panel-header-bar">
                 <div style="display: flex; align-items: center; gap: 0.85rem;">
-                    <h2 class="panel-code-title">
-                        <span class="panel-code-prefix">SPOOL.02 //</span> ACTIVE PRINT QUEUE
-                    </h2>
+                    <h2 class="panel-code-title">BASKI KUYRUĞU</h2>
                     <span id="queueCountBadge" class="spool-count-tag">0 İŞ</span>
                     <span id="queue-badge" style="display:none;">0 İş</span>
                 </div>
@@ -1180,19 +1177,18 @@
             <!-- Industrial Data Table Column Header -->
             <div class="spool-table-header">
                 <div>SIRA KODU</div>
-                <div>BELGE &amp; TEKNİK SPEKLER</div>
-                <div>BELLEK TTL</div>
-                <div class="col-right">TUTAR (POS)</div>
-                <div class="col-right">OPERATÖR AKSİYONU</div>
+                <div>BELGE VE ÖZELLİKLER</div>
+                <div>KALAN SÜRE</div>
+                <div class="col-right">TUTAR</div>
+                <div class="col-right">İŞLEM</div>
             </div>
 
             <!-- Empty Queue State -->
             <div id="emptyState" class="empty-spool-state">
                 <div id="empty-queue-view" class="empty-spool-box">
-                    <span class="empty-spool-code">[SPOOLER STATUS // IDLE]</span>
                     <h3 class="empty-spool-title">BEKLEYEN BASKI İŞİ YOK</h3>
                     <p class="empty-spool-desc">
-                        RAM kuyruğu boş. Müşteri terminallerinden (QR veya İstasyon) gönderilen belgeler anlık olarak bu tabloya düşer.
+                        Henüz bekleyen belge yok. Müşterilerin gönderdiği belgeler anlık olarak burada listelenir.
                     </p>
                 </div>
             </div>
@@ -1305,10 +1301,10 @@
 
         function updateSoundButtonUI() {
             if (soundEnabled) {
-                btnSoundToggle.textContent = "[AUDIO: ON]";
+                btnSoundToggle.textContent = "[SES: AÇIK]";
                 btnSoundToggle.classList.add("active");
             } else {
-                btnSoundToggle.textContent = "[AUDIO: OFF]";
+                btnSoundToggle.textContent = "[SES: KAPALI]";
                 btnSoundToggle.classList.remove("active");
             }
         }
@@ -1387,9 +1383,9 @@
             updateSoundButtonUI();
             if (soundEnabled) {
                 playNotificationSound();
-                showToast("SESLİ BİLDİRİM AKTİF [AUDIO: ON]", "info");
+                showToast("Sesli bildirim açıldı", "info");
             } else {
-                showToast("SESLİ BİLDİRİM DEVRE DIŞI [AUDIO: OFF]", "info");
+                showToast("Sesli bildirim kapatıldı", "info");
             }
         });
 
@@ -1461,7 +1457,7 @@
 
         btnRefreshPrinters.addEventListener("click", async () => {
             await fetchPrinters();
-            showToast("YAZICI DONANIM LİSTESİ SENKRONİZE EDİLDİ", "info");
+            showToast("Yazıcı listesi güncellendi", "info");
         });
 
         // =========================================================================
@@ -1566,7 +1562,7 @@
                 const copiesCount = job.copies || 1;
                 const totalSheets = pagesCount * copiesCount;
                 const pagesLabel = job.pages ? `${pagesCount} SYF` : "BELİRSİZ";
-                const colorSpec = job.color ? "[CMYK]" : "[MONO]";
+                const colorSpec = job.color ? "[RENKLİ]" : "[S/B]";
                 const duplexSpec = job.duplex ? "[2-YÜZ]" : "[1-YÜZ]";
                 const rangeSpec = job.page_range && job.page_range !== "all"
                     ? `[ARALIK: ${escapeHtml(job.page_range)}]`
@@ -1603,7 +1599,7 @@
                     </div>
                     <div class="spool-ttl-cell">
                         <span class="ttl-badge ${ttlClass}">${ttlRemaining}s</span>
-                        <span class="ttl-sub">TTL // ${ageSec}s ÖNCE</span>
+                        <span class="ttl-sub">${ageSec}s önce</span>
                     </div>
                     <div class="spool-price-cell">
                         <span class="pos-amount">₺${totalPrice}</span>
@@ -1613,8 +1609,8 @@
                         <button type="button" class="btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
                             [ YAZDIR ]
                         </button>
-                        <button type="button" class="btn-cancel" data-job-id="${safeJobId}" title="İptal Et ve RAM'den İmha Et">
-                            [ İMHA ]
+                        <button type="button" class="btn-cancel" data-job-id="${safeJobId}" title="İptal Et ve Listeden Kaldır">
+                            [ İPTAL ]
                         </button>
                     </div>
                 `;
@@ -1709,7 +1705,7 @@
             }
 
             try {
-                showToast(`${tag} SPOOLER'A AKTARILIYOR (${selectedPrinter})...`, "info");
+                showToast(`${tag} yazıcıya gönderiliyor (${selectedPrinter})...`, "info");
                 const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/print`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -1718,7 +1714,7 @@
 
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || "Spooler yazdırma hatası");
+                    throw new Error(err.detail || "Yazdırma hatası");
                 }
 
                 sessionPrintedCount++;
@@ -1743,7 +1739,7 @@
                 savePosStats();
                 renderPosStats();
 
-                showToast(`${tag} BASILDI VE RAM'DEN İMHA EDİLDİ`, "success");
+                showToast(`${tag} yazdırıldı ve bellekten temizlendi`, "success");
                 fetchJobs();
             } catch (err) {
                 showToast(`YAZDIRMA HATASI: ${err.message}`, "error");
@@ -1760,17 +1756,17 @@
                 if (res.ok) {
                     sessionWipedCount++;
                     updateTelemetryCounters();
-                    showToast("İŞ İPTAL EDİLDİ VE RAM'DEN SIFIRLANDI", "info");
+                    showToast("İş iptal edildi ve listeden kaldırıldı", "info");
                     fetchJobs();
                 }
             } catch (err) {
-                showToast("İMHA HATASI: " + err.message, "error");
+                showToast("İptal hatası: " + err.message, "error");
             }
         };
 
         btnRefreshQueue.addEventListener("click", () => {
             fetchJobs();
-            showToast("SPOOLER KUYRUĞU SENKRONİZE EDİLDİ", "info");
+            showToast("Baskı kuyruğu güncellendi", "info");
         });
 
         // =========================================================================
@@ -1784,7 +1780,7 @@
 
             ws.onopen = () => {
                 connBadge.classList.remove("offline");
-                connText.textContent = "ONLINE // WS-ACTIVE";
+                connText.textContent = "BAĞLI";
                 if (wsDot) wsDot.classList.remove("offline");
                 if (wsStatus) wsStatus.textContent = "Canlı Bağlantı";
             };
@@ -1806,7 +1802,7 @@
 
             ws.onclose = () => {
                 connBadge.classList.add("offline");
-                connText.textContent = "OFFLINE // RECONNECTING";
+                connText.textContent = "BAĞLANTI YOK";
                 if (wsDot) wsDot.classList.add("offline");
                 if (wsStatus) wsStatus.textContent = "Yeniden Bağlanıyor...";
                 setTimeout(connectWebSocket, 3000);

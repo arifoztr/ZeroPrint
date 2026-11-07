@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ZeroPrint — Mobil Belge Yükleme Terminali</title>
+    <title>ZeroPrint — Mobil Belge Yükleme</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -544,22 +544,22 @@
         <div class="brand-container">
             <div class="brand-logo">ZP</div>
             <div class="brand-meta">
-                <span class="brand-code">MOBILE // UPLINK</span>
+                <span class="brand-code">MOBİL BASKI</span>
                 <h1 class="brand-title">ZeroPrint</h1>
             </div>
         </div>
-        <span class="security-badge">[ZERO-TRACE // RAM]</span>
+        <span class="security-badge">GÜVENLİ AKTARIM</span>
     </header>
 
     <div id="token-warning" class="token-warning">
-        [ERR: MISSING_TOKEN] Oturum anahtarı algılanmadı. Lütfen terminal ekranındaki dinamik QR kodu okutarak bağlanın.
+        Bağlantı anahtarı bulunamadı. Lütfen fotokopi ekranındaki QR kodu kameranızla okutarak tekrar deneyin.
     </div>
 
     <!-- Upload Form Card -->
     <div id="upload-view" class="card">
         <div class="card-header">
-            <span>CH.01 // DOCUMENT INGEST</span>
-            <span>[AES-256]</span>
+            <span>BELGE YÜKLEME</span>
+            <span>GÜVENLİ AKTARIM</span>
         </div>
 
         <div id="drop-area" class="drop-area">
@@ -569,9 +569,9 @@
                 <line x1="12" y1="18" x2="12" y2="12"/>
                 <polyline points="9 15 12 12 15 15"/>
             </svg>
-            <span class="drop-spec">[PDF / PNG / JPG — MAX 30 MB]</span>
+            <span class="drop-spec">PDF / JPG / PNG (MAKS. 30 MB)</span>
             <div class="drop-title">Belge veya Fotoğraf Seçin</div>
-            <div class="drop-subtitle">Dosya seçmek için bu bloğa dokunun</div>
+            <div class="drop-subtitle">Dosya seçmek için bu alana dokunun</div>
             <input type="file" id="file-input" multiple accept=".pdf,.png,.jpg,.jpeg">
             <div id="file-badge" class="file-selected-badge"></div>
         </div>
@@ -591,30 +591,28 @@
 
             <div class="form-group">
                 <label class="form-label">
-                    <span>RENK MODU</span>
-                    <span>[COLOR]</span>
+                    <span>RENK SEÇENEĞİ</span>
                 </label>
                 <div class="toggle-group">
-                    <button type="button" class="toggle-btn active" id="btn-color-bw">S/B [MONO]</button>
-                    <button type="button" class="toggle-btn" id="btn-color-color">RENKLİ [CMYK]</button>
+                    <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah / Beyaz</button>
+                    <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label">
                     <span>KAĞIT YÖNÜ</span>
-                    <span>[DUPLEX]</span>
                 </label>
                 <div class="toggle-group">
-                    <button type="button" class="toggle-btn active" id="btn-duplex-single">TEK YÜZ [1S]</button>
-                    <button type="button" class="toggle-btn" id="btn-duplex-double">ARKALI ÖNLÜ [2S]</button>
+                    <button type="button" class="toggle-btn active" id="btn-duplex-single">Tek Yüz</button>
+                    <button type="button" class="toggle-btn" id="btn-duplex-double">Arkalı Önlü</button>
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label">
                     <span>SAYFA ARALIĞI</span>
-                    <span>[ALL / 1-3]</span>
+                    <span>[Örn: 1-5 veya all]</span>
                 </label>
                 <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
             </div>
@@ -625,7 +623,7 @@
                 <line x1="22" y1="2" x2="11" y2="13"/>
                 <polygon points="22 2 15 22 11 13 2 9 22 2"/>
             </svg>
-            [ BASKIYA GÖNDER ]
+            BASKIYA GÖNDER
         </button>
     </div>
 
@@ -633,33 +631,33 @@
     <div id="result-view" class="card">
         <div class="thermal-ticket">
             <div class="ticket-meta">
-                <span>ZEROPRINT // MOBILE</span>
-                <span>DIGITAL QUEUE TICKET</span>
+                <span>ZEROPRINT</span>
+                <span>DİJİTAL SIRA FİŞİ</span>
             </div>
-            <div class="ticket-confirmed">[STATUS: QUEUED IN RAM]</div>
-            <div class="tag-label">SIRA KODUNUZ // QUEUE TAG</div>
+            <div class="ticket-confirmed">BELGE SIRAYA ALINDI</div>
+            <div class="tag-label">SIRA KODUNUZ</div>
             <div id="tag-number" class="tag-value" data-role="tagCodeDisplay">#---</div>
             <div class="ticket-footer">
-                Lütfen bu sıra kodunu kasa operatörüne bildirin.
+                Lütfen bu sıra kodunu kasadaki görevliye bildirin.
             </div>
         </div>
 
         <div class="ttl-badge">
-            <span>[RAM AUTO-SHRED TTL]</span>
+            <span>KALAN İŞLEM SÜRESİ:</span>
             <strong id="ttl-countdown">03:00</strong>
         </div>
 
         <p class="result-notice">
-            [ZERO-TRACE] Belgeniz diske kaydedilmez. Yazdırıldıktan veya 180s sonunda RAM'den sıfırlanarak silinir.
+            Belgeniz diske kaydedilmez; baskı alındığında veya süre dolduğunda sistemden otomatik olarak silinir.
         </p>
 
-        <button type="button" id="btn-reset" class="btn-reset">[ + YENİ BELGE GÖNDER ]</button>
+        <button type="button" id="btn-reset" class="btn-reset">+ YENİ BELGE GÖNDER</button>
     </div>
 
     <!-- Progress Modal -->
     <div id="progress-modal">
         <div class="modal-content">
-            <span class="modal-tag">SYS.UPLINK // POW &amp; TRANSFER</span>
+            <span class="modal-tag">GÜVENLİ İLETİM</span>
             <div class="spinner-bar"></div>
             <div id="modal-status" class="modal-status">İŞLEM BAŞLATILIYOR...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
@@ -816,7 +814,7 @@
                 fileBadge.textContent = `${selectedFiles.length} DOSYA SEÇİLDİ (TOPLAM: ${totalMb} MB)`;
             } else {
                 const singleMb = (selectedFiles[0].size / (1024 * 1024)).toFixed(2);
-                fileBadge.textContent = `[READY] ${selectedFiles[0].name} (${singleMb} MB)`;
+                fileBadge.textContent = `${selectedFiles[0].name} (${singleMb} MB)`;
             }
             fileBadge.style.display = "block";
             btnSubmit.disabled = false;
@@ -866,23 +864,23 @@
 
             // Show progress modal
             progressModal.style.display = "flex";
-            modalStatus.textContent = "[POW-SHIELD] DOĞRULANIYOR...";
-            modalSub.textContent = "Proof-of-Work bulmacası hesaplanıyor...";
+            modalStatus.textContent = "GÜVENLİK DOĞRULAMASI...";
+            modalSub.textContent = "Bağlantı kontrol ediliyor, lütfen bekleyin...";
 
             try {
                 // 1. Fetch PoW challenge
                 const chalRes = await fetch("/api/challenge");
-                if (!chalRes.ok) throw new Error("PoW meydan okuması alınamadı");
+                if (!chalRes.ok) throw new Error("Güvenlik anahtarı alınamadı");
                 const chalData = await chalRes.json();
                 
                 // 2. Solve PoW
                 const nonce = await solvePoWAsync(chalData.challenge, chalData.difficulty || 16);
 
                 // 3. Upload File via FormData
-                modalStatus.textContent = "[TRANSMIT] BELGE RAM'E İLETİLİYOR...";
+                modalStatus.textContent = "BELGE GÖNDERİLİYOR...";
                 modalSub.textContent = selectedFiles.length > 1
-                    ? `${selectedFiles.length} dosya AES-256 şifreli aktarılıyor`
-                    : "AES-256 şifreli bellek transferi";
+                    ? `${selectedFiles.length} dosya güvenli aktarılıyor`
+                    : "Güvenli aktarım yapılıyor";
 
                 const formData = new FormData();
                 selectedFiles.forEach((f) => {
@@ -922,7 +920,7 @@
                     remSec--;
                     if (remSec <= 0) {
                         clearInterval(countdownTimer);
-                        ttlCountdown.textContent = "EXPIRED [SHREDDED]";
+                        ttlCountdown.textContent = "SÜRE DOLDU";
                     } else {
                         const m = Math.floor(remSec / 60);
                         const s = remSec % 60;
