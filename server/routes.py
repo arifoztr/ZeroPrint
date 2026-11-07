@@ -243,6 +243,7 @@ async def upload_document(
                     from core.pdf_engine import inspect_pdf, parse_page_range
 
                     data = convert_office_to_pdf(data, file_type)
+                    file_type = "pdf"
                     pages = inspect_pdf(data)
                     parse_page_range(page_range, pages)
                 except OfficeConversionError as exc:

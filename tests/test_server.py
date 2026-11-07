@@ -582,6 +582,7 @@ def test_print_docx_converts_to_pdf_and_shreds_job() -> None:
     job = state.store.get_job(job_id)
     assert job is not None
     assert job.payload.startswith(b"%PDF-")
+    assert job.file_type == "pdf"
 
     jobs_list = client.get("/api/jobs").json()
     assert len(jobs_list) == 1
@@ -599,6 +600,51 @@ def test_print_docx_converts_to_pdf_and_shreds_job() -> None:
     assert spooler.printed_pdf_jobs[0][2].startswith(b"%PDF-")
 
     # Job is securely shredded and client quota is released
+    assert state.store.get_job(job_id) is None
+    assert job.is_shredded
+    assert state.quota_manager.active_count("testclient") == 0
+
+
+def test_print_pptx_converts_to_pdf_and_shreds_job() -> None:
+    """PPTX upload converts in RAM to flattened PDF with file_type='pdf' and prints via GDI spooler."""
+    from tests.test_core import create_in_memory_pptx
+
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+
+    pptx_bytes = create_in_memory_pptx(with_vba=False)
+    upload_res = client.post(
+        "/api/upload",
+        files={
+            "file": (
+                "slides.pptx",
+                pptx_bytes,
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+        },
+        data={"token": token, "pow_challenge": ch["challenge"], "pow_nonce": nonce},
+    )
+    assert upload_res.status_code == 200
+    job_id = upload_res.json()["job_id"]
+    job = state.store.get_job(job_id)
+    assert job is not None
+    assert job.payload.startswith(b"%PDF-")
+    assert job.file_type == "pdf"
+
+    jobs_list = client.get("/api/jobs").json()
+    assert len(jobs_list) == 1
+    assert jobs_list[0]["pages"] >= 1
+
+    print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
+    assert print_res.status_code == 200
+    assert print_res.json()["status"] == "printed"
+    assert len(spooler.printed_pdf_jobs) == 1
+    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+    assert spooler.printed_pdf_jobs[0][1] == "slides.pptx"
+    assert spooler.printed_pdf_jobs[0][2].startswith(b"%PDF-")
+
     assert state.store.get_job(job_id) is None
     assert job.is_shredded
     assert state.quota_manager.active_count("testclient") == 0
