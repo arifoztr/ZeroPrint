@@ -17,6 +17,7 @@ Covers:
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -31,9 +32,11 @@ from pypdf.generic import (
 from core.pdf_engine import (
     MAX_PAGES,
     PdfPolicyError,
+    analyze_pdf_color_pages,
     extract_pages,
     image_to_pdf_bytes,
     inspect_pdf,
+    is_image_color,
     merge_documents_in_ram,
     parse_page_range,
 )
@@ -585,3 +588,109 @@ class TestMergeDocumentsInRam:
         """Unsupported format like plain text should be rejected."""
         with pytest.raises(PdfPolicyError, match="Unsupported document format"):
             merge_documents_in_ram([("note.txt", b"plain text data here")])
+
+
+class TestSmartColorEngine:
+    """Tests for zero-trace in-memory smart color detection and per-page analysis."""
+
+    @staticmethod
+    def _create_mixed_pdf() -> bytes:
+        import pymupdf
+
+        doc = pymupdf.open()
+        # Page 1: Color (Red rectangle)
+        p1 = doc.new_page(width=200, height=200)
+        p1.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(1, 0, 0), fill=(1, 0, 0))
+        # Page 2: Grayscale shape
+        p2 = doc.new_page(width=200, height=200)
+        p2.draw_rect(
+            pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.2, 0.2, 0.2)
+        )
+        # Page 3: Pure white blank page
+        doc.new_page(width=200, height=200)
+        pdf_bytes = doc.tobytes()
+        doc.close()
+        return bytes(pdf_bytes)
+
+    def test_mixed_pdf_color_detection(self) -> None:
+        """Page 1 is color, Page 2 & 3 are grayscale/blank -> 1 color, 2 B/W."""
+        pdf_bytes = self._create_mixed_pdf()
+        result = analyze_pdf_color_pages(pdf_bytes)
+
+        assert result["total_selected_pages"] == 3
+        assert result["color_pages"] == 1
+        assert result["bw_pages"] == 2
+        assert result["page_is_color"] == [True, False, False]
+
+    def test_mixed_pdf_page_range_selection(self) -> None:
+        """Selecting only pages 2-3 (indices 1, 2) results in 0 color, 2 B/W pages."""
+        pdf_bytes = self._create_mixed_pdf()
+        indices_bw_only = parse_page_range("2-3", 3)
+        assert indices_bw_only == [1, 2]
+
+        result = analyze_pdf_color_pages(pdf_bytes, page_indices=indices_bw_only)
+        assert result["total_selected_pages"] == 2
+        assert result["color_pages"] == 0
+        assert result["bw_pages"] == 2
+        assert result["page_is_color"] == [False, False]
+
+        # Selecting page 1 only (index 0)
+        indices_color_only = parse_page_range("1", 3)
+        assert indices_color_only == [0]
+
+        result_color = analyze_pdf_color_pages(
+            pdf_bytes, page_indices=indices_color_only
+        )
+        assert result_color["total_selected_pages"] == 1
+        assert result_color["color_pages"] == 1
+        assert result_color["bw_pages"] == 0
+        assert result_color["page_is_color"] == [True]
+
+    def test_image_color_detection_png_and_jpeg(self) -> None:
+        """Verify is_image_color correctly distinguishes color from monochrome images."""
+        from PIL import Image
+
+        def make_img(mode: str, color: Any, fmt: str) -> bytes:
+            im = Image.new(mode, (40, 40), color)
+            buf = io.BytesIO()
+            im.save(buf, format=fmt)
+            return buf.getvalue()
+
+        # Color PNG
+        red_png = make_img("RGB", (255, 0, 0), "PNG")
+        assert is_image_color(red_png) is True
+
+        # Grayscale PNG (L mode)
+        gray_png = make_img("L", 128, "PNG")
+        assert is_image_color(gray_png) is False
+
+        # 1-bit bitmap PNG (1 mode)
+        mono_png = make_img("1", 1, "PNG")
+        assert is_image_color(mono_png) is False
+
+        # Monochrome RGB image (r=g=b=128)
+        gray_rgb_png = make_img("RGB", (128, 128, 128), "PNG")
+        assert is_image_color(gray_rgb_png) is False
+
+        # Color JPEG
+        blue_jpeg = make_img("RGB", (0, 0, 255), "JPEG")
+        assert is_image_color(blue_jpeg) is True
+
+        # Grayscale JPEG
+        gray_jpeg = make_img("L", 180, "JPEG")
+        assert is_image_color(gray_jpeg) is False
+
+    def test_bytearray_and_fallback_for_synthetic_pdf(self) -> None:
+        """analyze_pdf_color_pages accepts bytearray and falls back gracefully for corrupt PDFs."""
+        pdf_bytes = self._create_mixed_pdf()
+        result = analyze_pdf_color_pages(bytearray(pdf_bytes))
+        assert result["color_pages"] == 1
+        assert result["bw_pages"] == 2
+
+        # Synthetic/corrupt PDF fallback
+        dummy_bytes = b"%PDF-1.4 dummy corrupt data"
+        fallback_res = analyze_pdf_color_pages(dummy_bytes, page_indices=[0, 1])
+        assert fallback_res["total_selected_pages"] == 2
+        assert fallback_res["color_pages"] == 2
+        assert fallback_res["bw_pages"] == 0
+        assert fallback_res["page_is_color"] == [True, True]

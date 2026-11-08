@@ -1012,12 +1012,16 @@ def test_multi_file_upload_and_merge_files_field() -> None:
     job_id = res_data["job_id"]
 
     # Verify active jobs: single job with 6 total pages
+    assert res_data["color_pages"] == 1
+    assert res_data["bw_pages"] == 5
     jobs = client.get("/api/jobs").json()
     assert len(jobs) == 1
     assert jobs[0]["job_id"] == job_id
     assert jobs[0]["tag"] == "#01"
     assert jobs[0]["filename"] == "contract.pdf (+2 dosya)"
     assert jobs[0]["pages"] == 6
+    assert jobs[0]["color_pages"] == 1
+    assert jobs[0]["bw_pages"] == 5
 
     # Print the merged job
     print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
@@ -1590,3 +1594,273 @@ def test_frontend_station_wall_clock_qr_refresh_and_no_store() -> None:
     assert "qrExpiresAt" in station_html
     assert 'cache: "no-store"' in station_html
     assert "/api/kiosk/qr" in station_html
+
+
+def _create_mixed_pdf_for_server() -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    # Page 1: Color
+    p1 = doc.new_page(width=200, height=200)
+    p1.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(1, 0, 0), fill=(1, 0, 0))
+    # Page 2: Grayscale
+    p2 = doc.new_page(width=200, height=200)
+    p2.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.2, 0.2, 0.2))
+    # Page 3: Blank white
+    doc.new_page(width=200, height=200)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return bytes(pdf_bytes)
+
+
+def test_upload_mixed_pdf_smart_color_true() -> None:
+    """Uploading mixed PDF with color=True accurately identifies color and B/W pages."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = _create_mixed_pdf_for_server()
+
+    files = {"file": ("presentation.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "color": "true",
+        "page_range": "all",
+    }
+    upload_res = client.post("/api/upload", files=files, data=data)
+    assert upload_res.status_code == 200
+    res_data = upload_res.json()
+    assert res_data["color_pages"] == 1
+    assert res_data["bw_pages"] == 2
+    assert res_data["page_range"] == "all"
+
+    # Verify /api/jobs list contains smart color breakdown
+    jobs_res = client.get("/api/jobs")
+    assert jobs_res.status_code == 200
+    jobs = jobs_res.json()
+    assert len(jobs) == 1
+    assert jobs[0]["color_pages"] == 1
+    assert jobs[0]["bw_pages"] == 2
+    assert jobs[0]["page_range"] == "all"
+
+
+def test_upload_mixed_pdf_color_false_forces_all_bw() -> None:
+    """When customer explicitly chooses S/B (color=False), color_pages is 0 and bw_pages is total selected."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = _create_mixed_pdf_for_server()
+
+    files = {"file": ("presentation_bw.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "color": "false",
+        "page_range": "all",
+    }
+    upload_res = client.post("/api/upload", files=files, data=data)
+    assert upload_res.status_code == 200
+    res_data = upload_res.json()
+    assert res_data["color_pages"] == 0
+    assert res_data["bw_pages"] == 3
+    assert res_data["page_range"] == "all"
+
+    jobs = client.get("/api/jobs").json()
+    assert jobs[0]["color_pages"] == 0
+    assert jobs[0]["bw_pages"] == 3
+
+
+def test_upload_mixed_pdf_page_range_smart_color() -> None:
+    """Selecting page_range='2-3' on mixed PDF excludes page 1 (color) and yields 0 color, 2 B/W."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = _create_mixed_pdf_for_server()
+
+    files = {"file": ("handout.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "color": "true",
+        "page_range": "2-3",
+    }
+    upload_res = client.post("/api/upload", files=files, data=data)
+    assert upload_res.status_code == 200
+    res_data = upload_res.json()
+    assert res_data["color_pages"] == 0
+    assert res_data["bw_pages"] == 2
+    assert res_data["page_range"] == "2-3"
+
+
+def test_upload_image_smart_color() -> None:
+    """Uploading color and monochrome images correctly sets color_pages and bw_pages."""
+    from PIL import Image
+
+    im = Image.new("RGB", (30, 30), (255, 0, 0))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    color_png_bytes = buf.getvalue()
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    # Upload color image with color=True
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    res1 = client.post(
+        "/api/upload",
+        files={"file": ("red.png", color_png_bytes, "image/png")},
+        data={
+            "token": token,
+            "pow_challenge": ch1["challenge"],
+            "pow_nonce": nonce1,
+            "color": "true",
+        },
+    )
+    assert res1.status_code == 200
+    assert res1.json()["color_pages"] == 1
+    assert res1.json()["bw_pages"] == 0
+
+    # Cancel to free quota
+    client.delete(f"/api/jobs/{res1.json()['job_id']}")
+
+    # Upload same color image with customer choosing color=False (S/B)
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res2 = client.post(
+        "/api/upload",
+        files={"file": ("red_as_bw.png", color_png_bytes, "image/png")},
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+            "color": "false",
+        },
+    )
+    assert res2.status_code == 200
+    assert res2.json()["color_pages"] == 0
+    assert res2.json()["bw_pages"] == 1
+
+
+def test_upload_websocket_broadcast_includes_smart_color() -> None:
+    """WebSocket job_added broadcast event includes color_pages, bw_pages, and page_range."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = _create_mixed_pdf_for_server()
+
+    with client.websocket_connect("/ws/kiosk") as ws:
+        res = client.post(
+            "/api/upload",
+            files={"file": ("flyer.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+                "color": "true",
+                "page_range": "1-2",
+            },
+        )
+        assert res.status_code == 200
+        msg = ws.receive_json()
+        assert msg["event"] == "job_added"
+        assert msg["tag"] == res.json()["tag"]
+        assert msg["color_pages"] == 1
+        assert msg["bw_pages"] == 1
+        assert msg["page_range"] == "1-2"
+
+
+def test_multi_file_upload_smart_color_breakdown() -> None:
+    """Multi-file upload with mixed PDF and color image computes color_pages and bw_pages accurately."""
+    from PIL import Image
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    mixed_pdf = _create_mixed_pdf_for_server()  # 1 color, 2 B/W (3 pages total)
+    mono_pdf = create_valid_pdf_bytes(num_pages=1)  # 1 B/W page
+
+    im = Image.new("RGB", (20, 20), (0, 255, 0))  # 1 color image page
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    color_png = buf.getvalue()
+
+    # Case A: color=True -> 2 color, 2 B/W (4 pages total)
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    files = [
+        ("files", ("mixed.pdf", mixed_pdf, "application/pdf")),
+        ("files", ("green.png", color_png, "image/png")),
+    ]
+    res_col = client.post(
+        "/api/upload",
+        files=files,
+        data={
+            "token": token,
+            "pow_challenge": ch["challenge"],
+            "pow_nonce": nonce,
+            "color": "true",
+            "page_range": "all",
+        },
+    )
+    assert res_col.status_code == 200
+    col_data = res_col.json()
+    assert col_data["color_pages"] == 2
+    assert col_data["bw_pages"] == 2
+    client.delete(f"/api/jobs/{col_data['job_id']}")
+
+    # Case B: Customer explicitly picks color=False (S/B) -> forces 0 color, 4 B/W
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    files2 = [
+        ("files", ("mixed.pdf", mixed_pdf, "application/pdf")),
+        ("files", ("green.png", color_png, "image/png")),
+    ]
+    res_bw = client.post(
+        "/api/upload",
+        files=files2,
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+            "color": "false",
+            "page_range": "all",
+        },
+    )
+    assert res_bw.status_code == 200
+    bw_data = res_bw.json()
+    assert bw_data["color_pages"] == 0
+    assert bw_data["bw_pages"] == 4
+    client.delete(f"/api/jobs/{bw_data['job_id']}")
+
+    # Case C: Page range on merged document (pages 2-4 -> mixed page 2 (B/W), mixed page 3 (B/W), green.png (Color))
+    ch3 = client.get("/api/challenge").json()
+    nonce3 = solve_pow(ch3["challenge"], ch3["difficulty"])
+    files3 = [
+        ("files", ("mixed.pdf", mixed_pdf, "application/pdf")),
+        ("files", ("green.png", color_png, "image/png")),
+        ("files", ("mono.pdf", mono_pdf, "application/pdf")),
+    ]
+    res_range = client.post(
+        "/api/upload",
+        files=files3,
+        data={
+            "token": token,
+            "pow_challenge": ch3["challenge"],
+            "pow_nonce": nonce3,
+            "color": "true",
+            "page_range": "2-4",
+        },
+    )
+    assert res_range.status_code == 200
+    range_data = res_range.json()
+    assert range_data["color_pages"] == 1
+    assert range_data["bw_pages"] == 2
+    assert range_data["page_range"] == "2-4"

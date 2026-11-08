@@ -354,6 +354,38 @@ async def upload_document(
 
             file_type = "pdf"
 
+        # Compute selected_indices and smart color / bw pages breakdown
+        color_pages = 0
+        bw_pages = 0
+        if file_type == "pdf":
+            from core.pdf_engine import analyze_pdf_color_pages, parse_page_range
+
+            selected_indices = parse_page_range(page_range, pages or 1)
+            if not color:
+                color_pages = 0
+                bw_pages = len(selected_indices)
+            else:
+                analysis = analyze_pdf_color_pages(data, page_indices=selected_indices)
+                color_pages = int(analysis["color_pages"])
+                bw_pages = int(analysis["bw_pages"])
+        elif file_type in ("png", "jpg", "jpeg"):
+            from core.pdf_engine import is_image_color
+
+            if not color:
+                color_pages = 0
+                bw_pages = 1
+            else:
+                is_col = is_image_color(data)
+                color_pages = 1 if is_col else 0
+                bw_pages = 0 if is_col else 1
+        else:
+            if not color:
+                color_pages = 0
+                bw_pages = pages or 1
+            else:
+                color_pages = pages or 1
+                bw_pages = 0
+
         # 7. Store in ephemeral volatile memory
         job = state.store.add_job(
             filename=filename,
@@ -363,6 +395,8 @@ async def upload_document(
             page_range=page_range,
             file_type=file_type,
             duplex=duplex,
+            color_pages=color_pages,
+            bw_pages=bw_pages,
         )
         job.pages = pages
         state.job_pages[job.job_id] = pages
@@ -379,6 +413,9 @@ async def upload_document(
                 "color": job.color,
                 "duplex": job.duplex,
                 "job_id": job.job_id,
+                "color_pages": job.color_pages,
+                "bw_pages": job.bw_pages,
+                "page_range": job.page_range,
             }
         )
 
@@ -386,6 +423,9 @@ async def upload_document(
         return {
             "job_id": job.job_id,
             "tag": job.tag,
+            "color_pages": job.color_pages,
+            "bw_pages": job.bw_pages,
+            "page_range": job.page_range,
         }
 
     except Exception:
@@ -439,6 +479,9 @@ async def list_jobs() -> list[dict[str, Any]]:
                 "color": job.color,
                 "duplex": getattr(job, "duplex", False),
                 "age": max(0, int(now - job.created_at)),
+                "color_pages": getattr(job, "color_pages", 0),
+                "bw_pages": getattr(job, "bw_pages", 0),
+                "page_range": getattr(job, "page_range", "all"),
             }
         )
     return result

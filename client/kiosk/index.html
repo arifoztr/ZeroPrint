@@ -1703,7 +1703,34 @@
                 const copiesCount = job.copies || 1;
                 const totalSheets = pagesCount * copiesCount;
                 const pagesLabel = job.pages ? `${pagesCount} SYF` : "BELİRSİZ";
-                const colorSpec = job.color ? "[RENKLİ]" : "[S/B]";
+
+                const hasSmartColor = Boolean(job.color) && (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
+                const colorPages = hasSmartColor ? (job.color_pages || 0) : (job.color ? pagesCount : 0);
+                const bwPages = hasSmartColor ? (job.bw_pages || 0) : (job.color ? 0 : ((typeof job.bw_pages === "number" && job.bw_pages > 0) ? job.bw_pages : pagesCount));
+
+                const printedPagesPerCopy = (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0)
+                    ? ((job.color_pages || 0) + (job.bw_pages || 0))
+                    : pagesCount;
+                const printedSheets = printedPagesPerCopy * copiesCount;
+
+                const perCopyCost = (colorPages * priceColor) + (bwPages * priceBw);
+                const totalPrice = (perCopyCost * copiesCount).toFixed(2);
+
+                const unitPrice = job.color ? priceColor : priceBw;
+                let colorSpec = job.color ? "[RENKLİ]" : "[S/B]";
+                let colorChipClass = job.color ? "cmyk" : "mono";
+                let formulaHtml = `${printedSheets} &times; ₺${unitPrice.toFixed(2)}`;
+
+                if (job.color && colorPages > 0 && bwPages > 0) {
+                    colorSpec = `[AKILLI RENK: ${colorPages} RENKLİ + ${bwPages} S/B]`;
+                    colorChipClass = "cmyk";
+                    formulaHtml = `${colorPages * copiesCount}R×₺${priceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${priceBw.toFixed(2)}`;
+                } else if (job.color && colorPages === 0 && bwPages > 0) {
+                    colorSpec = `[OTO S/B: ${bwPages} S/B]`;
+                    colorChipClass = "mono";
+                    formulaHtml = `${printedSheets} &times; ₺${priceBw.toFixed(2)}`;
+                }
+
                 const duplexSpec = job.duplex ? "[2-YÜZ]" : "[1-YÜZ]";
                 const rangeSpec = job.page_range && job.page_range !== "all"
                     ? `[ARALIK: ${escapeHtml(job.page_range)}]`
@@ -1717,9 +1744,6 @@
                 } else if (ttlRemaining <= 60) {
                     ttlClass = "warn";
                 }
-
-                const unitPrice = job.color ? priceColor : priceBw;
-                const totalPrice = (pagesCount * copiesCount * unitPrice).toFixed(2);
 
                 const safeJobId = escapeHtml(job.job_id);
                 const safeTag = escapeHtml(job.tag || "#---");
@@ -1738,9 +1762,9 @@
                     <div class="spool-doc-cell">
                         <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
                         <div class="spool-specs-bar">
-                            <span class="spec-chip ${job.color ? 'cmyk' : 'mono'}">${colorSpec}</span>
+                            <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
                             <span class="spec-chip ${job.duplex ? 'duplex' : ''}">${duplexSpec}</span>
-                            <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${totalSheets} YAPRAK]</span>
+                            <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${printedSheets} YAPRAK]</span>
                             <span class="spec-chip">${rangeSpec}</span>
                         </div>
                     </div>
@@ -1750,7 +1774,7 @@
                     </div>
                     <div class="spool-price-cell">
                         <span class="pos-amount">₺${totalPrice}</span>
-                        <span class="pos-formula">${totalSheets} &times; ₺${unitPrice.toFixed(2)}</span>
+                        <span class="pos-formula">${formulaHtml}</span>
                     </div>
                     <div class="spool-actions-cell">
                         <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin (Varsayılan: Otomatik Boş Yazıcı)">
@@ -1905,18 +1929,37 @@
                 // Update Mini POS telemetry
                 const jobPages = (targetJob && targetJob.pages) ? targetJob.pages : 1;
                 const jobCopies = (targetJob && targetJob.copies) ? targetJob.copies : 1;
-                const adet = jobPages * jobCopies;
 
                 const colorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
                 const monoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
 
-                if (targetJob && targetJob.color) {
-                    posStats.color_pages += adet;
-                    posStats.ciro += adet * colorPrice;
+                let jobColorPages = 0;
+                let jobBwPages = 0;
+
+                if (targetJob) {
+                    if (!targetJob.color) {
+                        jobColorPages = 0;
+                        jobBwPages = (typeof targetJob.bw_pages === "number" && targetJob.bw_pages > 0) ? targetJob.bw_pages : jobPages;
+                    } else {
+                        const hasSmartColor = (typeof targetJob.color_pages === "number" || typeof targetJob.bw_pages === "number") && ((targetJob.color_pages || 0) + (targetJob.bw_pages || 0) > 0);
+                        if (hasSmartColor) {
+                            jobColorPages = targetJob.color_pages || 0;
+                            jobBwPages = targetJob.bw_pages || 0;
+                        } else {
+                            jobColorPages = jobPages;
+                            jobBwPages = 0;
+                        }
+                    }
                 } else {
-                    posStats.mono_pages += adet;
-                    posStats.ciro += adet * monoPrice;
+                    jobBwPages = jobPages;
                 }
+
+                const totalColorSheets = jobColorPages * jobCopies;
+                const totalBwSheets = jobBwPages * jobCopies;
+
+                posStats.color_pages += totalColorSheets;
+                posStats.mono_pages += totalBwSheets;
+                posStats.ciro += (totalColorSheets * colorPrice) + (totalBwSheets * monoPrice);
                 savePosStats();
                 renderPosStats();
 

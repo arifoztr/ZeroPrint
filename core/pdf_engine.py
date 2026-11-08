@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import io
 import re
-from typing import Final
+from typing import Any, Final
 
 from pypdf import PdfReader, PdfWriter
 
@@ -480,3 +480,161 @@ def merge_documents_in_ram(
         return combined_filename, merged_pdf_bytes, total_pages
     finally:
         doc.close()
+
+
+def is_image_color(
+    image_data: bytes | bytearray,
+    saturation_threshold: int = 15,
+    min_color_pixels: int = 10,
+) -> bool:
+    """
+    Inspect an image completely in RAM to detect whether it contains color.
+
+    Operates strictly in-memory without persistent disk writes.
+
+    Args:
+        image_data: Raw binary image payload (PNG, JPEG, etc.).
+        saturation_threshold: Minimum difference between max(r,g,b) and min(r,g,b) to count as color.
+        min_color_pixels: Minimum number of color pixels required to flag as color.
+
+    Returns:
+        True if the image contains color, False if monochrome / grayscale.
+    """
+    from PIL import Image
+
+    if isinstance(image_data, (bytearray, memoryview)):
+        raw_bytes = bytes(image_data)
+    elif isinstance(image_data, bytes):
+        raw_bytes = image_data
+    else:
+        raise TypeError(
+            f"image_data must be bytes or bytearray, got {type(image_data).__name__}"
+        )
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            if img.mode in ("1", "L"):
+                return False
+            rgb_img = img.convert("RGB")
+            rgb_img.thumbnail((200, 200))
+            raw = rgb_img.tobytes()
+            color_pixels = 0
+            for i in range(0, len(raw), 3):
+                r = raw[i]
+                g = raw[i + 1]
+                b = raw[i + 2]
+                if max(r, g, b) - min(r, g, b) > saturation_threshold:
+                    color_pixels += 1
+                    if color_pixels >= min_color_pixels:
+                        return True
+            return False
+    except Exception:
+        return False
+
+
+def analyze_pdf_color_pages(
+    pdf_data: bytes | bytearray,
+    page_indices: list[int] | None = None,
+    dpi: int = 36,
+    saturation_threshold: int = 15,
+    min_color_pixels: int = 8,
+) -> dict[str, Any]:
+    """
+    Perform zero-trace in-memory color analysis on selected pages of a PDF document.
+
+    Rasterizes pages in RAM via PyMuPDF at low DPI and analyzes pixel saturation
+    to classify each page as color or monochrome.
+
+    Args:
+        pdf_data: Raw PDF bytes or bytearray.
+        page_indices: Optional list of 0-based page indices to inspect (defaults to all pages).
+        dpi: Rasterization DPI for fast RAM inspection (default 36).
+        saturation_threshold: Delta threshold between max(r,g,b) and min(r,g,b) (default 15).
+        min_color_pixels: Pixel threshold to classify page as color (default 8).
+
+    Returns:
+        Dictionary containing:
+            total_selected_pages: Total count of inspected pages.
+            color_pages: Count of color pages.
+            bw_pages: Count of black & white (monochrome) pages.
+            page_is_color: List of booleans indicating color status per target page.
+    """
+    if isinstance(pdf_data, (bytearray, memoryview)):
+        raw_bytes = bytes(pdf_data)
+    elif isinstance(pdf_data, bytes):
+        raw_bytes = pdf_data
+    else:
+        raise TypeError(
+            f"pdf_data must be bytes or bytearray, got {type(pdf_data).__name__}"
+        )
+
+    import pymupdf
+    from PIL import Image
+
+    doc = None
+    try:
+        try:
+            doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+            total_doc_pages = len(doc)
+            target_indices = (
+                page_indices
+                if page_indices is not None
+                else list(range(total_doc_pages))
+            )
+        except Exception:
+            target_count = len(page_indices) if page_indices is not None else 1
+            return {
+                "total_selected_pages": target_count,
+                "color_pages": target_count,
+                "bw_pages": 0,
+                "page_is_color": [True] * target_count,
+            }
+
+        page_flags: list[bool] = []
+        for idx in target_indices:
+            if idx < 0 or idx >= total_doc_pages:
+                continue
+            try:
+                page = doc[idx]
+                pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
+                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                samples = img.tobytes()
+                color_pixels = 0
+                for j in range(0, len(samples), 3):
+                    r = samples[j]
+                    g = samples[j + 1]
+                    b = samples[j + 2]
+                    if max(r, g, b) - min(r, g, b) > saturation_threshold:
+                        color_pixels += 1
+                        if color_pixels >= min_color_pixels:
+                            break
+                page_flags.append(color_pixels >= min_color_pixels)
+            except Exception:
+                page_flags.append(True)
+
+        color_count = sum(1 for f in page_flags if f)
+        bw_count = len(page_flags) - color_count
+        return {
+            "total_selected_pages": len(page_flags),
+            "color_pages": color_count,
+            "bw_pages": bw_count,
+            "page_is_color": page_flags,
+        }
+    except Exception:
+        fallback_len = (
+            len(page_indices)
+            if page_indices is not None
+            else (len(doc) if doc is not None else 1)
+        )
+        return {
+            "total_selected_pages": fallback_len,
+            "color_pages": fallback_len,
+            "bw_pages": 0,
+            "page_is_color": [True] * fallback_len,
+        }
+    finally:
+        if doc is not None:
+            try:
+                doc.close()
+            except Exception:
+                pass
