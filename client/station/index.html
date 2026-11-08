@@ -150,17 +150,19 @@
         main {
             flex: 1;
             display: grid;
-            grid-template-columns: 0.95fr 1.15fr;
+            grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
             gap: 1.5rem;
             padding: 1.5rem 2rem;
             max-width: 1560px;
             width: 100%;
             margin: 0 auto;
+            min-width: 0;
+            box-sizing: border-box;
         }
 
         @media (max-width: 1060px) {
             main {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
             }
             header {
                 flex-direction: column;
@@ -175,6 +177,9 @@
             display: flex;
             flex-direction: column;
             position: relative;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
         }
 
         .module-header {
@@ -227,6 +232,8 @@
             display: flex;
             flex-direction: column;
             flex: 1;
+            min-width: 0;
+            max-width: 100%;
         }
 
         /* Left Column: Optical QR Gateway */
@@ -375,6 +382,9 @@
             flex: 1;
             justify-content: space-between;
             gap: 1.25rem;
+            min-width: 0;
+            max-width: 100%;
+            width: 100%;
         }
 
         .drop-area {
@@ -383,7 +393,7 @@
             padding: 1.75rem 1.5rem;
             text-align: center;
             cursor: pointer;
-            transition: border-color 0.15s, background-color 0.15s;
+            transition: border-color 0.15s, background-color 0.15s, padding 0.2s;
             background: var(--bg-card);
             display: flex;
             flex-direction: column;
@@ -391,6 +401,23 @@
             justify-content: center;
             min-height: 185px;
             position: relative;
+        }
+
+        .drop-area.has-file {
+            min-height: auto;
+            padding: 0.85rem 1.15rem;
+        }
+
+        .drop-area.has-file .drop-icon-svg,
+        .drop-area.has-file .drop-spec-tag,
+        .drop-area.has-file .drop-subtitle {
+            display: none;
+        }
+
+        .drop-area.has-file .drop-title {
+            font-size: 0.92rem;
+            color: var(--accent-orange);
+            margin-bottom: 0.2rem;
         }
 
         .drop-area:hover,
@@ -452,13 +479,15 @@
 
         .options-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 1rem;
+            min-width: 0;
+            width: 100%;
         }
 
         @media (max-width: 640px) {
             .options-grid {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
             }
         }
 
@@ -470,6 +499,7 @@
             display: flex;
             flex-direction: column;
             gap: 0.55rem;
+            min-width: 0;
         }
 
         .form-label {
@@ -492,6 +522,7 @@
             border: 1px solid var(--border);
             border-radius: 2px;
             height: 40px;
+            min-width: 0;
         }
 
         .btn-stepper {
@@ -528,31 +559,38 @@
             font-weight: 700;
             text-align: center;
             color: var(--text-main);
+            min-width: 0;
         }
 
         .toggle-group {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 0.5rem;
+            min-width: 0;
+            width: 100%;
         }
 
         .toggle-group.cols-3 {
-            grid-template-columns: 1fr 1fr 1fr;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
         }
 
         .toggle-btn {
             background: var(--bg-base);
             border: 1px solid var(--border);
             color: var(--text-muted);
-            padding: 0.65rem 0.5rem;
+            padding: 0.65rem 0.35rem;
             border-radius: 2px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 600;
             cursor: pointer;
             text-align: center;
             transition: all 0.15s;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.2px;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .toggle-btn:hover {
@@ -623,6 +661,11 @@
             border-radius: 2px;
             padding: 0.95rem;
             margin-top: 1.15rem;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overflow: hidden;
         }
 
         .preview-header {
@@ -634,6 +677,8 @@
             border-bottom: 1px solid var(--border);
             padding-bottom: 0.6rem;
             margin-bottom: 0.85rem;
+            min-width: 0;
+            width: 100%;
         }
 
         .preview-title-wrap {
@@ -641,6 +686,8 @@
             align-items: center;
             gap: 0.65rem;
             flex-wrap: wrap;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .preview-title {
@@ -650,6 +697,7 @@
             color: var(--text-main);
             letter-spacing: 0.8px;
             text-transform: uppercase;
+            white-space: nowrap;
         }
 
         .preview-summary-badge {
@@ -661,6 +709,7 @@
             color: var(--accent-orange);
             border: 1px solid rgba(255, 85, 0, 0.35);
             border-radius: 2px;
+            word-break: break-word;
         }
 
         .btn-refresh-preview {
@@ -674,6 +723,7 @@
             cursor: pointer;
             border-radius: 2px;
             transition: all 0.15s;
+            flex-shrink: 0;
         }
 
         .btn-refresh-preview:hover {
@@ -685,8 +735,14 @@
             display: flex;
             gap: 0.85rem;
             overflow-x: auto;
-            padding-bottom: 0.5rem;
+            overflow-y: hidden;
+            padding-bottom: 0.6rem;
             scrollbar-width: thin;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overscroll-behavior-x: contain;
         }
 
         .preview-gallery::-webkit-scrollbar {
@@ -696,6 +752,10 @@
         .preview-gallery::-webkit-scrollbar-thumb {
             background: var(--border-strong);
             border-radius: 2px;
+        }
+
+        .preview-gallery::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-orange);
         }
 
         .preview-card {
@@ -709,6 +769,7 @@
             padding: 0.45rem;
             cursor: pointer;
             transition: border-color 0.15s, transform 0.15s;
+            box-sizing: border-box;
         }
 
         .preview-card:hover {
@@ -717,12 +778,14 @@
         }
 
         .preview-card img {
-            max-height: 140px;
+            max-height: 120px;
+            max-width: 190px;
             width: auto;
             object-fit: contain;
             background: #fff;
             border: 1px solid #dcdcdc;
             border-radius: 1px;
+            display: block;
         }
 
         .preview-card-label {
@@ -732,6 +795,7 @@
             color: var(--text-muted);
             margin-top: 0.4rem;
             letter-spacing: 0.5px;
+            white-space: nowrap;
         }
 
         /* Preview Zoom Modal */
@@ -1602,6 +1666,7 @@
                 fileBadge.textContent = `${selectedFiles[0].name} (${singleMb} MB)`;
             }
             fileBadge.style.display = "block";
+            dropArea.classList.add("has-file");
             btnSubmit.disabled = false;
             schedulePreview();
         }
@@ -1724,6 +1789,7 @@
             selectedFile = null;
             fileInput.value = "";
             fileBadge.style.display = "none";
+            dropArea.classList.remove("has-file");
             copies = 1;
             copiesVal.textContent = "1";
             isColor = false;

@@ -378,6 +378,11 @@
             border-radius: 2px;
             padding: 0.85rem;
             margin-top: 1rem;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overflow: hidden;
         }
 
         .preview-header {
@@ -389,6 +394,8 @@
             border-bottom: 1px solid var(--border);
             padding-bottom: 0.5rem;
             margin-bottom: 0.75rem;
+            min-width: 0;
+            width: 100%;
         }
 
         .preview-title-wrap {
@@ -396,6 +403,8 @@
             align-items: center;
             gap: 0.5rem;
             flex-wrap: wrap;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .preview-title {
@@ -416,6 +425,7 @@
             color: var(--accent-orange);
             border: 1px solid rgba(255, 85, 0, 0.35);
             border-radius: 2px;
+            word-break: break-word;
         }
 
         .btn-refresh-preview {
@@ -429,6 +439,7 @@
             cursor: pointer;
             border-radius: 2px;
             transition: all 0.15s;
+            flex-shrink: 0;
         }
 
         .btn-refresh-preview:hover {
@@ -440,8 +451,14 @@
             display: flex;
             gap: 0.75rem;
             overflow-x: auto;
+            overflow-y: hidden;
             padding-bottom: 0.4rem;
             scrollbar-width: thin;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overscroll-behavior-x: contain;
         }
 
         .preview-gallery::-webkit-scrollbar {
