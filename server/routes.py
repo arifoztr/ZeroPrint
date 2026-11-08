@@ -125,6 +125,346 @@ async def get_challenge() -> dict[str, Any]:
     return state.pow_manager.generate_challenge()
 
 
+async def _read_upload_files(
+    request: Request, file: UploadFile | None
+) -> list[tuple[str, bytes]]:
+    """Read uploaded files into RAM enforcing MAX_FILE_SIZE limit."""
+    form = await request.form()
+    uploaded_raw = form.getlist("files") or form.getlist("file")
+    uploaded_files = [
+        f for f in uploaded_raw if hasattr(f, "read") and hasattr(f, "filename")
+    ]
+    if not uploaded_files and file is not None:
+        uploaded_files = [file]
+
+    if not uploaded_files:
+        raise HTTPException(status_code=422, detail="No file uploaded")
+
+    chunk_size = 64 * 1024
+    read_items: list[tuple[str, bytes]] = []
+    total_size = 0
+
+    for upload_item in uploaded_files:
+        content = bytearray()
+        while True:
+            chunk = await upload_item.read(chunk_size)
+            if not chunk:
+                break
+            content.extend(chunk)
+            if total_size + len(content) > MAX_FILE_SIZE:
+                content.clear()
+                raise HTTPException(
+                    status_code=413,
+                    detail="File size exceeds maximum permitted limit (30MB)",
+                )
+        total_size += len(content)
+        read_items.append((upload_item.filename or "document", bytes(content)))
+
+    return read_items
+
+
+def _process_uploaded_payload(
+    read_items: list[tuple[str, bytes]],
+    page_range: str,
+    sanitizer: FileSanitizer,
+) -> tuple[str, bytes, str, int]:
+    """Validate magic bytes, convert Office documents to PDF, or merge multiple files in RAM."""
+    if len(read_items) == 1:
+        filename, data = read_items[0]
+
+        # Magic bytes sanitizer (400/415)
+        lower_fn = filename.lower().strip()
+        if data.startswith(b"\x89PNG\r\n\x1a\n") and lower_fn.endswith(".png"):
+            file_type = "png"
+        elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith((".jpg", ".jpeg")):
+            file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
+        else:
+            try:
+                file_type = sanitizer.validate_magic_bytes(data, filename)
+            except SecurityViolationError as exc:
+                msg = str(exc).lower()
+                if "unsupported" in msg or "permitted" in msg:
+                    raise HTTPException(status_code=415, detail=str(exc))
+                raise HTTPException(status_code=400, detail=str(exc))
+
+        pages: int | None = None
+        if file_type == "pdf":
+            try:
+                from core.pdf_engine import inspect_pdf, parse_page_range
+
+                pages = inspect_pdf(data)
+                parse_page_range(page_range, pages)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"PDF validation error: {exc}"
+                )
+        elif file_type in ("png", "jpg", "jpeg"):
+            pages = 1
+        elif file_type in ("docx", "pptx"):
+            try:
+                from core.office_converter import (
+                    OfficeConversionError,
+                    convert_office_to_pdf,
+                )
+                from core.pdf_engine import inspect_pdf, parse_page_range
+
+                data = convert_office_to_pdf(data, file_type)
+                file_type = "pdf"
+                pages = inspect_pdf(data)
+                parse_page_range(page_range, pages)
+            except OfficeConversionError as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"Office conversion error: {exc}"
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"PDF validation error: {exc}"
+                )
+        else:
+            pages = 1
+
+    else:
+        # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX)
+        normalized_items: list[tuple[str, bytes]] = []
+        for item_name, item_data in read_items:
+            if not item_data:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{item_name}' is empty (0 bytes).",
+                )
+
+            for sig, desc in FileSanitizer.DANGEROUS_SIGNATURES:
+                if item_data.startswith(sig):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Security violation: {desc} detected in '{item_name}'",
+                    )
+
+            lower_fn = (item_name or "").lower().strip()
+            is_pdf = item_data.startswith(b"%PDF-")
+            is_png = item_data.startswith(b"\x89PNG\r\n\x1a\n") and (
+                not lower_fn or lower_fn.endswith(".png")
+            )
+            is_jpg = item_data.startswith(b"\xff\xd8\xff") and (
+                not lower_fn or lower_fn.endswith((".jpg", ".jpeg"))
+            )
+
+            if is_pdf:
+                if lower_fn.endswith(
+                    (
+                        ".exe",
+                        ".dll",
+                        ".so",
+                        ".bin",
+                        ".bat",
+                        ".cmd",
+                        ".vbs",
+                        ".ps1",
+                        ".sh",
+                    )
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Executable file extension disguised as PDF: '{item_name}'",
+                    )
+                normalized_items.append((item_name, item_data))
+            elif is_png or is_jpg:
+                normalized_items.append((item_name, item_data))
+            elif item_data.startswith(b"PK\x03\x04") and lower_fn.endswith(
+                (".docx", ".pptx")
+            ):
+                try:
+                    item_type = sanitizer.validate_magic_bytes(item_data, item_name)
+                except SecurityViolationError as exc:
+                    msg = str(exc).lower()
+                    if "unsupported" in msg or "permitted" in msg:
+                        raise HTTPException(status_code=415, detail=str(exc))
+                    raise HTTPException(status_code=400, detail=str(exc))
+
+                try:
+                    from core.office_converter import (
+                        OfficeConversionError,
+                        convert_office_to_pdf,
+                    )
+
+                    converted_pdf = convert_office_to_pdf(item_data, item_type)
+                    normalized_items.append((item_name, converted_pdf))
+                except OfficeConversionError as exc:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Office conversion error in '{item_name}': {exc}",
+                    )
+            else:
+                raise HTTPException(
+                    status_code=415,
+                    detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, DOCX, PPTX, PNG, JPG/JPEG permitted)",
+                )
+
+        from core.pdf_engine import (
+            PdfPolicyError,
+            merge_documents_in_ram,
+            parse_page_range,
+        )
+
+        try:
+            filename, data, pages = merge_documents_in_ram(normalized_items)
+            parse_page_range(page_range, pages)
+        except PdfPolicyError as exc:
+            raise HTTPException(status_code=400, detail=f"PDF validation error: {exc}")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"PDF merge error: {exc}")
+
+        file_type = "pdf"
+
+    return filename, data, file_type, pages or 1
+
+
+@router.post("/preview")
+async def preview_document(
+    request: Request,
+    file: UploadFile | None = File(None),
+    token: str = Form(...),
+    color: bool = Form(False),
+    page_range: str = Form("all"),
+    paper_size: str = Form("A4"),
+    orientation: str = Form("auto"),
+    nup: int = Form(1),
+    max_preview_pages: int = Form(6),
+) -> dict[str, Any]:
+    """Generate in-RAM base64 visual sheet previews and color/bw breakdown without disk writes."""
+    state = get_state()
+
+    # 1. Verify dynamic QR token
+    if not state.qr_manager.verify(token):
+        raise HTTPException(status_code=403, detail="Invalid or expired QR token")
+
+    # 2. Normalize and validate layout options
+    norm_paper_size = (paper_size or "A4").upper().strip()
+    norm_orientation = (orientation or "auto").lower().strip()
+    try:
+        norm_nup = int(nup or 1)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
+
+    if norm_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported paper_size: {paper_size}"
+        )
+    if norm_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported orientation: {orientation}"
+        )
+    if norm_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
+
+    try:
+        max_pages_limit = min(max(1, int(max_preview_pages or 6)), 8)
+    except (ValueError, TypeError):
+        max_pages_limit = 6
+
+    # 3. Read files into RAM
+    read_items = await _read_upload_files(request, file)
+
+    # 4. Validate magic bytes and convert/merge documents in RAM
+    _filename, data, file_type, pages = _process_uploaded_payload(
+        read_items, page_range, state.sanitizer
+    )
+
+    # 5. Compute color/bw sheet breakdown
+    color_pages = 0
+    bw_pages = 0
+    if file_type == "pdf":
+        from core.pdf_engine import (
+            analyze_pdf_color_pages,
+            apply_print_layout_in_ram,
+            extract_pages,
+            parse_page_range,
+            render_pdf_preview_base64,
+        )
+
+        selected_indices = parse_page_range(page_range, pages or 1)
+        if not color:
+            page_is_color = [False] * len(selected_indices)
+        else:
+            analysis = analyze_pdf_color_pages(data, page_indices=selected_indices)
+            page_is_color = analysis.get(
+                "page_is_color", [True] * len(selected_indices)
+            )
+
+        color_sheets = 0
+        bw_sheets = 0
+        for c_idx in range(0, len(page_is_color), norm_nup):
+            chunk = page_is_color[c_idx : c_idx + norm_nup]
+            if color and any(chunk):
+                color_sheets += 1
+            else:
+                bw_sheets += 1
+        color_pages = color_sheets
+        bw_pages = bw_sheets
+
+        extracted_pdf = extract_pages(data, page_range=page_range)
+
+    elif file_type in ("png", "jpg", "jpeg"):
+        from core.pdf_engine import (
+            apply_print_layout_in_ram,
+            image_to_pdf_bytes,
+            is_image_color,
+            render_pdf_preview_base64,
+        )
+
+        if not color:
+            color_pages = 0
+            bw_pages = 1
+        else:
+            is_col = is_image_color(data)
+            color_pages = 1 if is_col else 0
+            bw_pages = 0 if is_col else 1
+
+        extracted_pdf = image_to_pdf_bytes(data)
+
+    else:
+        from core.pdf_engine import (
+            apply_print_layout_in_ram,
+            render_pdf_preview_base64,
+        )
+
+        total_sheets = ((pages or 1) + norm_nup - 1) // norm_nup
+        if not color:
+            color_pages = 0
+            bw_pages = total_sheets
+        else:
+            color_pages = total_sheets
+            bw_pages = 0
+        extracted_pdf = data
+
+    # 6. Apply print layout (paper size, orientation, N-up)
+    layout_pdf = apply_print_layout_in_ram(
+        extracted_pdf,
+        paper_size=norm_paper_size,
+        orientation=norm_orientation,
+        nup=norm_nup,
+    )
+
+    # 7. Render base64 preview thumbnails
+    previews = render_pdf_preview_base64(
+        layout_pdf,
+        color=color,
+        max_pages=max_pages_limit,
+        dpi=96,
+    )
+
+    return {
+        "total_document_pages": pages,
+        "total_sheets": color_pages + bw_pages,
+        "color_pages": color_pages,
+        "bw_pages": bw_pages,
+        "paper_size": norm_paper_size,
+        "orientation": norm_orientation,
+        "nup": norm_nup,
+        "previews": previews,
+    }
+
+
 @router.post("/upload")
 async def upload_document(
     request: Request,
@@ -181,36 +521,8 @@ async def upload_document(
         raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
 
     # 3. Retrieve and read file(s) with a hard 30MB combined cap
-    form = await request.form()
-    uploaded_raw = form.getlist("files") or form.getlist("file")
-    uploaded_files = [
-        f for f in uploaded_raw if hasattr(f, "read") and hasattr(f, "filename")
-    ]
-    if not uploaded_files and file is not None:
-        uploaded_files = [file]
-
-    if not uploaded_files:
-        raise HTTPException(status_code=422, detail="No file uploaded")
-
-    chunk_size = 64 * 1024
-    read_items: list[tuple[str, bytes]] = []
-    total_size = 0
-
-    for upload_item in uploaded_files:
-        content = bytearray()
-        while True:
-            chunk = await upload_item.read(chunk_size)
-            if not chunk:
-                break
-            content.extend(chunk)
-            if total_size + len(content) > MAX_FILE_SIZE:
-                content.clear()
-                raise HTTPException(
-                    status_code=413,
-                    detail="File size exceeds maximum permitted limit (30MB)",
-                )
-        total_size += len(content)
-        read_items.append((upload_item.filename or "document", bytes(content)))
+    read_items = await _read_upload_files(request, file)
+    total_size = sum(len(content) for _, content in read_items)
 
     # 4. Quota reservation keyed by client IP
     client_ip = request.client.host if request.client else "127.0.0.1"
@@ -221,159 +533,9 @@ async def upload_document(
 
     quota_reserved = True
     try:
-        if len(read_items) == 1:
-            filename, data = read_items[0]
-
-            # 5. Magic bytes sanitizer (400/415)
-            lower_fn = filename.lower().strip()
-            if data.startswith(b"\x89PNG\r\n\x1a\n") and lower_fn.endswith(".png"):
-                file_type = "png"
-            elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith(
-                (".jpg", ".jpeg")
-            ):
-                file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
-            else:
-                try:
-                    file_type = state.sanitizer.validate_magic_bytes(data, filename)
-                except SecurityViolationError as exc:
-                    msg = str(exc).lower()
-                    if "unsupported" in msg or "permitted" in msg:
-                        raise HTTPException(status_code=415, detail=str(exc))
-                    raise HTTPException(status_code=400, detail=str(exc))
-
-            # 6. For PDFs and Office docs: convert (if docx/pptx) + inspect_pdf + parse_page_range validation (400)
-            pages: int | None = None
-            if file_type == "pdf":
-                try:
-                    from core.pdf_engine import inspect_pdf, parse_page_range
-
-                    pages = inspect_pdf(data)
-                    parse_page_range(page_range, pages)
-                except Exception as exc:
-                    raise HTTPException(
-                        status_code=400, detail=f"PDF validation error: {exc}"
-                    )
-            elif file_type in ("png", "jpg", "jpeg"):
-                pages = 1
-            elif file_type in ("docx", "pptx"):
-                try:
-                    from core.office_converter import (
-                        OfficeConversionError,
-                        convert_office_to_pdf,
-                    )
-                    from core.pdf_engine import inspect_pdf, parse_page_range
-
-                    data = convert_office_to_pdf(data, file_type)
-                    file_type = "pdf"
-                    pages = inspect_pdf(data)
-                    parse_page_range(page_range, pages)
-                except OfficeConversionError as exc:
-                    raise HTTPException(
-                        status_code=400, detail=f"Office conversion error: {exc}"
-                    )
-                except Exception as exc:
-                    raise HTTPException(
-                        status_code=400, detail=f"PDF validation error: {exc}"
-                    )
-            else:
-                pages = None
-
-        else:
-            # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX)
-            normalized_items: list[tuple[str, bytes]] = []
-            for item_name, item_data in read_items:
-                if not item_data:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"File '{item_name}' is empty (0 bytes).",
-                    )
-
-                for sig, desc in FileSanitizer.DANGEROUS_SIGNATURES:
-                    if item_data.startswith(sig):
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Security violation: {desc} detected in '{item_name}'",
-                        )
-
-                lower_fn = (item_name or "").lower().strip()
-                is_pdf = item_data.startswith(b"%PDF-")
-                is_png = item_data.startswith(b"\x89PNG\r\n\x1a\n") and (
-                    not lower_fn or lower_fn.endswith(".png")
-                )
-                is_jpg = item_data.startswith(b"\xff\xd8\xff") and (
-                    not lower_fn or lower_fn.endswith((".jpg", ".jpeg"))
-                )
-
-                if is_pdf:
-                    if lower_fn.endswith(
-                        (
-                            ".exe",
-                            ".dll",
-                            ".so",
-                            ".bin",
-                            ".bat",
-                            ".cmd",
-                            ".vbs",
-                            ".ps1",
-                            ".sh",
-                        )
-                    ):
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Executable file extension disguised as PDF: '{item_name}'",
-                        )
-                    normalized_items.append((item_name, item_data))
-                elif is_png or is_jpg:
-                    normalized_items.append((item_name, item_data))
-                elif item_data.startswith(b"PK\x03\x04") and lower_fn.endswith(
-                    (".docx", ".pptx")
-                ):
-                    try:
-                        item_type = state.sanitizer.validate_magic_bytes(
-                            item_data, item_name
-                        )
-                    except SecurityViolationError as exc:
-                        msg = str(exc).lower()
-                        if "unsupported" in msg or "permitted" in msg:
-                            raise HTTPException(status_code=415, detail=str(exc))
-                        raise HTTPException(status_code=400, detail=str(exc))
-
-                    try:
-                        from core.office_converter import (
-                            OfficeConversionError,
-                            convert_office_to_pdf,
-                        )
-
-                        converted_pdf = convert_office_to_pdf(item_data, item_type)
-                        normalized_items.append((item_name, converted_pdf))
-                    except OfficeConversionError as exc:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Office conversion error in '{item_name}': {exc}",
-                        )
-                else:
-                    raise HTTPException(
-                        status_code=415,
-                        detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, DOCX, PPTX, PNG, JPG/JPEG permitted)",
-                    )
-
-            from core.pdf_engine import (
-                PdfPolicyError,
-                merge_documents_in_ram,
-                parse_page_range,
-            )
-
-            try:
-                filename, data, pages = merge_documents_in_ram(normalized_items)
-                parse_page_range(page_range, pages)
-            except PdfPolicyError as exc:
-                raise HTTPException(
-                    status_code=400, detail=f"PDF validation error: {exc}"
-                )
-            except Exception as exc:
-                raise HTTPException(status_code=400, detail=f"PDF merge error: {exc}")
-
-            file_type = "pdf"
+        filename, data, file_type, pages = _process_uploaded_payload(
+            read_items, page_range, state.sanitizer
+        )
 
         # Compute selected_indices and smart color / bw pages breakdown
         color_pages = 0

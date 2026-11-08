@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import io
 import time
@@ -2076,3 +2077,201 @@ def test_upload_nup_color_false_divides_bw_pages() -> None:
     data7 = res_nup2_odd.json()
     assert data7["color_pages"] == 0
     assert data7["bw_pages"] == 4
+
+
+def test_preview_endpoint_pdf_and_nup_zero_trace() -> None:
+    """POST /api/preview renders live sheet preview with layout and smart color breakdown with zero store persistence."""
+    import pymupdf
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    # Create 4-page mixed PDF: Page 1 color, Page 2 grayscale, Page 3 grayscale, Page 4 blank white
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=200, height=200)
+    p1.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(1, 0, 0), fill=(1, 0, 0))
+    p2 = doc.new_page(width=200, height=200)
+    p2.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.2, 0.2, 0.2))
+    p3 = doc.new_page(width=200, height=200)
+    p3.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.5, 0.5, 0.5))
+    doc.new_page(width=200, height=200)
+    pdf_4pages = doc.tobytes()
+    doc.close()
+
+    res = client.post(
+        "/api/preview",
+        files={"file": ("lecture_mixed.pdf", bytes(pdf_4pages), "application/pdf")},
+        data={
+            "token": token,
+            "color": "true",
+            "page_range": "all",
+            "paper_size": "A4",
+            "orientation": "auto",
+            "nup": "2",
+            "max_preview_pages": "6",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_document_pages"] == 4
+    assert data["total_sheets"] == 2
+    assert data["color_pages"] == 1
+    assert data["bw_pages"] == 1
+    assert data["paper_size"] == "A4"
+    assert data["orientation"] == "auto"
+    assert data["nup"] == 2
+    previews = data["previews"]
+    assert len(previews) == 2
+    for item in previews:
+        assert item["width"] > 0
+        assert item["height"] > 0
+        png_bytes = base64.b64decode(item["image_base64"])
+        assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # Zero-trace: Nothing is added to ephemeral memory store
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_preview_endpoint_invalid_token_rejected() -> None:
+    """POST /api/preview rejects invalid session token with HTTP 403."""
+    client, _, _ = make_test_environment()
+    pdf_1page = create_valid_pdf_bytes(1)
+
+    res = client.post(
+        "/api/preview",
+        files={"file": ("test.pdf", pdf_1page, "application/pdf")},
+        data={
+            "token": "invalid-expired-or-forged-token",
+            "color": "false",
+            "page_range": "all",
+        },
+    )
+    assert res.status_code == 403
+    assert "Invalid or expired QR token" in res.json()["detail"]
+
+
+def test_preview_endpoint_png_image() -> None:
+    """POST /api/preview converts single PNG in RAM to A4 PDF, previews, and preserves zero store persistence."""
+    from PIL import Image
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    im = Image.new("RGB", (60, 60), color=(255, 0, 0))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    # Color PNG preview
+    res_col = client.post(
+        "/api/preview",
+        files={"file": ("photo.png", png_bytes, "image/png")},
+        data={
+            "token": token,
+            "color": "true",
+            "paper_size": "A4",
+            "orientation": "auto",
+            "nup": "1",
+        },
+    )
+    assert res_col.status_code == 200
+    data_col = res_col.json()
+    assert data_col["total_document_pages"] == 1
+    assert data_col["total_sheets"] == 1
+    assert data_col["color_pages"] == 1
+    assert data_col["bw_pages"] == 0
+    assert len(data_col["previews"]) == 1
+    assert base64.b64decode(data_col["previews"][0]["image_base64"]).startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
+
+    # Grayscale/monochrome mode with color=False
+    res_bw = client.post(
+        "/api/preview",
+        files={"file": ("photo.png", png_bytes, "image/png")},
+        data={
+            "token": token,
+            "color": "false",
+            "paper_size": "A4",
+            "orientation": "auto",
+            "nup": "1",
+        },
+    )
+    assert res_bw.status_code == 200
+    data_bw = res_bw.json()
+    assert data_bw["total_document_pages"] == 1
+    assert data_bw["total_sheets"] == 1
+    assert data_bw["color_pages"] == 0
+    assert data_bw["bw_pages"] == 1
+    assert len(data_bw["previews"]) == 1
+
+    # Zero store persistence
+    assert len(state.store.list_jobs()) == 0
+
+
+def test_preview_endpoint_docx_and_pptx() -> None:
+    """POST /api/preview converts DOCX and PPTX in RAM to PDF and returns valid sheet previews."""
+    from tests.test_office_converter import build_docx_in_ram, build_pptx_in_ram
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    docx_bytes = build_docx_in_ram(["DOCX Preview Paragraph 1", "Paragraph 2"])
+    pptx_bytes = build_pptx_in_ram([("Slide 1", "Body 1"), ("Slide 2", "Body 2")])
+
+    # DOCX Preview
+    res_docx = client.post(
+        "/api/preview",
+        files={
+            "file": (
+                "report.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={
+            "token": token,
+            "color": "false",
+            "paper_size": "A4",
+            "orientation": "portrait",
+            "nup": "1",
+        },
+    )
+    assert res_docx.status_code == 200
+    docx_data = res_docx.json()
+    assert docx_data["total_document_pages"] >= 1
+    assert docx_data["total_sheets"] >= 1
+    assert len(docx_data["previews"]) >= 1
+    assert base64.b64decode(docx_data["previews"][0]["image_base64"]).startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
+
+    # PPTX Preview
+    res_pptx = client.post(
+        "/api/preview",
+        files={
+            "file": (
+                "slides.pptx",
+                pptx_bytes,
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+        },
+        data={
+            "token": token,
+            "color": "false",
+            "paper_size": "A4",
+            "orientation": "landscape",
+            "nup": "2",
+        },
+    )
+    assert res_pptx.status_code == 200
+    pptx_data = res_pptx.json()
+    assert pptx_data["total_document_pages"] == 2
+    assert pptx_data["total_sheets"] == 1  # 2 slides on 1 sheet with nup=2!
+    assert len(pptx_data["previews"]) == 1
+    assert base64.b64decode(pptx_data["previews"][0]["image_base64"]).startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
+
+    # Zero store persistence
+    assert len(state.store.list_jobs()) == 0

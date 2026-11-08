@@ -615,6 +615,180 @@
             cursor: not-allowed;
         }
 
+        /* Live Visual Preview Section */
+        #preview-section {
+            display: none;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 2px;
+            padding: 0.95rem;
+            margin-top: 1.15rem;
+        }
+
+        .preview-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.6rem;
+            margin-bottom: 0.85rem;
+        }
+
+        .preview-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            flex-wrap: wrap;
+        }
+
+        .preview-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: var(--text-main);
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+        }
+
+        .preview-summary-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 0.2rem 0.55rem;
+            background: var(--accent-orange-dim);
+            color: var(--accent-orange);
+            border: 1px solid rgba(255, 85, 0, 0.35);
+            border-radius: 2px;
+        }
+
+        .btn-refresh-preview {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 0.3rem 0.65rem;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: all 0.15s;
+        }
+
+        .btn-refresh-preview:hover {
+            border-color: var(--accent-orange);
+            color: var(--accent-orange);
+        }
+
+        .preview-gallery {
+            display: flex;
+            gap: 0.85rem;
+            overflow-x: auto;
+            padding-bottom: 0.5rem;
+            scrollbar-width: thin;
+        }
+
+        .preview-gallery::-webkit-scrollbar {
+            height: 6px;
+        }
+
+        .preview-gallery::-webkit-scrollbar-thumb {
+            background: var(--border-strong);
+            border-radius: 2px;
+        }
+
+        .preview-card {
+            flex: 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: 2px;
+            padding: 0.45rem;
+            cursor: pointer;
+            transition: border-color 0.15s, transform 0.15s;
+        }
+
+        .preview-card:hover {
+            border-color: var(--accent-orange);
+            transform: translateY(-2px);
+        }
+
+        .preview-card img {
+            max-height: 140px;
+            width: auto;
+            object-fit: contain;
+            background: #fff;
+            border: 1px solid #dcdcdc;
+            border-radius: 1px;
+        }
+
+        .preview-card-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-top: 0.4rem;
+            letter-spacing: 0.5px;
+        }
+
+        /* Preview Zoom Modal */
+        #preview-zoom-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 11, 13, 0.92);
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            padding: 1.5rem;
+            backdrop-filter: blur(4px);
+        }
+
+        .zoom-content {
+            position: relative;
+            max-width: 90vw;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .zoom-content img {
+            max-width: 100%;
+            max-height: 82vh;
+            object-fit: contain;
+            background: #fff;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.75);
+            border: 1px solid var(--border);
+        }
+
+        .zoom-caption {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--paper-white, #FAF9F6);
+            margin-top: 0.6rem;
+            letter-spacing: 0.8px;
+        }
+
+        .zoom-close {
+            position: absolute;
+            top: -38px;
+            right: 0;
+            background: var(--accent-orange);
+            color: #000;
+            border: none;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 800;
+            padding: 0.3rem 0.75rem;
+            cursor: pointer;
+            border-radius: 2px;
+        }
+
         /* Result View: Industrial Thermal Queue Ticket */
         #result-view {
             display: none;
@@ -989,6 +1163,18 @@
                         </div>
                     </div>
 
+                    <!-- Live Visual Preview Section -->
+                    <div id="preview-section" class="preview-section">
+                        <div class="preview-header">
+                            <div class="preview-title-wrap">
+                                <span class="preview-title">BASKI ÖNİZLEME &amp; YAPRAK ANALİZİ</span>
+                                <span id="preview-summary-badge" class="preview-summary-badge">ANALİZ EDİLİYOR...</span>
+                            </div>
+                            <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">[YENİLE]</button>
+                        </div>
+                        <div id="preview-gallery" class="preview-gallery"></div>
+                    </div>
+
                     <button type="button" id="btn-submit" class="btn-submit" disabled>
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="22" y1="2" x2="11" y2="13"/>
@@ -1035,6 +1221,15 @@
             <div class="spinner-bar"></div>
             <div id="modal-status" class="modal-status">GÜVENLİK DOĞRULAMASI...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
+        </div>
+    </div>
+
+    <!-- Preview Zoom Modal -->
+    <div id="preview-zoom-modal">
+        <div class="zoom-content">
+            <button type="button" id="btn-close-zoom" class="zoom-close">&times; KAPAT</button>
+            <img id="zoom-img" src="" alt="Baskı Önizleme">
+            <div id="zoom-caption" class="zoom-caption">YAPRAK 1</div>
         </div>
     </div>
 
@@ -1161,6 +1356,149 @@
         const modalStatus = document.getElementById("modal-status");
         const modalSub = document.getElementById("modal-sub");
 
+        // Preview Elements
+        let previewDebounceTimer = null;
+        let previewAbortController = null;
+        const previewSection = document.getElementById("preview-section");
+        const previewSummaryBadge = document.getElementById("preview-summary-badge");
+        const previewGallery = document.getElementById("preview-gallery");
+        const btnRefreshPreview = document.getElementById("btn-refresh-preview");
+        const previewZoomModal = document.getElementById("preview-zoom-modal");
+        const zoomImg = document.getElementById("zoom-img");
+        const zoomCaption = document.getElementById("zoom-caption");
+        const btnCloseZoom = document.getElementById("btn-close-zoom");
+
+        function openZoomModal(imgSrc, caption) {
+            if (previewZoomModal && zoomImg) {
+                zoomImg.src = imgSrc;
+                if (zoomCaption) zoomCaption.textContent = caption;
+                previewZoomModal.style.display = "flex";
+            }
+        }
+
+        if (btnCloseZoom) {
+            btnCloseZoom.addEventListener("click", () => {
+                if (previewZoomModal) previewZoomModal.style.display = "none";
+            });
+        }
+        if (previewZoomModal) {
+            previewZoomModal.addEventListener("click", (e) => {
+                if (e.target === previewZoomModal) {
+                    previewZoomModal.style.display = "none";
+                }
+            });
+        }
+
+        async function fetchPreview() {
+            if (!selectedFiles || selectedFiles.length === 0) {
+                if (previewSection) previewSection.style.display = "none";
+                return;
+            }
+
+            if (previewAbortController) {
+                previewAbortController.abort();
+            }
+            previewAbortController = new AbortController();
+            const currentSignal = previewAbortController.signal;
+
+            if (previewSection) previewSection.style.display = "block";
+            if (previewSummaryBadge) previewSummaryBadge.textContent = "ÖNİZLEME HAZIRLANIYOR...";
+
+            try {
+                if (!currentToken) {
+                    await fetchQR();
+                }
+                if (currentSignal.aborted) return;
+
+                const formData = new FormData();
+                selectedFiles.forEach((f) => {
+                    formData.append("files", f);
+                });
+                formData.append("file", selectedFiles[0]);
+                formData.append("token", currentToken || "");
+                formData.append("color", isColor);
+                formData.append("page_range", pageRangeInput.value.trim() || "all");
+                formData.append("paper_size", selectedPaperSize);
+                formData.append("orientation", selectedOrientation);
+                formData.append("nup", String(selectedNup));
+                formData.append("max_preview_pages", "6");
+
+                const res = await fetch("/api/preview", {
+                    method: "POST",
+                    body: formData,
+                    signal: currentSignal,
+                });
+                if (currentSignal.aborted) return;
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "Önizleme alınamadı");
+                }
+
+                const data = await res.json();
+                if (currentSignal.aborted) return;
+                const totalDocPages = data.total_document_pages || data.total_sheets;
+                const totalSheets = data.total_sheets;
+                const colP = data.color_pages || 0;
+                const bwP = data.bw_pages || 0;
+
+                let breakdown = "";
+                if (colP > 0 && bwP > 0) {
+                    breakdown = ` (${colP} RENKLİ + ${bwP} S/B)`;
+                } else if (colP > 0) {
+                    breakdown = " (TÜMÜ RENKLİ)";
+                } else {
+                    breakdown = " (TÜMÜ S/B)";
+                }
+
+                const summaryText = `${totalDocPages} SYF → ${totalSheets} YAPRAK${breakdown}`;
+                if (previewSummaryBadge) previewSummaryBadge.textContent = summaryText;
+
+                if (previewGallery) {
+                    previewGallery.innerHTML = "";
+                    const previews = data.previews || [];
+                    if (previews.length === 0) {
+                        previewGallery.innerHTML = `<div style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--text-muted);padding:0.5rem;">Önizleme bulunamadı.</div>`;
+                    } else {
+                        previews.forEach((p) => {
+                            const card = document.createElement("div");
+                            card.className = "preview-card";
+                            card.title = `Büyütmek için tıklayın: Yaprak ${p.sheet_number} / ${totalSheets}`;
+                            card.innerHTML = `
+                                <img src="data:image/png;base64,${p.image_base64}" alt="Yaprak ${p.sheet_number}">
+                                <span class="preview-card-label">YAPRAK ${p.sheet_number} / ${totalSheets}</span>
+                            `;
+                            card.addEventListener("click", () => {
+                                openZoomModal(`data:image/png;base64,${p.image_base64}`, `YAPRAK ${p.sheet_number} / ${totalSheets}`);
+                            });
+                            previewGallery.appendChild(card);
+                        });
+                    }
+                }
+            } catch (err) {
+                if (err.name === "AbortError") return;
+                console.warn("Preview error:", err);
+                if (previewSummaryBadge) previewSummaryBadge.textContent = "ÖNİZLEME ALINAMADI";
+            }
+        }
+
+        function schedulePreview() {
+            if (previewDebounceTimer) clearTimeout(previewDebounceTimer);
+            if (previewAbortController) {
+                previewAbortController.abort();
+                previewAbortController = null;
+            }
+            if (previewAbortController) {
+                previewAbortController.abort();
+                previewAbortController = null;
+            }
+            previewDebounceTimer = setTimeout(fetchPreview, 350);
+        }
+
+        if (btnRefreshPreview) {
+            btnRefreshPreview.addEventListener("click", fetchPreview);
+        }
+
         // Canlı QR ve Token Çekme (Resilient Wall-Clock & Auto Sync)
         async function fetchQR(forceRetryOnSameToken = false) {
             if (isFetchingQR) return;
@@ -1262,6 +1600,7 @@
             }
             fileBadge.style.display = "block";
             btnSubmit.disabled = false;
+            schedulePreview();
         }
 
         // Form Kontrolleri
@@ -1282,11 +1621,13 @@
             isColor = false;
             btnColorBw.classList.add("active");
             btnColorColor.classList.remove("active");
+            schedulePreview();
         });
         btnColorColor.addEventListener("click", () => {
             isColor = true;
             btnColorColor.classList.add("active");
             btnColorBw.classList.remove("active");
+            schedulePreview();
         });
 
         btnDuplexSingle.addEventListener("click", () => {
@@ -1305,11 +1646,13 @@
             selectedPaperSize = "A4";
             btnPaperA4.classList.add("active");
             btnPaperA3.classList.remove("active");
+            schedulePreview();
         });
         btnPaperA3.addEventListener("click", () => {
             selectedPaperSize = "A3";
             btnPaperA3.classList.add("active");
             btnPaperA4.classList.remove("active");
+            schedulePreview();
         });
 
         // Yönlendirme toggles
@@ -1318,18 +1661,21 @@
             btnOrientAuto.classList.add("active");
             btnOrientPortrait.classList.remove("active");
             btnOrientLandscape.classList.remove("active");
+            schedulePreview();
         });
         btnOrientPortrait.addEventListener("click", () => {
             selectedOrientation = "portrait";
             btnOrientPortrait.classList.add("active");
             btnOrientAuto.classList.remove("active");
             btnOrientLandscape.classList.remove("active");
+            schedulePreview();
         });
         btnOrientLandscape.addEventListener("click", () => {
             selectedOrientation = "landscape";
             btnOrientLandscape.classList.add("active");
             btnOrientAuto.classList.remove("active");
             btnOrientPortrait.classList.remove("active");
+            schedulePreview();
         });
 
         // Handout N-up toggles
@@ -1338,25 +1684,37 @@
             btnNup1.classList.add("active");
             btnNup2.classList.remove("active");
             btnNup4.classList.remove("active");
+            schedulePreview();
         });
         btnNup2.addEventListener("click", () => {
             selectedNup = 2;
             btnNup2.classList.add("active");
             btnNup1.classList.remove("active");
             btnNup4.classList.remove("active");
+            schedulePreview();
         });
         btnNup4.addEventListener("click", () => {
             selectedNup = 4;
             btnNup4.classList.add("active");
             btnNup1.classList.remove("active");
             btnNup2.classList.remove("active");
+            schedulePreview();
         });
+
+        pageRangeInput.addEventListener("input", schedulePreview);
 
         function resetStationForm() {
             if (autoResetTimer) {
                 clearInterval(autoResetTimer);
                 autoResetTimer = null;
             }
+            if (previewDebounceTimer) clearTimeout(previewDebounceTimer);
+            if (previewAbortController) {
+                previewAbortController.abort();
+                previewAbortController = null;
+            }
+            if (previewSection) previewSection.style.display = "none";
+            if (previewGallery) previewGallery.innerHTML = "";
             selectedFiles = [];
             selectedFile = null;
             fileInput.value = "";

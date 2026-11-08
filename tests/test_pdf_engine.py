@@ -16,6 +16,7 @@ Covers:
 
 from __future__ import annotations
 
+import base64
 import io
 from typing import Any
 
@@ -40,6 +41,7 @@ from core.pdf_engine import (
     is_image_color,
     merge_documents_in_ram,
     parse_page_range,
+    render_pdf_preview_base64,
 )
 
 
@@ -772,3 +774,41 @@ class TestPrintLayoutInRam:
 
         with pytest.raises(PdfPolicyError, match="empty"):
             apply_print_layout_in_ram(b"")
+
+
+class TestRenderPdfPreviewBase64:
+    """Tests for in-memory PDF sheet preview rendering in base64 PNG format."""
+
+    def test_render_pdf_preview_base64_color_and_gray(self) -> None:
+        """Verifies render_pdf_preview_base64 produces valid PNG base64 for color & gray and respects max_pages."""
+        pdf_5 = _make_pdf(5, width=200, height=300)
+
+        # 1. Color mode with max_pages=3
+        color_previews = render_pdf_preview_base64(
+            pdf_5, color=True, max_pages=3, dpi=72
+        )
+        assert len(color_previews) == 3
+        for i, item in enumerate(color_previews, start=1):
+            assert item["sheet_number"] == i
+            assert item["width"] > 0
+            assert item["height"] > 0
+            png_bytes = base64.b64decode(item["image_base64"])
+            assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+
+        # 2. Grayscale mode with max_pages=6 (should return all 5 pages)
+        gray_previews = render_pdf_preview_base64(
+            pdf_5, color=False, max_pages=6, dpi=72
+        )
+        assert len(gray_previews) == 5
+        for i, item in enumerate(gray_previews, start=1):
+            assert item["sheet_number"] == i
+            png_bytes = base64.b64decode(item["image_base64"])
+            assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+
+    def test_render_pdf_preview_base64_error_cases(self) -> None:
+        """Raises PdfPolicyError on empty data or invalid PDF stream."""
+        with pytest.raises(PdfPolicyError, match="empty"):
+            render_pdf_preview_base64(b"")
+
+        with pytest.raises(PdfPolicyError, match="Failed to open PDF"):
+            render_pdf_preview_base64(b"not-a-valid-pdf-content")

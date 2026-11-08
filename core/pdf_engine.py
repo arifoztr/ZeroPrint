@@ -619,6 +619,80 @@ def apply_print_layout_in_ram(
                 pass
 
 
+def render_pdf_preview_base64(
+    pdf_data: bytes | bytearray,
+    color: bool = False,
+    max_pages: int = 6,
+    dpi: int = 96,
+) -> list[dict[str, Any]]:
+    """
+    Render PDF output sheets into base64-encoded PNG images for visual preview.
+
+    Args:
+        pdf_data: Raw PDF payload bytes or bytearray.
+        color: True for RGB color preview, False for grayscale.
+        max_pages: Maximum number of sheets to rasterize (default 6).
+        dpi: Pixmap rasterization DPI (default 96).
+
+    Returns:
+        List of dicts: {"sheet_number": int, "image_base64": str, "width": int, "height": int}.
+
+    Raises:
+        PdfPolicyError: If PDF data is empty or invalid.
+    """
+    if isinstance(pdf_data, (bytearray, memoryview)):
+        raw_bytes = bytes(pdf_data)
+    elif isinstance(pdf_data, bytes):
+        raw_bytes = pdf_data
+    else:
+        raise PdfPolicyError(
+            f"PDF data must be bytes or bytearray, got {type(pdf_data).__name__}"
+        )
+
+    if not raw_bytes:
+        raise PdfPolicyError("PDF data is empty (0 bytes)")
+
+    import base64
+
+    import pymupdf
+
+    doc = None
+    try:
+        try:
+            doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        except Exception as e:
+            raise PdfPolicyError(f"Failed to open PDF for preview: {e}") from e
+
+        total_pages = len(doc)
+        if total_pages == 0:
+            return []
+
+        count = min(total_pages, max(1, int(max_pages or 6)))
+        target_cs = pymupdf.csRGB if color else pymupdf.csGRAY
+
+        previews: list[dict[str, Any]] = []
+        for idx in range(count):
+            pix = doc[idx].get_pixmap(dpi=dpi, colorspace=target_cs, alpha=False)
+            png_bytes = pix.tobytes("png")
+            b64_str = base64.b64encode(png_bytes).decode("ascii")
+            previews.append(
+                {
+                    "sheet_number": idx + 1,
+                    "image_base64": b64_str,
+                    "width": pix.width,
+                    "height": pix.height,
+                }
+            )
+
+        return previews
+    finally:
+        if doc is not None:
+            try:
+                doc.close()
+            except Exception:
+                pass
+
+
 def is_image_color(
     image_data: bytes | bytearray,
     saturation_threshold: int = 15,
