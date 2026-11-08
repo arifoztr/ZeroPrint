@@ -23,6 +23,8 @@ MAX_FILE_SIZE = 30 * 1024 * 1024  # 30 MB hard limit
 
 class PrintRequest(BaseModel):
     printer: str = "auto"
+    price: float | None = None
+    payment_method: str = "cash"
 
 
 class KioskConfigRequest(BaseModel):
@@ -167,6 +169,9 @@ def _process_uploaded_payload(
     read_items: list[tuple[str, bytes]],
     page_range: str,
     sanitizer: FileSanitizer,
+    image_filter: str = "original",
+    rotation: int = 0,
+    crop_box: Any = None,
 ) -> tuple[str, bytes, str, int]:
     """Validate magic bytes, convert Office documents to PDF, or merge multiple files in RAM."""
     if len(read_items) == 1:
@@ -178,6 +183,13 @@ def _process_uploaded_payload(
             file_type = "png"
         elif data.startswith(b"\xff\xd8\xff") and lower_fn.endswith((".jpg", ".jpeg")):
             file_type = "jpg" if lower_fn.endswith(".jpg") else "jpeg"
+        elif (
+            data.startswith(b"RIFF")
+            and len(data) >= 12
+            and data[8:12] == b"WEBP"
+            and lower_fn.endswith(".webp")
+        ):
+            file_type = "webp"
         else:
             try:
                 file_type = sanitizer.validate_magic_bytes(data, filename)
@@ -198,8 +210,39 @@ def _process_uploaded_payload(
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
                 )
-        elif file_type in ("png", "jpg", "jpeg"):
+        elif file_type in ("png", "jpg", "jpeg", "webp"):
             pages = 1
+            if (
+                image_filter != "original"
+                or rotation != 0
+                or crop_box is not None
+                or file_type == "webp"
+            ):
+                try:
+                    from core.image_scanner import (
+                        enhance_document_image,
+                        parse_crop_box,
+                    )
+
+                    parsed_box = (
+                        parse_crop_box(crop_box) if crop_box is not None else None
+                    )
+                    data = enhance_document_image(
+                        data,
+                        filter_mode=image_filter,
+                        crop_box=parsed_box,
+                        rotation=rotation,
+                    )
+                    if file_type == "webp":
+                        file_type = (
+                            "png"
+                            if image_filter in ("bw_binarize", "grayscale")
+                            else "jpeg"
+                        )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"Image enhancement error: {exc}"
+                    )
         elif file_type in ("docx", "pptx"):
             try:
                 from core.office_converter import (
@@ -248,6 +291,12 @@ def _process_uploaded_payload(
             is_jpg = item_data.startswith(b"\xff\xd8\xff") and (
                 not lower_fn or lower_fn.endswith((".jpg", ".jpeg"))
             )
+            is_webp = (
+                item_data.startswith(b"RIFF")
+                and len(item_data) >= 12
+                and item_data[8:12] == b"WEBP"
+                and (not lower_fn or lower_fn.endswith(".webp"))
+            )
 
             if is_pdf:
                 if lower_fn.endswith(
@@ -268,7 +317,33 @@ def _process_uploaded_payload(
                         detail=f"Executable file extension disguised as PDF: '{item_name}'",
                     )
                 normalized_items.append((item_name, item_data))
-            elif is_png or is_jpg:
+            elif is_png or is_jpg or is_webp:
+                if (
+                    image_filter != "original"
+                    or rotation != 0
+                    or crop_box is not None
+                    or is_webp
+                ):
+                    try:
+                        from core.image_scanner import (
+                            enhance_document_image,
+                            parse_crop_box,
+                        )
+
+                        parsed_box = (
+                            parse_crop_box(crop_box) if crop_box is not None else None
+                        )
+                        item_data = enhance_document_image(
+                            item_data,
+                            filter_mode=image_filter,
+                            crop_box=parsed_box,
+                            rotation=rotation,
+                        )
+                    except ValueError as exc:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Image enhancement error in '{item_name}': {exc}",
+                        )
                 normalized_items.append((item_name, item_data))
             elif item_data.startswith(b"PK\x03\x04") and lower_fn.endswith(
                 (".docx", ".pptx")
@@ -331,6 +406,9 @@ async def preview_document(
     orientation: str = Form("auto"),
     nup: int = Form(1),
     max_preview_pages: int = Form(6),
+    image_filter: str = Form("original"),
+    rotation: int = Form(0),
+    crop_box: str | None = Form(None),
 ) -> dict[str, Any]:
     """Generate in-RAM base64 visual sheet previews and color/bw breakdown without disk writes."""
     state = get_state()
@@ -358,6 +436,38 @@ async def preview_document(
     if norm_nup not in {1, 2, 4}:
         raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
 
+    norm_image_filter = (image_filter or "original").lower().strip()
+    if norm_image_filter not in {
+        "original",
+        "bw_binarize",
+        "grayscale",
+        "color_enhanced",
+    }:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported image_filter: {image_filter}"
+        )
+
+    try:
+        norm_rotation = int(rotation or 0) % 360
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid rotation value: {rotation}"
+        )
+    if norm_rotation not in {0, 90, 180, 270}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported rotation angle: {rotation}"
+        )
+
+    if crop_box is not None:
+        from core.image_scanner import parse_crop_box
+
+        try:
+            parsed_crop_box = parse_crop_box(crop_box)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid crop_box: {exc}")
+    else:
+        parsed_crop_box = None
+
     try:
         max_pages_limit = min(max(1, int(max_preview_pages or 6)), 8)
     except (ValueError, TypeError):
@@ -368,7 +478,12 @@ async def preview_document(
 
     # 4. Validate magic bytes and convert/merge documents in RAM
     _filename, data, file_type, pages = _process_uploaded_payload(
-        read_items, page_range, state.sanitizer
+        read_items,
+        page_range,
+        state.sanitizer,
+        image_filter=norm_image_filter,
+        rotation=norm_rotation,
+        crop_box=parsed_crop_box,
     )
 
     # 5. Compute color/bw sheet breakdown
@@ -409,7 +524,7 @@ async def preview_document(
 
         extracted_pdf = extract_pages(data, page_range=page_range)
 
-    elif file_type in ("png", "jpg", "jpeg"):
+    elif file_type in ("png", "jpg", "jpeg", "webp"):
         from core.pdf_engine import (
             apply_print_layout_in_ram,
             image_to_pdf_bytes,
@@ -488,6 +603,9 @@ async def upload_document(
     paper_size: str = Form("A4"),
     orientation: str = Form("auto"),
     nup: int = Form(1),
+    image_filter: str = Form("original"),
+    rotation: int = Form(0),
+    crop_box: str | None = Form(None),
 ) -> dict[str, Any]:
     """Accept and validate uploaded print document(s) entirely in volatile RAM."""
     state = get_state()
@@ -529,6 +647,38 @@ async def upload_document(
     if norm_nup not in {1, 2, 4}:
         raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
 
+    norm_image_filter = (image_filter or "original").lower().strip()
+    if norm_image_filter not in {
+        "original",
+        "bw_binarize",
+        "grayscale",
+        "color_enhanced",
+    }:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported image_filter: {image_filter}"
+        )
+
+    try:
+        norm_rotation = int(rotation or 0) % 360
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid rotation value: {rotation}"
+        )
+    if norm_rotation not in {0, 90, 180, 270}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported rotation angle: {rotation}"
+        )
+
+    if crop_box is not None:
+        from core.image_scanner import parse_crop_box
+
+        try:
+            parsed_crop_box = parse_crop_box(crop_box)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid crop_box: {exc}")
+    else:
+        parsed_crop_box = None
+
     # 3. Retrieve and read file(s) with a hard 30MB combined cap
     read_items = await _read_upload_files(request, file)
     total_size = sum(len(content) for _, content in read_items)
@@ -543,7 +693,12 @@ async def upload_document(
     quota_reserved = True
     try:
         filename, data, file_type, pages = _process_uploaded_payload(
-            read_items, page_range, state.sanitizer
+            read_items,
+            page_range,
+            state.sanitizer,
+            image_filter=norm_image_filter,
+            rotation=norm_rotation,
+            crop_box=parsed_crop_box,
         )
 
         # Compute selected_indices and smart color / bw pages breakdown
@@ -575,7 +730,7 @@ async def upload_document(
                     bw_sheets += 1
             color_pages = color_sheets
             bw_pages = bw_sheets
-        elif file_type in ("png", "jpg", "jpeg"):
+        elif file_type in ("png", "jpg", "jpeg", "webp"):
             from core.pdf_engine import is_image_color
 
             total_faces = 1
@@ -722,6 +877,7 @@ async def list_jobs() -> list[dict[str, Any]]:
 
 
 @router.post("/jobs/{job_id}/print")
+@router.post("/kiosk/jobs/{job_id}/print")
 async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
     """Send print job to target printer and guarantee in-memory zeroization upon finish."""
     state = get_state()
@@ -784,7 +940,7 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                     color=bool(job.color),
                     duplex=bool(getattr(job, "duplex", False)),
                 )
-        elif file_type in ("png", "jpg", "jpeg"):
+        elif file_type in ("png", "jpg", "jpeg", "webp"):
             from core.pdf_engine import apply_print_layout_in_ram, image_to_pdf_bytes
 
             pdf_bytes = image_to_pdf_bytes(payload_bytes)
@@ -806,6 +962,38 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
             print_bytes = payload_bytes
             for _ in range(copies):
                 state.spooler.raw_print_bytes(target_printer, filename, print_bytes)
+
+        # Record finalized transaction in accounting ledger
+        copies_count = max(1, job.copies)
+        mono_sheets = getattr(job, "bw_pages", 0) * copies_count
+        color_sheets = getattr(job, "color_pages", 0) * copies_count
+        total_sheets = mono_sheets + color_sheets
+        if total_sheets == 0:
+            total_sheets = (job.pages or 1) * copies_count
+            if job.color:
+                color_sheets = total_sheets
+            else:
+                mono_sheets = total_sheets
+
+        paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
+        if body and body.price is not None and body.price >= 0:
+            final_price = float(body.price)
+        else:
+            final_price = round(
+                (mono_sheets * 1.50 + color_sheets * 5.00) * paper_mult, 2
+            )
+
+        payment_meth = getattr(body, "payment_method", "cash") or "cash"
+        state.accounting.record_transaction(
+            job_id=job_id,
+            tag=tag,
+            mono_sheets=mono_sheets,
+            color_sheets=color_sheets,
+            total_sheets=total_sheets,
+            price=final_price,
+            payment_method=payment_meth,
+            pages=job.pages or 1,
+        )
 
     except HTTPException:
         raise
@@ -869,3 +1057,34 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
         "job_id": job_id,
         "tag": tag,
     }
+
+
+@router.get("/kiosk/accounting/report")
+async def get_accounting_daily_report(date: str | None = None) -> dict[str, Any]:
+    """Return daily financial summary, sheet counts, and 24h hourly distribution for Z-Report."""
+    state = get_state()
+    return state.accounting.get_daily_report(date)
+
+
+@router.get("/kiosk/accounting/export")
+async def export_accounting_report(
+    format: str = "csv",
+    date: str | None = None,
+) -> Response:
+    """Export accounting transactions ledger as CSV file."""
+    state = get_state()
+    norm_format = (format or "csv").lower().strip()
+    if norm_format != "csv":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported export format: {format}. Supported: 'csv'",
+        )
+    csv_content = state.accounting.export_csv(date)
+    filename = f"z_report_{date or 'daily'}.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )

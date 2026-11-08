@@ -622,6 +622,288 @@
             border-color: var(--accent-orange);
         }
 
+        /* CamScanner Panel & Toolbar */
+        .camscanner-box {
+            margin-top: 0.85rem;
+            background: var(--bg-card);
+            border: 1px solid var(--accent-orange);
+            border-radius: 2px;
+            padding: 0.85rem;
+            position: relative;
+        }
+
+        .camscanner-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 0.65rem;
+        }
+
+        .camscanner-badge {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--accent-orange);
+            letter-spacing: 0.6px;
+        }
+
+        .camscanner-status {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.65rem;
+            font-weight: 600;
+            padding: 0.2rem 0.45rem;
+            background: var(--accent-orange-dim);
+            color: var(--accent-orange);
+            border: 1px solid rgba(255, 85, 0, 0.3);
+            border-radius: 2px;
+        }
+
+        .camscanner-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+            margin-top: 0.65rem;
+        }
+
+        .camscanner-action-btn {
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 0.65rem 0.6rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.4rem;
+            transition: all 0.15s;
+        }
+
+        .camscanner-action-btn:hover {
+            border-color: var(--accent-orange);
+            color: var(--accent-orange);
+        }
+
+        .angle-badge, .crop-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            padding: 0.15rem 0.4rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            color: var(--accent-orange);
+            border-radius: 2px;
+        }
+
+        /* Crop Modal */
+        .crop-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 11, 13, 0.92);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10001;
+            padding: 0.75rem;
+        }
+
+        .crop-modal-content {
+            background: var(--bg-surface);
+            border: 1px solid var(--accent-orange);
+            border-radius: 2px;
+            width: 100%;
+            max-width: 520px;
+            max-height: 94vh;
+            overflow-y: auto;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .crop-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.5rem;
+        }
+
+        .crop-title-wrap {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .crop-code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--accent-orange);
+            letter-spacing: 1px;
+        }
+
+        .crop-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .crop-close-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.4rem;
+            cursor: pointer;
+            line-height: 1;
+        }
+
+        .crop-close-btn:hover {
+            color: var(--accent-orange);
+        }
+
+        .crop-presets-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+        }
+
+        .crop-presets-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+
+        .crop-preset-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 0.25rem 0.55rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+        }
+
+        .crop-preset-btn.active, .crop-preset-btn:hover {
+            border-color: var(--accent-orange);
+            color: var(--accent-orange);
+            background: var(--accent-orange-dim);
+        }
+
+        .crop-stage {
+            position: relative;
+            background: #000;
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 230px;
+            max-height: 340px;
+            overflow: hidden;
+            padding: 0.5rem;
+        }
+
+        .crop-img-wrap {
+            position: relative;
+            display: inline-block;
+            max-width: 100%;
+            max-height: 310px;
+        }
+
+        .crop-img-wrap img {
+            display: block;
+            max-width: 100%;
+            max-height: 310px;
+            object-fit: contain;
+        }
+
+        .crop-overlay-box {
+            position: absolute;
+            inset: 0%;
+            border: 2px dashed var(--accent-orange);
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+            pointer-events: none;
+        }
+
+        .crop-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: var(--accent-orange);
+        }
+
+        .crop-handle.tl { top: -2px; left: -2px; }
+        .crop-handle.tr { top: -2px; right: -2px; }
+        .crop-handle.bl { bottom: -2px; left: -2px; }
+        .crop-handle.br { bottom: -2px; right: -2px; }
+
+        .crop-sliders-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.65rem;
+            background: var(--bg-card);
+            padding: 0.65rem;
+            border: 1px solid var(--border);
+            border-radius: 2px;
+        }
+
+        .crop-slider-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .crop-slider-cell label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .crop-slider-cell input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent-orange);
+        }
+
+        .crop-footer {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.25rem;
+        }
+
+        .btn-crop-reset {
+            flex: 1;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.75rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            border-radius: 2px;
+        }
+
+        .btn-crop-apply {
+            flex: 2;
+            background: var(--accent-orange);
+            border: 1px solid var(--accent-orange);
+            color: #000;
+            padding: 0.75rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            font-weight: 800;
+            cursor: pointer;
+            border-radius: 2px;
+        }
+
         .btn-submit {
             width: 100%;
             background: var(--accent-orange);
@@ -1153,6 +1435,42 @@
                         <div id="file-badge" class="file-selected-badge"></div>
                     </div>
 
+                    <!-- CamScanner & Belge Filtresi Araç Çubuğu (Görseller için Otomatik Açılır) -->
+                    <div id="camscanner-panel" class="camscanner-box" style="display: none;">
+                        <div class="camscanner-header">
+                            <div class="camscanner-badge">
+                                <span>📷 CAMSCANNER &amp; BELGE FİLTRESİ</span>
+                            </div>
+                            <span class="camscanner-status">FOTOĞRAF BELGESİ ALGILANDI</span>
+                        </div>
+
+                        <!-- Filtre Seçenekleri -->
+                        <div class="form-group" style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
+                            <label class="form-label">
+                                <span>BELGE FİLTRESİ</span>
+                                <span style="color: var(--accent-orange);">ÖNERİLEN: S/B</span>
+                            </label>
+                            <div class="toggle-group" id="filter-toggle-group">
+                                <button type="button" class="toggle-btn active" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge Tarama</button>
+                                <button type="button" class="toggle-btn" data-filter="grayscale" id="btn-filter-gray">Net Gri Tonlama</button>
+                                <button type="button" class="toggle-btn" data-filter="color_enhanced" id="btn-filter-color">Canlı Renkli</button>
+                                <button type="button" class="toggle-btn" data-filter="original" id="btn-filter-orig">Orijinal</button>
+                            </div>
+                        </div>
+
+                        <!-- Döndürme & Kırpma Araç Çubuğu -->
+                        <div class="camscanner-actions">
+                            <button type="button" id="btn-rotate-img" class="camscanner-action-btn">
+                                <span>↻ 90° Döndür</span>
+                                <strong id="rotate-angle-badge" class="angle-badge">0°</strong>
+                            </button>
+                            <button type="button" id="btn-crop-open" class="camscanner-action-btn">
+                                <span>✂️ Köşe Kırpma</span>
+                                <strong id="crop-status-badge" class="crop-badge">TAM</strong>
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="options-grid">
                         <div class="form-group">
                             <label class="form-label">
@@ -1297,6 +1615,63 @@
         </div>
     </div>
 
+    <!-- Crop / Köşe Kırpma Modalı -->
+    <div id="crop-modal" class="crop-modal" style="display: none;">
+        <div class="crop-modal-content">
+            <div class="crop-modal-header">
+                <div class="crop-title-wrap">
+                    <span class="crop-code">CAMSCANNER // CROP ENGINE</span>
+                    <h3 class="crop-title">Belge Kenar &amp; Köşe Kırpma</h3>
+                </div>
+                <button type="button" id="btn-crop-close" class="crop-close-btn">&times;</button>
+            </div>
+
+            <div class="crop-presets-bar">
+                <span class="crop-presets-label">HAZIR:</span>
+                <button type="button" class="crop-preset-btn active" id="btn-preset-full" data-preset="full">Tam Belge</button>
+                <button type="button" class="crop-preset-btn" id="btn-preset-m5" data-preset="m5">%5 Kenar Sil</button>
+                <button type="button" class="crop-preset-btn" id="btn-preset-m10" data-preset="m10">%10 Kenar Sil</button>
+            </div>
+
+            <div class="crop-stage" id="crop-stage">
+                <div class="crop-img-wrap" id="crop-img-wrap">
+                    <img id="crop-target-img" src="" alt="Kırpılacak Görsel">
+                    <div id="crop-overlay-box" class="crop-overlay-box">
+                        <span class="crop-handle tl"></span>
+                        <span class="crop-handle tr"></span>
+                        <span class="crop-handle bl"></span>
+                        <span class="crop-handle br"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kenar Ayar Kaydırıcıları -->
+            <div class="crop-sliders-grid">
+                <div class="crop-slider-cell">
+                    <label>SOL (%<span id="crop-val-l">0</span>)</label>
+                    <input type="range" id="crop-slider-l" min="0" max="45" value="0" step="1">
+                </div>
+                <div class="crop-slider-cell">
+                    <label>ÜST (%<span id="crop-val-t">0</span>)</label>
+                    <input type="range" id="crop-slider-t" min="0" max="45" value="0" step="1">
+                </div>
+                <div class="crop-slider-cell">
+                    <label>SAĞ (%<span id="crop-val-r">0</span>)</label>
+                    <input type="range" id="crop-slider-r" min="0" max="45" value="0" step="1">
+                </div>
+                <div class="crop-slider-cell">
+                    <label>ALT (%<span id="crop-val-b">0</span>)</label>
+                    <input type="range" id="crop-slider-b" min="0" max="45" value="0" step="1">
+                </div>
+            </div>
+
+            <div class="crop-footer">
+                <button type="button" id="btn-crop-reset" class="btn-crop-reset">SIFIRLA</button>
+                <button type="button" id="btn-crop-apply" class="btn-crop-apply">UYGULA &amp; ÖNİZLE</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // Saf JS SHA-256 & Proof-of-Work Çözücü (HTTP ve HTTPS her ortamda çalışır)
         function sha256Words(ascii) {
@@ -1387,6 +1762,12 @@
         let selectedNup = 1;
         let autoResetTimer = null;
 
+        // CamScanner & Belge Filtresi State
+        let isImageFile = false;
+        let selectedImageFilter = "bw_binarize"; // Varsayılan önerilen filtre: S/B Belge Tarama
+        let selectedRotation = 0;
+        let selectedCropBox = null; // null veya [left, top, right, bottom]
+
         // Elements
         const qrImg = document.getElementById("qr-img");
         const qrTimerFill = document.getElementById("qr-timer-fill");
@@ -1419,6 +1800,33 @@
         const progressModal = document.getElementById("progress-modal");
         const modalStatus = document.getElementById("modal-status");
         const modalSub = document.getElementById("modal-sub");
+
+        // CamScanner Elements
+        const camscannerPanel = document.getElementById("camscanner-panel");
+        const filterButtons = document.querySelectorAll("#filter-toggle-group .toggle-btn");
+        const btnRotateImg = document.getElementById("btn-rotate-img");
+        const rotateAngleBadge = document.getElementById("rotate-angle-badge");
+        const btnCropOpen = document.getElementById("btn-crop-open");
+        const cropStatusBadge = document.getElementById("crop-status-badge");
+
+        // Crop Modal Elements
+        const cropModal = document.getElementById("crop-modal");
+        const btnCropClose = document.getElementById("btn-crop-close");
+        const cropTargetImg = document.getElementById("crop-target-img");
+        const cropOverlayBox = document.getElementById("crop-overlay-box");
+        const cropSliderL = document.getElementById("crop-slider-l");
+        const cropSliderT = document.getElementById("crop-slider-t");
+        const cropSliderR = document.getElementById("crop-slider-r");
+        const cropSliderB = document.getElementById("crop-slider-b");
+        const cropValL = document.getElementById("crop-val-l");
+        const cropValT = document.getElementById("crop-val-t");
+        const cropValR = document.getElementById("crop-val-r");
+        const cropValB = document.getElementById("crop-val-b");
+        const btnCropReset = document.getElementById("btn-crop-reset");
+        const btnCropApply = document.getElementById("btn-crop-apply");
+        const btnPresetFull = document.getElementById("btn-preset-full");
+        const btnPresetM5 = document.getElementById("btn-preset-m5");
+        const btnPresetM10 = document.getElementById("btn-preset-m10");
 
         // Preview Elements
         let previewDebounceTimer = null;
@@ -1487,6 +1895,13 @@
                 formData.append("orientation", selectedOrientation);
                 formData.append("nup", String(selectedNup));
                 formData.append("max_preview_pages", "6");
+                if (isImageFile) {
+                    formData.append("image_filter", selectedImageFilter);
+                    formData.append("rotation", String(selectedRotation));
+                    if (selectedCropBox) {
+                        formData.append("crop_box", JSON.stringify(selectedCropBox));
+                    }
+                }
 
                 const res = await fetch("/api/preview", {
                     method: "POST",
@@ -1659,6 +2074,19 @@
             const totalBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
             const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
 
+            // Görsel tespiti (Fotoğraf, kamera çekimi, taranmış resim)
+            isImageFile = Boolean(selectedFile && (
+                (selectedFile.type && selectedFile.type.startsWith("image/")) ||
+                /\.(jpe?g|png|webp|bmp|tiff?)$/i.test(selectedFile.name)
+            ));
+
+            if (isImageFile) {
+                if (camscannerPanel) camscannerPanel.style.display = "block";
+            } else {
+                if (camscannerPanel) camscannerPanel.style.display = "none";
+                selectedImageFilter = "original";
+            }
+
             if (selectedFiles.length > 1) {
                 fileBadge.textContent = `${selectedFiles.length} DOSYA SEÇİLDİ (TOPLAM: ${totalMb} MB)`;
             } else {
@@ -1811,11 +2239,159 @@
             btnNup4.classList.remove("active");
             pageRangeInput.value = "all";
             btnSubmit.disabled = true;
+
+            // CamScanner Sıfırla
+            isImageFile = false;
+            selectedImageFilter = "bw_binarize";
+            selectedRotation = 0;
+            selectedCropBox = null;
+            if (rotateAngleBadge) rotateAngleBadge.textContent = "0°";
+            if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+            if (camscannerPanel) camscannerPanel.style.display = "none";
+            if (filterButtons) {
+                filterButtons.forEach(b => {
+                    if (b.dataset.filter === "bw_binarize") b.classList.add("active");
+                    else b.classList.remove("active");
+                });
+            }
+
             resultView.style.display = "none";
             uploadView.style.display = "flex";
         }
 
         btnReset.addEventListener("click", resetStationForm);
+
+        // =========================================================================
+        // CamScanner & Belge Filtresi Olayları
+        // =========================================================================
+        if (filterButtons) {
+            filterButtons.forEach(btn => {
+                btn.addEventListener("click", () => {
+                    filterButtons.forEach(b => b.classList.remove("active"));
+                    btn.classList.add("active");
+                    selectedImageFilter = btn.dataset.filter || "bw_binarize";
+                    schedulePreview();
+                });
+            });
+        }
+
+        if (btnRotateImg) {
+            btnRotateImg.addEventListener("click", () => {
+                selectedRotation = (selectedRotation + 90) % 360;
+                if (rotateAngleBadge) rotateAngleBadge.textContent = `${selectedRotation}°`;
+                schedulePreview();
+            });
+        }
+
+        function updateCropOverlayUI() {
+            if (!cropSliderL || !cropSliderT || !cropSliderR || !cropSliderB || !cropOverlayBox) return;
+            const l = parseInt(cropSliderL.value, 10);
+            const t = parseInt(cropSliderT.value, 10);
+            const r = parseInt(cropSliderR.value, 10);
+            const b = parseInt(cropSliderB.value, 10);
+            if (cropValL) cropValL.textContent = l;
+            if (cropValT) cropValT.textContent = t;
+            if (cropValR) cropValR.textContent = r;
+            if (cropValB) cropValB.textContent = b;
+            cropOverlayBox.style.left = `${l}%`;
+            cropOverlayBox.style.top = `${t}%`;
+            cropOverlayBox.style.right = `${r}%`;
+            cropOverlayBox.style.bottom = `${b}%`;
+        }
+
+        [cropSliderL, cropSliderT, cropSliderR, cropSliderB].forEach(sl => {
+            if (sl) sl.addEventListener("input", updateCropOverlayUI);
+        });
+
+        if (btnPresetFull) {
+            btnPresetFull.addEventListener("click", () => {
+                if (btnPresetFull && btnPresetM5 && btnPresetM10) {
+                    btnPresetFull.classList.add("active");
+                    btnPresetM5.classList.remove("active");
+                    btnPresetM10.classList.remove("active");
+                }
+                cropSliderL.value = 0; cropSliderT.value = 0;
+                cropSliderR.value = 0; cropSliderB.value = 0;
+                updateCropOverlayUI();
+            });
+        }
+        if (btnPresetM5) {
+            btnPresetM5.addEventListener("click", () => {
+                if (btnPresetFull && btnPresetM5 && btnPresetM10) {
+                    btnPresetM5.classList.add("active");
+                    btnPresetFull.classList.remove("active");
+                    btnPresetM10.classList.remove("active");
+                }
+                cropSliderL.value = 5; cropSliderT.value = 5;
+                cropSliderR.value = 5; cropSliderB.value = 5;
+                updateCropOverlayUI();
+            });
+        }
+        if (btnPresetM10) {
+            btnPresetM10.addEventListener("click", () => {
+                if (btnPresetFull && btnPresetM5 && btnPresetM10) {
+                    btnPresetM10.classList.add("active");
+                    btnPresetFull.classList.remove("active");
+                    btnPresetM5.classList.remove("active");
+                }
+                cropSliderL.value = 10; cropSliderT.value = 10;
+                cropSliderR.value = 10; cropSliderB.value = 10;
+                updateCropOverlayUI();
+            });
+        }
+
+        if (btnCropOpen) {
+            btnCropOpen.addEventListener("click", () => {
+                if (!selectedFiles || selectedFiles.length === 0) return;
+                const file = selectedFiles[0];
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    if (cropTargetImg) cropTargetImg.src = e.target.result;
+                    if (cropModal) cropModal.style.display = "flex";
+                    updateCropOverlayUI();
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        if (btnCropClose) {
+            btnCropClose.addEventListener("click", () => {
+                if (cropModal) cropModal.style.display = "none";
+            });
+        }
+
+        if (btnCropReset) {
+            btnCropReset.addEventListener("click", () => {
+                if (cropSliderL) cropSliderL.value = 0;
+                if (cropSliderT) cropSliderT.value = 0;
+                if (cropSliderR) cropSliderR.value = 0;
+                if (cropSliderB) cropSliderB.value = 0;
+                updateCropOverlayUI();
+                selectedCropBox = null;
+                if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+                if (cropModal) cropModal.style.display = "none";
+                schedulePreview();
+            });
+        }
+
+        if (btnCropApply) {
+            btnCropApply.addEventListener("click", () => {
+                const l = parseInt(cropSliderL.value, 10) / 100;
+                const t = parseInt(cropSliderT.value, 10) / 100;
+                const r = 1.0 - (parseInt(cropSliderR.value, 10) / 100);
+                const b = 1.0 - (parseInt(cropSliderB.value, 10) / 100);
+
+                if (l === 0 && t === 0 && r === 1.0 && b === 1.0) {
+                    selectedCropBox = null;
+                    if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+                } else {
+                    selectedCropBox = [l, t, r, b];
+                    if (cropStatusBadge) cropStatusBadge.textContent = "KIRPILDI";
+                }
+                if (cropModal) cropModal.style.display = "none";
+                schedulePreview();
+            });
+        }
 
         // Gönderim Akışı (Otomatik Token + PoW + Upload)
         btnSubmit.addEventListener("click", async () => {
@@ -1862,6 +2438,13 @@
                 formData.append("paper_size", selectedPaperSize);
                 formData.append("orientation", selectedOrientation);
                 formData.append("nup", String(selectedNup));
+                if (isImageFile) {
+                    formData.append("image_filter", selectedImageFilter);
+                    formData.append("rotation", String(selectedRotation));
+                    if (selectedCropBox) {
+                        formData.append("crop_box", JSON.stringify(selectedCropBox));
+                    }
+                }
 
                 const upRes = await fetch("/api/upload", {
                     method: "POST",

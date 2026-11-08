@@ -1018,6 +1018,341 @@
             fill: none;
             flex-shrink: 0;
         }
+
+        /* ==========================================================================
+           Z-RAPORU & KASA MODAL PENCERESİ (ENDÜSTRİYEL KONSOL)
+           ========================================================================== */
+        #zReportModal {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 11, 13, 0.94);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            padding: 1rem;
+            backdrop-filter: blur(2px);
+        }
+
+        .z-modal-card {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--signal-orange);
+            width: 100%;
+            max-width: 820px;
+            max-height: 92vh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1.15rem;
+            padding: 1.25rem 1.5rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+        }
+
+        .z-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-grid);
+            padding-bottom: 0.85rem;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .z-header-left {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+
+        .z-header-code {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: var(--signal-orange);
+            letter-spacing: 0.12em;
+        }
+
+        .z-header-title {
+            font-family: var(--font-mono);
+            font-size: 1.15rem;
+            font-weight: 800;
+            color: var(--paper-white);
+            letter-spacing: 0.04em;
+        }
+
+        .z-header-right {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        /* 3 Ana İstatistik Kartı Grid'i */
+        .z-stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.85rem;
+        }
+
+        @media (max-width: 680px) {
+            .z-stats-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .z-stat-card {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .z-stat-label {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .z-stat-val {
+            font-family: var(--font-mono);
+            font-size: 1.7rem;
+            font-weight: 800;
+            color: var(--paper-white);
+            letter-spacing: -0.02em;
+            line-height: 1.1;
+        }
+
+        .z-stat-val.highlight {
+            color: var(--phosphor-green);
+        }
+
+        .z-stat-sub {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            color: var(--text-secondary);
+            margin-top: 0.2rem;
+        }
+
+        .z-ratio-bar {
+            height: 6px;
+            width: 100%;
+            background-color: var(--border-grid);
+            display: flex;
+            overflow: hidden;
+            margin-top: 0.35rem;
+        }
+
+        .z-ratio-mono {
+            background-color: #9CA3AF;
+            height: 100%;
+            transition: width 0.3s ease;
+        }
+
+        .z-ratio-color {
+            background-color: var(--signal-orange);
+            height: 100%;
+            transition: width 0.3s ease;
+        }
+
+        /* Saatlik Baskı Yoğunluğu Grafiği */
+        .z-section-title {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .z-chart-box {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            padding: 1rem 0.85rem 0.5rem 0.85rem;
+        }
+
+        .hourly-bars-grid {
+            display: flex;
+            align-items: flex-end;
+            height: 90px;
+            gap: 3px;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px solid var(--border-grid);
+        }
+
+        .hourly-bar-col {
+            flex: 1;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .hourly-bar-col:hover .hourly-tooltip {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .hourly-bar-col:hover .hourly-bar-fill {
+            background-color: var(--paper-white);
+        }
+
+        .hourly-bar-fill {
+            width: 100%;
+            min-height: 3px;
+            background-color: var(--signal-orange);
+            border-radius: 1px 1px 0 0;
+            transition: height 0.2s, background-color 0.15s;
+        }
+
+        .hourly-bar-fill.empty {
+            background-color: rgba(36, 40, 50, 0.6);
+            height: 3px !important;
+        }
+
+        .hourly-tooltip {
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-bottom: 6px;
+            background-color: var(--bg-panel);
+            border: 1px solid var(--signal-orange);
+            color: var(--paper-white);
+            font-family: var(--font-mono);
+            font-size: 0.64rem;
+            font-weight: 700;
+            padding: 0.2rem 0.45rem;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.15s;
+            z-index: 10;
+        }
+
+        .hourly-labels-grid {
+            display: flex;
+            justify-content: space-between;
+            padding-top: 0.35rem;
+            font-family: var(--font-mono);
+            font-size: 0.62rem;
+            color: var(--text-muted);
+        }
+
+        /* Termal Fiş Önizlemesi */
+        .z-receipt-box {
+            background-color: var(--paper-white);
+            color: #0A0B0D;
+            border: 1px solid #D1D5DB;
+            border-top: 4px solid var(--signal-orange);
+            padding: 1.15rem;
+            font-family: var(--font-mono);
+            max-height: 240px;
+            overflow-y: auto;
+            position: relative;
+        }
+
+        .z-receipt-pre {
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            line-height: 1.45;
+            white-space: pre-wrap;
+            word-break: break-all;
+            margin: 0;
+            color: #111827;
+        }
+
+        /* Alt Aksiyon Butonları */
+        .z-actions-bar {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.65rem;
+            border-top: 1px solid var(--border-grid);
+            padding-top: 0.85rem;
+            flex-wrap: wrap;
+        }
+
+        .btn-z-action {
+            height: 38px;
+            padding: 0 1.25rem;
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            border: 1px solid transparent;
+            border-radius: 0;
+        }
+
+        .btn-z-print {
+            background-color: var(--signal-orange);
+            color: #000000;
+            border-color: var(--signal-orange);
+        }
+
+        .btn-z-print:hover {
+            background-color: #FF7733;
+        }
+
+        .btn-z-csv {
+            background-color: var(--bg-input);
+            color: var(--paper-white);
+            border-color: var(--border-grid);
+        }
+
+        .btn-z-csv:hover {
+            border-color: var(--text-secondary);
+            background-color: var(--bg-row-hover);
+        }
+
+        .btn-z-close {
+            background-color: transparent;
+            color: var(--text-secondary);
+            border-color: var(--border-grid);
+        }
+
+        .btn-z-close:hover {
+            color: var(--paper-white);
+            border-color: var(--text-secondary);
+        }
+
+        /* Baskı Modu Gizleme */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #zReportPrintTarget, #zReportPrintTarget * {
+                visibility: visible;
+            }
+            #zReportPrintTarget {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 80mm;
+                padding: 5mm;
+                font-family: 'JetBrains Mono', monospace;
+                font-size: 11pt;
+                line-height: 1.4;
+                color: #000;
+                background: #fff;
+            }
+        }
     </style>
 </head>
 <body>
@@ -1047,6 +1382,13 @@
                 <div class="pos-summary-bar">
                     [KASA GÜNLÜK] S/B: <span id="posMono" class="pos-val">0</span> sf | RENKLİ: <span id="posColor" class="pos-val">0</span> sf | CİRO: <span id="posRevenue" class="pos-val highlight">₺0.00</span> <button type="button" id="btnResetPos" class="btn-terminal" title="Günlük kasayı sıfırla">[SIFIRLA]</button>
                 </div>
+            </div>
+
+            <!-- Kasa & Z-Raporu Butonu -->
+            <div class="telemetry-cell">
+                <button type="button" id="btnZReport" class="hw-btn" style="background: var(--signal-orange-dim); border-color: var(--signal-orange); color: var(--signal-orange); font-weight:700;" title="Gün sonu Z-Raporu, ciro ve detaylı fiş çıktısı">
+                    📊 KASA &amp; Z-RAPORU
+                </button>
             </div>
 
             <!-- Unit Price Matrix -->
@@ -1252,6 +1594,107 @@
     <!-- TOAST NOTIFICATIONS -->
     <div id="toastContainer" class="toast-stack"></div>
     <div id="toast-container" class="toast-stack" style="display:none;"></div>
+
+    <!-- Z-RAPORU & KASA MODAL PENCERESİ -->
+    <div id="zReportModal" style="display: none;">
+        <div class="z-modal-card">
+            <div class="z-modal-header">
+                <div class="z-header-left">
+                    <span class="z-header-code">ZEROPRINT KASASI // Z-RAPORU KONSOLU</span>
+                    <h2 class="z-header-title">GÜN SONU KASA &amp; Z-RAPORU</h2>
+                    <span id="zRepHeaderTime" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted);">Tarih: -- // Saat: --</span>
+                </div>
+                <div class="z-header-right">
+                    <span class="tech-spec-tag" style="border-color: rgba(16, 185, 129, 0.4); color: var(--phosphor-green); background: var(--phosphor-green-dim); display: flex; align-items: center; gap: 4px;">
+                        <span class="led-indicator" style="width:6px;height:6px;"></span>
+                        KASA AKTİF
+                    </span>
+                    <button type="button" id="btnZReportClose" class="hw-btn hw-btn-sm" style="font-size: 1rem; padding: 0 0.6rem;">&times;</button>
+                </div>
+            </div>
+
+            <!-- 3 Ana İstatistik Kartı -->
+            <div class="z-stats-grid">
+                <!-- 1. Toplam Ciro -->
+                <div class="z-stat-card">
+                    <span class="z-stat-label">1. TOPLAM CİRO</span>
+                    <div id="zStatRevenue" class="z-stat-val highlight">₺0.00</div>
+                    <div id="zStatPaymentBreakdown" class="z-stat-sub">Nakit: ₺0.00</div>
+                </div>
+
+                <!-- 2. Toplam İş -->
+                <div class="z-stat-card">
+                    <span class="z-stat-label">2. TOPLAM İŞ ADEDİ</span>
+                    <div class="z-stat-val"><span id="zStatJobs">0</span> <small style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">ADET</small></div>
+                    <div class="z-stat-sub">Tamamlanan Baskı İşleri</div>
+                </div>
+
+                <!-- 3. Toplam Yaprak -->
+                <div class="z-stat-card">
+                    <span class="z-stat-label">3. BASILAN YAPRAK</span>
+                    <div class="z-stat-val"><span id="zStatSheets">0</span> <small style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">YAPRAK</small></div>
+                    <div class="z-stat-sub">
+                        S/B: <strong id="zStatMonoSheets" style="color: var(--paper-white);">0</strong> (%<span id="zStatMonoPct">0</span>) | Renkli: <strong id="zStatColorSheets" style="color: var(--signal-orange);">0</strong> (%<span id="zStatColorPct">0</span>)
+                    </div>
+                    <div class="z-ratio-bar">
+                        <div id="zRatioFillMono" class="z-ratio-mono" style="width: 100%;"></div>
+                        <div id="zRatioFillColor" class="z-ratio-color" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Saatlik Baskı Yoğunluğu Grafiği (00:00 - 23:00) -->
+            <div>
+                <div class="z-section-title">
+                    <span>SAATLİK BASKI YOĞUNLUĞU GRAFİĞİ (00:00 - 23:00)</span>
+                    <span id="zChartPeakLabel" style="font-size: 0.65rem; color: var(--signal-orange);">ZİRVE: 0 İŞ</span>
+                </div>
+                <div class="z-chart-box">
+                    <div id="hourlyBarsGrid" class="hourly-bars-grid">
+                        <!-- 24 saat sütunları JS tarafından dinamik oluşturulur -->
+                    </div>
+                    <div class="hourly-labels-grid">
+                        <span>00:00</span>
+                        <span>04:00</span>
+                        <span>08:00</span>
+                        <span>12:00</span>
+                        <span>16:00</span>
+                        <span>20:00</span>
+                        <span>23:00</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Termal Fiş Dökümü Önizlemesi -->
+            <div>
+                <div class="z-section-title">
+                    <span>TERMAL YAZICI FİŞ DÖKÜMÜ ÖNİZLEMESİ</span>
+                    <span style="font-size: 0.65rem; color: var(--text-muted);">ESC/POS // 40 KOLON</span>
+                </div>
+                <div class="z-receipt-box">
+                    <pre id="zReceiptText" class="z-receipt-pre">Z-Raporu yükleniyor...</pre>
+                </div>
+            </div>
+
+            <!-- Alt Aksiyon Butonları -->
+            <div class="z-actions-bar">
+                <button type="button" id="btnPrintZReport" class="btn-z-action btn-z-print">
+                    🖨️ Z-RAPORU YAZDIR
+                </button>
+                <button type="button" id="btnExportCsv" class="btn-z-action btn-z-csv">
+                    📥 CSV İNDİR
+                </button>
+                <button type="button" id="btnZReportCancel" class="btn-z-action btn-z-close">
+                    ✖️ KAPAT
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Yazdırma için Termal Fiş Çıktı Alanı -->
+    <div id="zReportPrintTarget" style="display: none;">
+        <pre id="zReportPrintPre" style="font-family: monospace; white-space: pre-wrap; margin: 0;"></pre>
+    </div>
 
     <script>
         // =========================================================================
@@ -2009,6 +2452,7 @@
 
                 showToast(`${tag} yazdırıldı (${targetPrinter}) ve bellekten temizlendi`, "success");
                 fetchJobs();
+                fetchAccountingReport();
             } catch (err) {
                 showToast(`YAZDIRMA HATASI: ${err.message}`, "error");
                 if (btn) {
@@ -2060,8 +2504,10 @@
                         playNotificationSound();
                         showToast(`YENİ İŞ GELDİ: ${data.tag} (${data.filename})`, "success");
                         fetchJobs();
+                        fetchAccountingReport();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {
                         fetchJobs();
+                        fetchAccountingReport();
                     }
                 } catch (e) {
                     console.error("WS parse error:", e);
@@ -2084,6 +2530,178 @@
         const setupWebSocket = connectWebSocket;
 
         // =========================================================================
+        // Z-RAPORU & KASA YÖNETİMİ (RAM-ONLY ACCOUNTING INTEGRATION)
+        // =========================================================================
+        const btnZReport = document.getElementById("btnZReport");
+        const zReportModal = document.getElementById("zReportModal");
+        const btnZReportClose = document.getElementById("btnZReportClose");
+        const btnZReportCancel = document.getElementById("btnZReportCancel");
+        const btnPrintZReport = document.getElementById("btnPrintZReport");
+        const btnExportCsv = document.getElementById("btnExportCsv");
+
+        const zRepHeaderTime = document.getElementById("zRepHeaderTime");
+        const zStatRevenue = document.getElementById("zStatRevenue");
+        const zStatPaymentBreakdown = document.getElementById("zStatPaymentBreakdown");
+        const zStatJobs = document.getElementById("zStatJobs");
+        const zStatSheets = document.getElementById("zStatSheets");
+        const zStatMonoSheets = document.getElementById("zStatMonoSheets");
+        const zStatMonoPct = document.getElementById("zStatMonoPct");
+        const zStatColorSheets = document.getElementById("zStatColorSheets");
+        const zStatColorPct = document.getElementById("zStatColorPct");
+        const zRatioFillMono = document.getElementById("zRatioFillMono");
+        const zRatioFillColor = document.getElementById("zRatioFillColor");
+        const zChartPeakLabel = document.getElementById("zChartPeakLabel");
+        const hourlyBarsGrid = document.getElementById("hourlyBarsGrid");
+        const zReceiptText = document.getElementById("zReceiptText");
+        const zReportPrintTarget = document.getElementById("zReportPrintTarget");
+        const zReportPrintPre = document.getElementById("zReportPrintPre");
+
+        let cachedAccountingData = null;
+
+        async function fetchAccountingReport(openModalAfter = false) {
+            try {
+                const res = await fetch(`/api/kiosk/accounting/report?_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Cache-Control": "no-cache" }
+                });
+                if (!res.ok) throw new Error("Muhasebe raporu alınamadı");
+                const data = await res.json();
+                cachedAccountingData = data;
+
+                // Mini POS Telemetry barını da backend RAM verileriyle senkronize et
+                if (data.total_revenue !== undefined) {
+                    const elMono = document.getElementById("posMono");
+                    const elColor = document.getElementById("posColor");
+                    const elRevenue = document.getElementById("posRevenue");
+                    if (elMono) elMono.textContent = String(data.mono_sheets || 0);
+                    if (elColor) elColor.textContent = String(data.color_sheets || 0);
+                    if (elRevenue) elRevenue.textContent = `₺${Number(data.total_revenue || 0).toFixed(2)}`;
+                }
+
+                renderZReportModal(data);
+
+                if (openModalAfter && zReportModal) {
+                    zReportModal.style.display = "flex";
+                }
+            } catch (err) {
+                console.error("Accounting report fetch error:", err);
+            }
+        }
+
+        function renderZReportModal(data) {
+            if (!data) return;
+
+            const now = new Date();
+            const timeStr = now.toTimeString().split(" ")[0];
+            if (zRepHeaderTime) {
+                zRepHeaderTime.textContent = `Tarih: ${data.date || now.toISOString().split("T")[0]} // Saat: ${timeStr}`;
+            }
+
+            // 1. Ciro
+            const rev = Number(data.total_revenue || 0).toFixed(2);
+            if (zStatRevenue) zStatRevenue.textContent = `₺${rev}`;
+
+            if (zStatPaymentBreakdown) {
+                const pb = data.payment_breakdown || {};
+                const parts = Object.entries(pb).map(([k, v]) => `${k.toUpperCase()}: ₺${Number(v).toFixed(2)}`);
+                zStatPaymentBreakdown.textContent = parts.length > 0 ? parts.join(" | ") : "Nakit: ₺" + rev;
+            }
+
+            // 2. Toplam İş
+            if (zStatJobs) zStatJobs.textContent = String(data.total_jobs || 0);
+
+            // 3. Toplam Yaprak & Dağılım
+            const totalSheets = Number(data.total_sheets || 0);
+            const monoSheets = Number(data.mono_sheets || 0);
+            const colorSheets = Number(data.color_sheets || 0);
+            const monoPct = Number(data.mono_percent || 0).toFixed(1);
+            const colorPct = Number(data.color_percent || 0).toFixed(1);
+
+            if (zStatSheets) zStatSheets.textContent = String(totalSheets);
+            if (zStatMonoSheets) zStatMonoSheets.textContent = String(monoSheets);
+            if (zStatMonoPct) zStatMonoPct.textContent = monoPct;
+            if (zStatColorSheets) zStatColorSheets.textContent = String(colorSheets);
+            if (zStatColorPct) zStatColorPct.textContent = colorPct;
+
+            if (zRatioFillMono) zRatioFillMono.style.width = `${monoPct}%`;
+            if (zRatioFillColor) zRatioFillColor.style.width = `${colorPct}%`;
+
+            // Saatlik Dağılım Grafiği (00:00 - 23:00)
+            if (hourlyBarsGrid && Array.isArray(data.hourly_distribution)) {
+                hourlyBarsGrid.innerHTML = "";
+                const hours = data.hourly_distribution;
+                const maxJobs = Math.max(1, ...hours.map(h => Number(h.jobs || 0)));
+                if (zChartPeakLabel) zChartPeakLabel.textContent = `ZİRVE: ${maxJobs} İŞ / SAAT`;
+
+                hours.forEach(h => {
+                    const jobsCount = Number(h.jobs || 0);
+                    const sheetsCount = Number(h.sheets || 0);
+                    const revCount = Number(h.revenue || 0).toFixed(2);
+                    const hourStr = String(h.hour).padStart(2, "0") + ":00";
+
+                    const col = document.createElement("div");
+                    col.className = "hourly-bar-col";
+
+                    const pctHeight = jobsCount > 0 ? Math.max(8, Math.round((jobsCount / maxJobs) * 100)) : 3;
+
+                    col.innerHTML = `
+                        <div class="hourly-tooltip">${hourStr} &bull; ${jobsCount} İş &bull; ${sheetsCount} Yaprak &bull; ₺${revCount}</div>
+                        <div class="hourly-bar-fill ${jobsCount === 0 ? 'empty' : ''}" style="height: ${pctHeight}%;"></div>
+                    `;
+                    hourlyBarsGrid.appendChild(col);
+                });
+            }
+
+            // Termal Fiş Önizlemesi
+            if (zReceiptText) {
+                zReceiptText.textContent = data.receipt_text || "Kasa kaydı henüz oluşmadı.";
+            }
+        }
+
+        if (btnZReport) {
+            btnZReport.addEventListener("click", () => {
+                fetchAccountingReport(true);
+            });
+        }
+
+        if (btnZReportClose) {
+            btnZReportClose.addEventListener("click", () => {
+                if (zReportModal) zReportModal.style.display = "none";
+            });
+        }
+
+        if (btnZReportCancel) {
+            btnZReportCancel.addEventListener("click", () => {
+                if (zReportModal) zReportModal.style.display = "none";
+            });
+        }
+
+        if (zReportModal) {
+            zReportModal.addEventListener("click", (e) => {
+                if (e.target === zReportModal) {
+                    zReportModal.style.display = "none";
+                }
+            });
+        }
+
+        if (btnExportCsv) {
+            btnExportCsv.addEventListener("click", () => {
+                window.location.href = "/api/kiosk/accounting/export?format=csv";
+                showToast("Z-Raporu CSV olarak indiriliyor...", "success");
+            });
+        }
+
+        if (btnPrintZReport) {
+            btnPrintZReport.addEventListener("click", () => {
+                const text = cachedAccountingData ? cachedAccountingData.receipt_text : (zReceiptText ? zReceiptText.textContent : "");
+                if (zReportPrintPre && zReportPrintTarget) {
+                    zReportPrintPre.textContent = text;
+                    window.print();
+                }
+            });
+        }
+
+        // =========================================================================
         // BOOTSTRAP
         // =========================================================================
         window.addEventListener("DOMContentLoaded", async () => {
@@ -2092,10 +2710,12 @@
             await fetchQR();
             startQRCountdown();
             await fetchJobs();
+            await fetchAccountingReport();
             connectWebSocket();
 
-            // Resilient queue & TTL poll every 2s
+            // Resilient queue & accounting sync every 2s
             setInterval(fetchJobs, 2000);
+            setInterval(fetchAccountingReport, 10000);
         });
     </script>
 </body>

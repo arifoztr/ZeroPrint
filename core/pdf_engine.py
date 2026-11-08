@@ -335,15 +335,24 @@ def extract_pages(data: bytes | bytearray, page_range: str = "all") -> bytes:
         raise PdfPolicyError(f"Failed to extract PDF pages: {e}") from e
 
 
-def image_to_pdf_bytes(image_data: bytes | bytearray) -> bytes:
+def image_to_pdf_bytes(
+    image_data: bytes | bytearray,
+    filter_mode: str = "original",
+    crop_box: tuple | None = None,
+    rotation: int = 0,
+) -> bytes:
     """
-    Convert raw PNG or JPEG image bytes into a single-page A4 (595 x 842 pt) PDF in RAM.
+    Convert raw PNG, JPEG, or WebP image bytes into a single-page A4 (595 x 842 pt) PDF in RAM,
+    with optional CamScanner document enhancement, cropping, and rotation.
 
     Operates strictly in volatile memory (io.BytesIO / PyMuPDF stream) without writing
     any temporary files to disk.
 
     Args:
-        image_data: Raw image binary payload (PNG/JPEG).
+        image_data: Raw image binary payload (PNG/JPEG/WebP).
+        filter_mode: Document filter mode ('original', 'bw_binarize', 'grayscale', 'color_enhanced').
+        crop_box: Optional crop coordinates/proportions (left, top, right, bottom).
+        rotation: Clockwise rotation in degrees (0, 90, 180, 270).
 
     Returns:
         Bytes of the generated 1-page A4 PDF document.
@@ -362,6 +371,26 @@ def image_to_pdf_bytes(image_data: bytes | bytearray) -> bytes:
 
     if not raw_bytes:
         raise PdfPolicyError("Image data is empty (0 bytes)")
+
+    if (
+        filter_mode != "original"
+        or crop_box is not None
+        or rotation != 0
+        or (raw_bytes.startswith(b"RIFF") and b"WEBP" in raw_bytes[:16])
+    ):
+        try:
+            from core.image_scanner import enhance_document_image
+
+            raw_bytes = enhance_document_image(
+                raw_bytes,
+                filter_mode=filter_mode,
+                crop_box=crop_box,
+                rotation=rotation,
+            )
+        except ValueError as exc:
+            raise PdfPolicyError(f"Image enhancement failed: {exc}") from exc
+        except Exception as exc:
+            raise PdfPolicyError(f"Failed to process image: {exc}") from exc
 
     try:
         import pymupdf

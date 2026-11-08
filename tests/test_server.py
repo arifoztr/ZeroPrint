@@ -2517,3 +2517,57 @@ def test_frontend_duplex_preview_and_kiosk_pricing_elements() -> None:
     assert "sheetsPerCopy = colorPages + bwPages;" in kiosk_html
     assert "printedSheets = sheetsPerCopy * copiesCount;" in kiosk_html
     assert "totalFaces = facesPerCopy * copiesCount;" in kiosk_html
+
+
+def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
+    """Verify CamScanner toolbar in mobile/station and Z-Report modal console in kiosk."""
+    client, _, _ = make_test_environment()
+
+    # 1. Mobile interface checks
+    res_mobile = client.get("/client/mobile/index.html")
+    assert res_mobile.status_code == 200
+    m_html = res_mobile.text
+    assert 'id="camscanner-panel"' in m_html
+    assert 'data-filter="bw_binarize"' in m_html
+    assert 'data-filter="grayscale"' in m_html
+    assert 'data-filter="color_enhanced"' in m_html
+    assert 'data-filter="original"' in m_html
+    assert 'id="btn-rotate-img"' in m_html
+    assert 'id="btn-crop-open"' in m_html
+    assert 'id="crop-modal"' in m_html
+    assert 'formData.append("image_filter", selectedImageFilter);' in m_html
+    assert 'formData.append("rotation", String(selectedRotation));' in m_html
+    assert 'formData.append("crop_box", JSON.stringify(selectedCropBox));' in m_html
+
+    # 2. Station interface checks
+    res_station = client.get("/client/station/index.html")
+    assert res_station.status_code == 200
+    s_html = res_station.text
+    assert 'id="camscanner-panel"' in s_html
+    assert 'data-filter="bw_binarize"' in s_html
+    assert 'data-filter="grayscale"' in s_html
+    assert 'data-filter="color_enhanced"' in s_html
+    assert 'data-filter="original"' in s_html
+    assert 'id="btn-rotate-img"' in s_html
+    assert 'id="btn-crop-open"' in s_html
+    assert 'id="crop-modal"' in s_html
+    assert 'formData.append("image_filter", selectedImageFilter);' in s_html
+    assert 'formData.append("rotation", String(selectedRotation));' in s_html
+    assert 'formData.append("crop_box", JSON.stringify(selectedCropBox));' in s_html
+
+    # 3. Kiosk Z-Report interface checks
+    res_kiosk = client.get("/client/kiosk/index.html")
+    assert res_kiosk.status_code == 200
+    k_html = res_kiosk.text
+    assert 'id="btnZReport"' in k_html
+    assert "KASA &amp; Z-RAPORU" in k_html
+    assert 'id="zReportModal"' in k_html
+    assert 'id="zStatRevenue"' in k_html
+    assert 'id="zStatJobs"' in k_html
+    assert 'id="zStatSheets"' in k_html
+    assert 'id="hourlyBarsGrid"' in k_html
+    assert 'id="zReceiptText"' in k_html
+    assert 'id="btnPrintZReport"' in k_html
+    assert 'id="btnExportCsv"' in k_html
+    assert "/api/kiosk/accounting/report" in k_html
+    assert "/api/kiosk/accounting/export?format=csv" in k_html

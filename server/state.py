@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.accounting import AccountingStore, get_accounting_store
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
 from server.websocket import KioskConnectionManager
@@ -63,6 +64,7 @@ class AppState:
     job_clients: dict[str, str] = field(default_factory=dict)
     job_pages: dict[str, int | None] = field(default_factory=dict)
     public_base_url: str | None = field(default_factory=_default_public_base_url)
+    accounting: AccountingStore = field(default_factory=get_accounting_store)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
