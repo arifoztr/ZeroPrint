@@ -33,6 +33,7 @@ from core.pdf_engine import (
     MAX_PAGES,
     PdfPolicyError,
     analyze_pdf_color_pages,
+    apply_print_layout_in_ram,
     extract_pages,
     image_to_pdf_bytes,
     inspect_pdf,
@@ -694,3 +695,80 @@ class TestSmartColorEngine:
         assert fallback_res["color_pages"] == 2
         assert fallback_res["bw_pages"] == 0
         assert fallback_res["page_is_color"] == [True, True]
+
+
+class TestPrintLayoutInRam:
+    """Tests for apply_print_layout_in_ram (paper size, orientation, N-up)."""
+
+    def test_apply_print_layout_in_ram_fast_path(self) -> None:
+        """Default ('A4', 'auto', 1) returns identical bytes without re-encoding."""
+        original = _make_pdf(3)
+        res = apply_print_layout_in_ram(
+            original, paper_size="A4", orientation="auto", nup=1
+        )
+        assert res == original
+        assert res is original
+
+        # Check with bytearray and empty/default arguments
+        res_ba = apply_print_layout_in_ram(bytearray(original))
+        assert res_ba == original
+
+    def test_apply_print_layout_in_ram_nup_2_and_4(self) -> None:
+        """5-page PDF with nup=2 produces 3 landscape sheets; with nup=4 produces 2 portrait sheets; with A3 landscape produces 1191x842."""
+        import pymupdf
+
+        original_5 = _make_pdf(5, width=595, height=842)
+
+        # nup=2 produces 3 landscape sheets
+        out_nup2 = apply_print_layout_in_ram(
+            original_5, paper_size="A4", orientation="auto", nup=2
+        )
+        doc2 = pymupdf.open(stream=out_nup2, filetype="pdf")
+        try:
+            assert len(doc2) == 3
+            # In auto orientation with nup=2, sheet is landscape: width=842, height=595
+            assert round(doc2[0].rect.width) == 842
+            assert round(doc2[0].rect.height) == 595
+        finally:
+            doc2.close()
+
+        # nup=4 produces 2 portrait sheets
+        out_nup4 = apply_print_layout_in_ram(
+            original_5, paper_size="A4", orientation="auto", nup=4
+        )
+        doc4 = pymupdf.open(stream=out_nup4, filetype="pdf")
+        try:
+            assert len(doc4) == 2
+            # In auto orientation with nup=4, sheet is portrait: width=595, height=842
+            assert round(doc4[0].rect.width) == 595
+            assert round(doc4[0].rect.height) == 842
+        finally:
+            doc4.close()
+
+        # A3 landscape
+        out_a3_land = apply_print_layout_in_ram(
+            original_5, paper_size="A3", orientation="landscape", nup=1
+        )
+        doc_a3 = pymupdf.open(stream=out_a3_land, filetype="pdf")
+        try:
+            assert len(doc_a3) == 5
+            assert round(doc_a3[0].rect.width) == 1191
+            assert round(doc_a3[0].rect.height) == 842
+        finally:
+            doc_a3.close()
+
+    def test_apply_print_layout_invalid_params(self) -> None:
+        """Raises PdfPolicyError on invalid paper_size, orientation, or nup."""
+        valid_pdf = _make_pdf(2)
+
+        with pytest.raises(PdfPolicyError, match="Unsupported paper_size"):
+            apply_print_layout_in_ram(valid_pdf, paper_size="A5")
+
+        with pytest.raises(PdfPolicyError, match="Unsupported orientation"):
+            apply_print_layout_in_ram(valid_pdf, orientation="diagonal")
+
+        with pytest.raises(PdfPolicyError, match="Unsupported nup value"):
+            apply_print_layout_in_ram(valid_pdf, nup=3)
+
+        with pytest.raises(PdfPolicyError, match="empty"):
+            apply_print_layout_in_ram(b"")

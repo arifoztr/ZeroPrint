@@ -1713,10 +1713,18 @@
                     : pagesCount;
                 const printedSheets = printedPagesPerCopy * copiesCount;
 
-                const perCopyCost = (colorPages * priceColor) + (bwPages * priceBw);
+                const paperSize = (job.paper_size || "A4").toUpperCase();
+                const orientation = (job.orientation || "auto").toLowerCase();
+                const nup = parseInt(job.nup || 1, 10);
+                const paperMult = (paperSize === "A3") ? 2 : 1;
+
+                const effectivePriceColor = priceColor * paperMult;
+                const effectivePriceBw = priceBw * paperMult;
+
+                const perCopyCost = (colorPages * effectivePriceColor) + (bwPages * effectivePriceBw);
                 const totalPrice = (perCopyCost * copiesCount).toFixed(2);
 
-                const unitPrice = job.color ? priceColor : priceBw;
+                const unitPrice = job.color ? effectivePriceColor : effectivePriceBw;
                 let colorSpec = job.color ? "[RENKLİ]" : "[S/B]";
                 let colorChipClass = job.color ? "cmyk" : "mono";
                 let formulaHtml = `${printedSheets} &times; ₺${unitPrice.toFixed(2)}`;
@@ -1724,12 +1732,21 @@
                 if (job.color && colorPages > 0 && bwPages > 0) {
                     colorSpec = `[AKILLI RENK: ${colorPages} RENKLİ + ${bwPages} S/B]`;
                     colorChipClass = "cmyk";
-                    formulaHtml = `${colorPages * copiesCount}R×₺${priceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${priceBw.toFixed(2)}`;
+                    formulaHtml = `${colorPages * copiesCount}R×₺${effectivePriceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${effectivePriceBw.toFixed(2)}`;
                 } else if (job.color && colorPages === 0 && bwPages > 0) {
                     colorSpec = `[OTO S/B: ${bwPages} S/B]`;
                     colorChipClass = "mono";
-                    formulaHtml = `${printedSheets} &times; ₺${priceBw.toFixed(2)}`;
+                    formulaHtml = `${printedSheets} &times; ₺${effectivePriceBw.toFixed(2)}`;
                 }
+
+                const paperSpec = (paperSize === "A3") ? "[A3 ×2]" : "[A4]";
+                let orientSpec = "";
+                if (orientation === "portrait") {
+                    orientSpec = "[DİKEY]";
+                } else if (orientation === "landscape") {
+                    orientSpec = "[YATAY]";
+                }
+                const nupSpec = (nup > 1) ? `[1 KAĞIDA ${nup} SYF]` : "";
 
                 const duplexSpec = job.duplex ? "[2-YÜZ]" : "[1-YÜZ]";
                 const rangeSpec = job.page_range && job.page_range !== "all"
@@ -1764,6 +1781,9 @@
                         <div class="spool-specs-bar">
                             <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
                             <span class="spec-chip ${job.duplex ? 'duplex' : ''}">${duplexSpec}</span>
+                            <span class="spec-chip">${paperSpec}</span>
+                            ${orientSpec ? `<span class="spec-chip">${orientSpec}</span>` : ""}
+                            ${nupSpec ? `<span class="spec-chip">${nupSpec}</span>` : ""}
                             <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${printedSheets} YAPRAK]</span>
                             <span class="spec-chip">${rangeSpec}</span>
                         </div>
@@ -1930,8 +1950,11 @@
                 const jobPages = (targetJob && targetJob.pages) ? targetJob.pages : 1;
                 const jobCopies = (targetJob && targetJob.copies) ? targetJob.copies : 1;
 
-                const colorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
-                const monoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
+                const paperMult = (targetJob && (targetJob.paper_size || "").toUpperCase() === "A3") ? 2 : 1;
+                const baseColorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
+                const baseMonoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
+                const colorPrice = baseColorPrice * paperMult;
+                const monoPrice = baseMonoPrice * paperMult;
 
                 let jobColorPages = 0;
                 let jobBwPages = 0;

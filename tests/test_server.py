@@ -1864,3 +1864,215 @@ def test_multi_file_upload_smart_color_breakdown() -> None:
     assert range_data["color_pages"] == 1
     assert range_data["bw_pages"] == 2
     assert range_data["page_range"] == "2-4"
+
+
+def _create_4page_mixed_pdf() -> bytes:
+    """Create a 4-page PDF: Page 1 color, Page 2 bw, Page 3 bw, Page 4 blank."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=595, height=842)
+    p1.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(1, 0, 0), fill=(1, 0, 0))
+    p2 = doc.new_page(width=595, height=842)
+    p2.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.3, 0.3, 0.3))
+    p3 = doc.new_page(width=595, height=842)
+    p3.draw_rect(pymupdf.Rect(20, 20, 100, 100), color=(0, 0, 0), fill=(0.5, 0.5, 0.5))
+    doc.new_page(width=595, height=842)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return bytes(pdf_bytes)
+
+
+def test_upload_and_print_with_print_layout_options() -> None:
+    """Upload with paper_size='A3', orientation='landscape', nup=2 on 4-page mixed PDF verifies accounting, response, and printed PDF."""
+    import pymupdf
+
+    client, state, spooler = make_test_environment()
+    token = state.qr_manager.current_token()
+    ch = client.get("/api/challenge").json()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = _create_4page_mixed_pdf()
+
+    files = {"file": ("report_mixed.pdf", pdf_bytes, "application/pdf")}
+    data = {
+        "token": token,
+        "pow_challenge": ch["challenge"],
+        "pow_nonce": nonce,
+        "color": "true",
+        "page_range": "all",
+        "paper_size": "A3",
+        "orientation": "landscape",
+        "nup": "2",
+    }
+    upload_res = client.post("/api/upload", files=files, data=data)
+    assert upload_res.status_code == 200
+    res_data = upload_res.json()
+    assert res_data["paper_size"] == "A3"
+    assert res_data["orientation"] == "landscape"
+    assert res_data["nup"] == 2
+    assert res_data["color_pages"] == 1
+    assert res_data["bw_pages"] == 1
+    assert res_data["color_pages"] + res_data["bw_pages"] == 2
+
+    # Check /api/jobs
+    jobs_res = client.get("/api/jobs")
+    assert jobs_res.status_code == 200
+    jobs = jobs_res.json()
+    assert len(jobs) == 1
+    job_item = jobs[0]
+    assert job_item["paper_size"] == "A3"
+    assert job_item["orientation"] == "landscape"
+    assert job_item["nup"] == 2
+    assert job_item["color_pages"] == 1
+    assert job_item["bw_pages"] == 1
+
+    # Print the job
+    job_id = res_data["job_id"]
+    print_res = client.post(f"/api/jobs/{job_id}/print")
+    assert print_res.status_code == 200
+    assert print_res.json()["status"] == "printed"
+
+    # Verify mock spooler received the 2-sheet N-up PDF with A3 landscape dimensions
+    assert len(spooler.printed_pdf_jobs) == 1
+    (
+        _target_p,
+        _title,
+        printed_bytes,
+        _is_col,
+        _dpi,
+        _duplex,
+    ) = spooler.printed_pdf_jobs[0]
+    doc = pymupdf.open(stream=printed_bytes, filetype="pdf")
+    try:
+        assert len(doc) == 2  # 4 pages composited 2-up -> exactly 2 output sheets!
+        assert round(doc[0].rect.width) == 1191
+        assert round(doc[0].rect.height) == 842
+    finally:
+        doc.close()
+
+
+def test_upload_invalid_print_layout_params() -> None:
+    """Upload with invalid nup or paper_size returns HTTP 400."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    pdf_bytes = create_valid_pdf_bytes(1)
+
+    # Invalid nup = 3
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    res_nup3 = client.post(
+        "/api/upload",
+        files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch1["challenge"],
+            "pow_nonce": nonce1,
+            "nup": "3",
+        },
+    )
+    assert res_nup3.status_code == 400
+    assert "Unsupported nup value" in res_nup3.json()["detail"]
+
+    # Invalid paper_size = A5
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res_a5 = client.post(
+        "/api/upload",
+        files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+            "paper_size": "A5",
+        },
+    )
+    assert res_a5.status_code == 400
+    assert "Unsupported paper_size" in res_a5.json()["detail"]
+
+    # Invalid orientation = diagonal
+    ch3 = client.get("/api/challenge").json()
+    nonce3 = solve_pow(ch3["challenge"], ch3["difficulty"])
+    res_orient = client.post(
+        "/api/upload",
+        files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch3["challenge"],
+            "pow_nonce": nonce3,
+            "orientation": "diagonal",
+        },
+    )
+    assert res_orient.status_code == 400
+    assert "Unsupported orientation" in res_orient.json()["detail"]
+
+
+def test_upload_nup_color_false_divides_bw_pages() -> None:
+    """When color=False, N-up (2 or 4) properly chunks/divides bw_pages into physical sheets."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+    pdf_8pages = create_valid_pdf_bytes(8)
+
+    # 8 pages, color=False, nup=2 -> color_pages = 0, bw_pages = 4
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    res_nup2 = client.post(
+        "/api/upload",
+        files={"file": ("lecture_8p.pdf", pdf_8pages, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch1["challenge"],
+            "pow_nonce": nonce1,
+            "color": "false",
+            "page_range": "all",
+            "nup": "2",
+        },
+    )
+    assert res_nup2.status_code == 200
+    data2 = res_nup2.json()
+    assert data2["color_pages"] == 0
+    assert data2["bw_pages"] == 4
+    assert data2["nup"] == 2
+    client.delete(f"/api/jobs/{data2['job_id']}")
+
+    # 8 pages, color=False, nup=4 -> color_pages = 0, bw_pages = 2
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res_nup4 = client.post(
+        "/api/upload",
+        files={"file": ("lecture_8p.pdf", pdf_8pages, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+            "color": "false",
+            "page_range": "all",
+            "nup": "4",
+        },
+    )
+    assert res_nup4.status_code == 200
+    data4 = res_nup4.json()
+    assert data4["color_pages"] == 0
+    assert data4["bw_pages"] == 2
+    assert data4["nup"] == 4
+    client.delete(f"/api/jobs/{data4['job_id']}")
+
+    # 7 pages (odd count), color=False, nup=2 -> ceil(7/2) = 4 physical sheets
+    pdf_7pages = create_valid_pdf_bytes(7)
+    ch3 = client.get("/api/challenge").json()
+    nonce3 = solve_pow(ch3["challenge"], ch3["difficulty"])
+    res_nup2_odd = client.post(
+        "/api/upload",
+        files={"file": ("lecture_7p.pdf", pdf_7pages, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch3["challenge"],
+            "pow_nonce": nonce3,
+            "color": "false",
+            "page_range": "all",
+            "nup": "2",
+        },
+    )
+    assert res_nup2_odd.status_code == 200
+    data7 = res_nup2_odd.json()
+    assert data7["color_pages"] == 0
+    assert data7["bw_pages"] == 4

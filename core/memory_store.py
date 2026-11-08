@@ -32,6 +32,9 @@ class PrintJob:
     color_pages: int = 0
     bw_pages: int = 0
     pages: int | None = None
+    paper_size: str = "A4"
+    orientation: str = "auto"
+    nup: int = 1
 
     def shred(self) -> None:
         """
@@ -96,6 +99,9 @@ class EphemeralMemoryStore:
         duplex: bool = False,
         color_pages: int = 0,
         bw_pages: int = 0,
+        paper_size: str = "A4",
+        orientation: str = "auto",
+        nup: int = 1,
     ) -> PrintJob:
         """
         Stores a new print job in volatile RAM memory.
@@ -111,6 +117,9 @@ class EphemeralMemoryStore:
             duplex: Double-sided (duplex) printing requested (default False).
             color_pages: Count of color pages detected/assigned (default 0).
             bw_pages: Count of black & white pages detected/assigned (default 0).
+            paper_size: Target paper format ('A4' or 'A3', default 'A4').
+            orientation: Orientation ('auto', 'portrait', 'landscape', default 'auto').
+            nup: Handout pages per sheet (1, 2, or 4, default 1).
 
         Returns:
             The created PrintJob instance.
@@ -134,6 +143,9 @@ class EphemeralMemoryStore:
                 duplex=duplex,
                 color_pages=color_pages,
                 bw_pages=bw_pages,
+                paper_size=paper_size,
+                orientation=orientation,
+                nup=nup,
             )
             self._jobs[job_id] = job
             return job

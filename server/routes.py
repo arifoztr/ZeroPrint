@@ -136,6 +136,9 @@ async def upload_document(
     color: bool = Form(False),
     duplex: bool = Form(False),
     page_range: str = Form("all"),
+    paper_size: str = Form("A4"),
+    orientation: str = Form("auto"),
+    nup: int = Form(1),
 ) -> dict[str, Any]:
     """Accept and validate uploaded print document(s) entirely in volatile RAM."""
     state = get_state()
@@ -158,6 +161,24 @@ async def upload_document(
 
     if copies < 1 or copies > 99:
         raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    norm_paper_size = (paper_size or "A4").upper().strip()
+    norm_orientation = (orientation or "auto").lower().strip()
+    try:
+        norm_nup = int(nup or 1)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
+
+    if norm_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported paper_size: {paper_size}"
+        )
+    if norm_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported orientation: {orientation}"
+        )
+    if norm_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
 
     # 3. Retrieve and read file(s) with a hard 30MB combined cap
     form = await request.form()
@@ -362,12 +383,23 @@ async def upload_document(
 
             selected_indices = parse_page_range(page_range, pages or 1)
             if not color:
-                color_pages = 0
-                bw_pages = len(selected_indices)
+                page_is_color = [False] * len(selected_indices)
             else:
                 analysis = analyze_pdf_color_pages(data, page_indices=selected_indices)
-                color_pages = int(analysis["color_pages"])
-                bw_pages = int(analysis["bw_pages"])
+                page_is_color = analysis.get(
+                    "page_is_color", [True] * len(selected_indices)
+                )
+
+            color_sheets = 0
+            bw_sheets = 0
+            for c_idx in range(0, len(page_is_color), norm_nup):
+                chunk = page_is_color[c_idx : c_idx + norm_nup]
+                if color and any(chunk):
+                    color_sheets += 1
+                else:
+                    bw_sheets += 1
+            color_pages = color_sheets
+            bw_pages = bw_sheets
         elif file_type in ("png", "jpg", "jpeg"):
             from core.pdf_engine import is_image_color
 
@@ -379,11 +411,12 @@ async def upload_document(
                 color_pages = 1 if is_col else 0
                 bw_pages = 0 if is_col else 1
         else:
+            total_sheets = ((pages or 1) + norm_nup - 1) // norm_nup
             if not color:
                 color_pages = 0
-                bw_pages = pages or 1
+                bw_pages = total_sheets
             else:
-                color_pages = pages or 1
+                color_pages = total_sheets
                 bw_pages = 0
 
         # 7. Store in ephemeral volatile memory
@@ -397,6 +430,9 @@ async def upload_document(
             duplex=duplex,
             color_pages=color_pages,
             bw_pages=bw_pages,
+            paper_size=norm_paper_size,
+            orientation=norm_orientation,
+            nup=norm_nup,
         )
         job.pages = pages
         state.job_pages[job.job_id] = pages
@@ -416,6 +452,9 @@ async def upload_document(
                 "color_pages": job.color_pages,
                 "bw_pages": job.bw_pages,
                 "page_range": job.page_range,
+                "paper_size": job.paper_size,
+                "orientation": job.orientation,
+                "nup": job.nup,
             }
         )
 
@@ -426,6 +465,9 @@ async def upload_document(
             "color_pages": job.color_pages,
             "bw_pages": job.bw_pages,
             "page_range": job.page_range,
+            "paper_size": job.paper_size,
+            "orientation": job.orientation,
+            "nup": job.nup,
         }
 
     except Exception:
@@ -482,6 +524,9 @@ async def list_jobs() -> list[dict[str, Any]]:
                 "color_pages": getattr(job, "color_pages", 0),
                 "bw_pages": getattr(job, "bw_pages", 0),
                 "page_range": getattr(job, "page_range", "all"),
+                "paper_size": getattr(job, "paper_size", "A4"),
+                "orientation": getattr(job, "orientation", "auto"),
+                "nup": getattr(job, "nup", 1),
             }
         )
     return result
@@ -525,9 +570,15 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
         )
         if is_pdf:
             try:
-                from core.pdf_engine import extract_pages
+                from core.pdf_engine import apply_print_layout_in_ram, extract_pages
 
                 print_bytes = extract_pages(payload_bytes, page_range=page_range)
+                print_bytes = apply_print_layout_in_ram(
+                    print_bytes,
+                    paper_size=getattr(job, "paper_size", "A4"),
+                    orientation=getattr(job, "orientation", "auto"),
+                    nup=getattr(job, "nup", 1),
+                )
             except Exception as exc:
                 logger.error(
                     "PDF page extraction failed for job %s: %s",
@@ -545,9 +596,15 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                     duplex=bool(getattr(job, "duplex", False)),
                 )
         elif file_type in ("png", "jpg", "jpeg"):
-            from core.pdf_engine import image_to_pdf_bytes
+            from core.pdf_engine import apply_print_layout_in_ram, image_to_pdf_bytes
 
             pdf_bytes = image_to_pdf_bytes(payload_bytes)
+            pdf_bytes = apply_print_layout_in_ram(
+                pdf_bytes,
+                paper_size=getattr(job, "paper_size", "A4"),
+                orientation=getattr(job, "orientation", "auto"),
+                nup=getattr(job, "nup", 1),
+            )
             for _ in range(copies):
                 state.spooler.print_pdf(
                     target_printer,

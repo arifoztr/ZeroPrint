@@ -300,6 +300,10 @@
             gap: 0.5rem;
         }
 
+        .toggle-group.cols-3 {
+            grid-template-columns: 1fr 1fr 1fr;
+        }
+
         .toggle-btn {
             background: var(--bg-base);
             border: 1px solid var(--border);
@@ -616,6 +620,38 @@
                 </label>
                 <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
             </div>
+
+            <div class="form-group">
+                <label class="form-label">
+                    <span>KAĞIT BOYUTU</span>
+                </label>
+                <div class="toggle-group">
+                    <button type="button" class="toggle-btn active" id="btn-paper-a4">A4</button>
+                    <button type="button" class="toggle-btn" id="btn-paper-a3">A3</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">
+                    <span>YÖNLENDİRME</span>
+                </label>
+                <div class="toggle-group cols-3">
+                    <button type="button" class="toggle-btn active" id="btn-orient-auto">Otomatik</button>
+                    <button type="button" class="toggle-btn" id="btn-orient-portrait">Dikey</button>
+                    <button type="button" class="toggle-btn" id="btn-orient-landscape">Yatay</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">
+                    <span>1 KAĞIDA SAYFA (HANDOUT)</span>
+                </label>
+                <div class="toggle-group cols-3">
+                    <button type="button" class="toggle-btn active" id="btn-nup-1">1 Sayfa</button>
+                    <button type="button" class="toggle-btn" id="btn-nup-2">2 Sayfa</button>
+                    <button type="button" class="toggle-btn" id="btn-nup-4">4 Sayfa</button>
+                </div>
+            </div>
         </div>
 
         <button type="button" id="btn-submit" class="btn-submit" disabled>
@@ -745,6 +781,9 @@
         let copies = 1;
         let isColor = false;
         let isDuplex = true;
+        let selectedPaperSize = "A4";
+        let selectedOrientation = "auto";
+        let selectedNup = 1;
         let countdownTimer = null;
 
         // Elements
@@ -759,6 +798,14 @@
         const btnColorColor = document.getElementById("btn-color-color");
         const btnDuplexSingle = document.getElementById("btn-duplex-single");
         const btnDuplexDouble = document.getElementById("btn-duplex-double");
+        const btnPaperA4 = document.getElementById("btn-paper-a4");
+        const btnPaperA3 = document.getElementById("btn-paper-a3");
+        const btnOrientAuto = document.getElementById("btn-orient-auto");
+        const btnOrientPortrait = document.getElementById("btn-orient-portrait");
+        const btnOrientLandscape = document.getElementById("btn-orient-landscape");
+        const btnNup1 = document.getElementById("btn-nup-1");
+        const btnNup2 = document.getElementById("btn-nup-2");
+        const btnNup4 = document.getElementById("btn-nup-4");
         const pageRangeInput = document.getElementById("page-range-input");
         const btnSubmit = document.getElementById("btn-submit");
         const uploadView = document.getElementById("upload-view");
@@ -881,6 +928,58 @@
             btnDuplexSingle.classList.remove("active");
         });
 
+        // Paper Size toggles
+        btnPaperA4.addEventListener("click", () => {
+            selectedPaperSize = "A4";
+            btnPaperA4.classList.add("active");
+            btnPaperA3.classList.remove("active");
+        });
+        btnPaperA3.addEventListener("click", () => {
+            selectedPaperSize = "A3";
+            btnPaperA3.classList.add("active");
+            btnPaperA4.classList.remove("active");
+        });
+
+        // Orientation toggles
+        btnOrientAuto.addEventListener("click", () => {
+            selectedOrientation = "auto";
+            btnOrientAuto.classList.add("active");
+            btnOrientPortrait.classList.remove("active");
+            btnOrientLandscape.classList.remove("active");
+        });
+        btnOrientPortrait.addEventListener("click", () => {
+            selectedOrientation = "portrait";
+            btnOrientPortrait.classList.add("active");
+            btnOrientAuto.classList.remove("active");
+            btnOrientLandscape.classList.remove("active");
+        });
+        btnOrientLandscape.addEventListener("click", () => {
+            selectedOrientation = "landscape";
+            btnOrientLandscape.classList.add("active");
+            btnOrientAuto.classList.remove("active");
+            btnOrientPortrait.classList.remove("active");
+        });
+
+        // Handout N-up toggles
+        btnNup1.addEventListener("click", () => {
+            selectedNup = 1;
+            btnNup1.classList.add("active");
+            btnNup2.classList.remove("active");
+            btnNup4.classList.remove("active");
+        });
+        btnNup2.addEventListener("click", () => {
+            selectedNup = 2;
+            btnNup2.classList.add("active");
+            btnNup1.classList.remove("active");
+            btnNup4.classList.remove("active");
+        });
+        btnNup4.addEventListener("click", () => {
+            selectedNup = 4;
+            btnNup4.classList.add("active");
+            btnNup1.classList.remove("active");
+            btnNup2.classList.remove("active");
+        });
+
         // Submit Flow
         btnSubmit.addEventListener("click", async () => {
             if (!selectedFiles || selectedFiles.length === 0) return;
@@ -922,6 +1021,9 @@
                 formData.append("color", isColor);
                 formData.append("duplex", isDuplex);
                 formData.append("page_range", pageRangeInput.value.trim() || "all");
+                formData.append("paper_size", selectedPaperSize);
+                formData.append("orientation", selectedOrientation);
+                formData.append("nup", String(selectedNup));
 
                 const upRes = await fetch("/api/upload", {
                     method: "POST",
@@ -976,6 +1078,17 @@
             isDuplex = true;
             btnDuplexDouble.classList.add("active");
             btnDuplexSingle.classList.remove("active");
+            selectedPaperSize = "A4";
+            btnPaperA4.classList.add("active");
+            btnPaperA3.classList.remove("active");
+            selectedOrientation = "auto";
+            btnOrientAuto.classList.add("active");
+            btnOrientPortrait.classList.remove("active");
+            btnOrientLandscape.classList.remove("active");
+            selectedNup = 1;
+            btnNup1.classList.add("active");
+            btnNup2.classList.remove("active");
+            btnNup4.classList.remove("active");
             pageRangeInput.value = "all";
             btnSubmit.disabled = true;
             resultView.style.display = "none";

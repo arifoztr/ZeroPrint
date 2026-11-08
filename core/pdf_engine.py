@@ -482,6 +482,143 @@ def merge_documents_in_ram(
         doc.close()
 
 
+def apply_print_layout_in_ram(
+    pdf_data: bytes | bytearray,
+    paper_size: str = "A4",
+    orientation: str = "auto",
+    nup: int = 1,
+) -> bytes:
+    """
+    Apply zero-trace in-RAM page layout transformations: Paper Size (A4/A3),
+    Orientation (Auto/Portrait/Landscape), and Handout N-up (1/2/4 pages per sheet).
+
+    Args:
+        pdf_data: Raw input PDF bytes or bytearray.
+        paper_size: Output paper format ('A4' or 'A3').
+        orientation: Target orientation ('auto', 'portrait', 'landscape').
+        nup: Number of pages to composite per output sheet (1, 2, or 4).
+
+    Returns:
+        Bytes of the transformed PDF document.
+
+    Raises:
+        PdfPolicyError: On invalid parameters or corrupt/unparsable input PDF.
+    """
+    if isinstance(pdf_data, (bytearray, memoryview)):
+        raw_bytes = bytes(pdf_data)
+    elif isinstance(pdf_data, bytes):
+        raw_bytes = pdf_data
+    else:
+        raise PdfPolicyError(
+            f"PDF data must be bytes or bytearray, got {type(pdf_data).__name__}"
+        )
+
+    if not raw_bytes:
+        raise PdfPolicyError("PDF data is empty (0 bytes)")
+
+    norm_paper_size = (paper_size or "A4").upper().strip()
+    norm_orientation = (orientation or "auto").lower().strip()
+    try:
+        norm_nup = int(nup or 1)
+    except (ValueError, TypeError) as exc:
+        raise PdfPolicyError(f"Unsupported nup value: {nup}") from exc
+
+    if norm_paper_size not in {"A4", "A3"}:
+        raise PdfPolicyError(f"Unsupported paper_size: {paper_size}")
+    if norm_orientation not in {"auto", "portrait", "landscape"}:
+        raise PdfPolicyError(f"Unsupported orientation: {orientation}")
+    if norm_nup not in {1, 2, 4}:
+        raise PdfPolicyError(f"Unsupported nup value: {norm_nup}")
+
+    # Fast-path: default A4 auto 1-up retains byte-for-byte identity
+    if norm_paper_size == "A4" and norm_orientation == "auto" and norm_nup == 1:
+        return raw_bytes
+
+    import pymupdf
+
+    src_doc = None
+    out_doc = None
+    try:
+        try:
+            src_doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        except Exception as e:
+            raise PdfPolicyError(f"Failed to open source PDF: {e}") from e
+
+        total_src_pages = len(src_doc)
+        if total_src_pages == 0:
+            raise PdfPolicyError("PDF contains 0 pages")
+
+        out_doc = pymupdf.open()
+
+        base_w, base_h = (842.0, 1191.0) if norm_paper_size == "A3" else (595.0, 842.0)
+
+        if norm_orientation == "landscape":
+            sheet_w, sheet_h = max(base_w, base_h), min(base_w, base_h)
+        elif norm_orientation == "portrait":
+            sheet_w, sheet_h = min(base_w, base_h), max(base_w, base_h)
+        else:  # "auto"
+            if norm_nup == 2:
+                sheet_w, sheet_h = max(base_w, base_h), min(base_w, base_h)
+            else:
+                sheet_w, sheet_h = min(base_w, base_h), max(base_w, base_h)
+
+        pad = 12.0
+        if norm_nup == 1:
+            cell_rects = [pymupdf.Rect(0, 0, sheet_w, sheet_h)]
+        elif norm_nup == 2:
+            if sheet_w >= sheet_h:
+                col_w = (sheet_w - 3 * pad) / 2.0
+                cell_h = sheet_h - 2 * pad
+                cell_rects = [
+                    pymupdf.Rect(pad, pad, pad + col_w, pad + cell_h),
+                    pymupdf.Rect(2 * pad + col_w, pad, sheet_w - pad, pad + cell_h),
+                ]
+            else:
+                cell_w = sheet_w - 2 * pad
+                row_h = (sheet_h - 3 * pad) / 2.0
+                cell_rects = [
+                    pymupdf.Rect(pad, pad, pad + cell_w, pad + row_h),
+                    pymupdf.Rect(pad, 2 * pad + row_h, pad + cell_w, sheet_h - pad),
+                ]
+        else:  # norm_nup == 4
+            col_w = (sheet_w - 3 * pad) / 2.0
+            row_h = (sheet_h - 3 * pad) / 2.0
+            cell_rects = [
+                pymupdf.Rect(pad, pad, pad + col_w, pad + row_h),
+                pymupdf.Rect(2 * pad + col_w, pad, sheet_w - pad, pad + row_h),
+                pymupdf.Rect(pad, 2 * pad + row_h, pad + col_w, sheet_h - pad),
+                pymupdf.Rect(
+                    2 * pad + col_w, 2 * pad + row_h, sheet_w - pad, sheet_h - pad
+                ),
+            ]
+
+        for start_idx in range(0, total_src_pages, norm_nup):
+            out_page = out_doc.new_page(width=sheet_w, height=sheet_h)
+            for i in range(norm_nup):
+                page_idx = start_idx + i
+                if page_idx >= total_src_pages:
+                    break
+                out_page.show_pdf_page(
+                    cell_rects[i],
+                    src_doc,
+                    page_idx,
+                    keep_proportion=True,
+                )
+
+        return bytes(out_doc.tobytes())
+    finally:
+        if src_doc is not None:
+            try:
+                src_doc.close()
+            except Exception:
+                pass
+        if out_doc is not None:
+            try:
+                out_doc.close()
+            except Exception:
+                pass
+
+
 def is_image_color(
     image_data: bytes | bytearray,
     saturation_threshold: int = 15,
