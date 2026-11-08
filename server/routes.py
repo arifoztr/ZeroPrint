@@ -325,6 +325,7 @@ async def preview_document(
     file: UploadFile | None = File(None),
     token: str = Form(...),
     color: bool = Form(False),
+    duplex: bool = Form(False),
     page_range: str = Form("all"),
     paper_size: str = Form("A4"),
     orientation: str = Form("auto"),
@@ -371,8 +372,11 @@ async def preview_document(
     )
 
     # 5. Compute color/bw sheet breakdown
+    sides_per_sheet = 2 if duplex else 1
+    sheet_capacity = norm_nup * sides_per_sheet
     color_pages = 0
     bw_pages = 0
+    total_faces = 1
     if file_type == "pdf":
         from core.pdf_engine import (
             analyze_pdf_color_pages,
@@ -383,6 +387,7 @@ async def preview_document(
         )
 
         selected_indices = parse_page_range(page_range, pages or 1)
+        total_faces = (len(selected_indices) + norm_nup - 1) // norm_nup
         if not color:
             page_is_color = [False] * len(selected_indices)
         else:
@@ -393,8 +398,8 @@ async def preview_document(
 
         color_sheets = 0
         bw_sheets = 0
-        for c_idx in range(0, len(page_is_color), norm_nup):
-            chunk = page_is_color[c_idx : c_idx + norm_nup]
+        for c_idx in range(0, len(page_is_color), sheet_capacity):
+            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
             if color and any(chunk):
                 color_sheets += 1
             else:
@@ -412,6 +417,7 @@ async def preview_document(
             render_pdf_preview_base64,
         )
 
+        total_faces = 1
         if not color:
             color_pages = 0
             bw_pages = 1
@@ -428,7 +434,8 @@ async def preview_document(
             render_pdf_preview_base64,
         )
 
-        total_sheets = ((pages or 1) + norm_nup - 1) // norm_nup
+        total_faces = ((pages or 1) + norm_nup - 1) // norm_nup
+        total_sheets = ((pages or 1) + sheet_capacity - 1) // sheet_capacity
         if not color:
             color_pages = 0
             bw_pages = total_sheets
@@ -455,12 +462,14 @@ async def preview_document(
 
     return {
         "total_document_pages": pages,
+        "total_faces": total_faces,
         "total_sheets": color_pages + bw_pages,
         "color_pages": color_pages,
         "bw_pages": bw_pages,
         "paper_size": norm_paper_size,
         "orientation": norm_orientation,
         "nup": norm_nup,
+        "duplex": duplex,
         "previews": previews,
     }
 
@@ -538,12 +547,16 @@ async def upload_document(
         )
 
         # Compute selected_indices and smart color / bw pages breakdown
+        sides_per_sheet = 2 if duplex else 1
+        sheet_capacity = norm_nup * sides_per_sheet
         color_pages = 0
         bw_pages = 0
+        total_faces = 1
         if file_type == "pdf":
             from core.pdf_engine import analyze_pdf_color_pages, parse_page_range
 
             selected_indices = parse_page_range(page_range, pages or 1)
+            total_faces = (len(selected_indices) + norm_nup - 1) // norm_nup
             if not color:
                 page_is_color = [False] * len(selected_indices)
             else:
@@ -554,8 +567,8 @@ async def upload_document(
 
             color_sheets = 0
             bw_sheets = 0
-            for c_idx in range(0, len(page_is_color), norm_nup):
-                chunk = page_is_color[c_idx : c_idx + norm_nup]
+            for c_idx in range(0, len(page_is_color), sheet_capacity):
+                chunk = page_is_color[c_idx : c_idx + sheet_capacity]
                 if color and any(chunk):
                     color_sheets += 1
                 else:
@@ -565,6 +578,7 @@ async def upload_document(
         elif file_type in ("png", "jpg", "jpeg"):
             from core.pdf_engine import is_image_color
 
+            total_faces = 1
             if not color:
                 color_pages = 0
                 bw_pages = 1
@@ -573,7 +587,8 @@ async def upload_document(
                 color_pages = 1 if is_col else 0
                 bw_pages = 0 if is_col else 1
         else:
-            total_sheets = ((pages or 1) + norm_nup - 1) // norm_nup
+            total_faces = ((pages or 1) + norm_nup - 1) // norm_nup
+            total_sheets = ((pages or 1) + sheet_capacity - 1) // sheet_capacity
             if not color:
                 color_pages = 0
                 bw_pages = total_sheets
@@ -595,6 +610,7 @@ async def upload_document(
             paper_size=norm_paper_size,
             orientation=norm_orientation,
             nup=norm_nup,
+            total_faces=total_faces,
         )
         job.pages = pages
         state.job_pages[job.job_id] = pages
@@ -613,6 +629,8 @@ async def upload_document(
                 "job_id": job.job_id,
                 "color_pages": job.color_pages,
                 "bw_pages": job.bw_pages,
+                "total_faces": getattr(job, "total_faces", total_faces),
+                "total_sheets": job.color_pages + job.bw_pages,
                 "page_range": job.page_range,
                 "paper_size": job.paper_size,
                 "orientation": job.orientation,
@@ -624,8 +642,14 @@ async def upload_document(
         return {
             "job_id": job.job_id,
             "tag": job.tag,
+            "pages": pages,
             "color_pages": job.color_pages,
             "bw_pages": job.bw_pages,
+            "total_faces": total_faces,
+            "total_sheets": job.color_pages + job.bw_pages,
+            "copies": copies,
+            "color": color,
+            "duplex": duplex,
             "page_range": job.page_range,
             "paper_size": job.paper_size,
             "orientation": job.orientation,
@@ -685,6 +709,9 @@ async def list_jobs() -> list[dict[str, Any]]:
                 "age": max(0, int(now - job.created_at)),
                 "color_pages": getattr(job, "color_pages", 0),
                 "bw_pages": getattr(job, "bw_pages", 0),
+                "total_faces": getattr(job, "total_faces", 0),
+                "total_sheets": getattr(job, "color_pages", 0)
+                + getattr(job, "bw_pages", 0),
                 "page_range": getattr(job, "page_range", "all"),
                 "paper_size": getattr(job, "paper_size", "A4"),
                 "orientation": getattr(job, "orientation", "auto"),

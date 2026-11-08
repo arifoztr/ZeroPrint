@@ -1701,21 +1701,38 @@
 
                 const pagesCount = job.pages || 1;
                 const copiesCount = job.copies || 1;
-                const totalSheets = pagesCount * copiesCount;
                 const pagesLabel = job.pages ? `${pagesCount} SYF` : "BELİRSİZ";
 
-                const hasSmartColor = Boolean(job.color) && (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
-                const colorPages = hasSmartColor ? (job.color_pages || 0) : (job.color ? pagesCount : 0);
-                const bwPages = hasSmartColor ? (job.bw_pages || 0) : (job.color ? 0 : ((typeof job.bw_pages === "number" && job.bw_pages > 0) ? job.bw_pages : pagesCount));
+                const nup = parseInt(job.nup || 1, 10);
+                const rawFacesPerCopy = Math.ceil(pagesCount / nup);
+                const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2) : rawFacesPerCopy;
 
-                const printedPagesPerCopy = (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0)
-                    ? ((job.color_pages || 0) + (job.bw_pages || 0))
-                    : pagesCount;
-                const printedSheets = printedPagesPerCopy * copiesCount;
+                const hasBackendBreakdown = (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
+
+                let colorPages = 0;
+                let bwPages = 0;
+
+                if (hasBackendBreakdown) {
+                    colorPages = job.color_pages || 0;
+                    bwPages = job.bw_pages || 0;
+                } else if (job.color) {
+                    colorPages = fallbackSheetsPerCopy;
+                    bwPages = 0;
+                } else {
+                    colorPages = 0;
+                    bwPages = fallbackSheetsPerCopy;
+                }
+
+                const sheetsPerCopy = colorPages + bwPages;
+                const printedSheets = sheetsPerCopy * copiesCount;
+
+                const facesPerCopy = (typeof job.total_faces === "number" && job.total_faces > 0)
+                    ? job.total_faces
+                    : (job.duplex ? Math.min(rawFacesPerCopy, sheetsPerCopy * 2) : rawFacesPerCopy);
+                const totalFaces = facesPerCopy * copiesCount;
 
                 const paperSize = (job.paper_size || "A4").toUpperCase();
                 const orientation = (job.orientation || "auto").toLowerCase();
-                const nup = parseInt(job.nup || 1, 10);
                 const paperMult = (paperSize === "A3") ? 2 : 1;
 
                 const effectivePriceColor = priceColor * paperMult;
@@ -1784,7 +1801,7 @@
                             <span class="spec-chip">${paperSpec}</span>
                             ${orientSpec ? `<span class="spec-chip">${orientSpec}</span>` : ""}
                             ${nupSpec ? `<span class="spec-chip">${nupSpec}</span>` : ""}
-                            <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${printedSheets} YAPRAK]</span>
+                            <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${printedSheets} YAPRAK${job.duplex ? ` (${totalFaces} YÜZ)` : ""}]</span>
                             <span class="spec-chip">${rangeSpec}</span>
                         </div>
                     </div>
@@ -1949,6 +1966,10 @@
                 // Update Mini POS telemetry
                 const jobPages = (targetJob && targetJob.pages) ? targetJob.pages : 1;
                 const jobCopies = (targetJob && targetJob.copies) ? targetJob.copies : 1;
+                const jobNup = parseInt((targetJob && targetJob.nup) || 1, 10);
+                const jobFaces = (targetJob && typeof targetJob.total_faces === "number" && targetJob.total_faces > 0)
+                    ? targetJob.total_faces
+                    : Math.ceil(jobPages / jobNup);
 
                 const paperMult = (targetJob && (targetJob.paper_size || "").toUpperCase() === "A3") ? 2 : 1;
                 const baseColorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
@@ -1960,18 +1981,18 @@
                 let jobBwPages = 0;
 
                 if (targetJob) {
-                    if (!targetJob.color) {
-                        jobColorPages = 0;
-                        jobBwPages = (typeof targetJob.bw_pages === "number" && targetJob.bw_pages > 0) ? targetJob.bw_pages : jobPages;
+                    const hasSmartBreakdown = (typeof targetJob.color_pages === "number" || typeof targetJob.bw_pages === "number") && ((targetJob.color_pages || 0) + (targetJob.bw_pages || 0) > 0);
+                    const fallbackSheets = targetJob.duplex ? Math.ceil(jobFaces / 2) : jobFaces;
+
+                    if (hasSmartBreakdown) {
+                        jobColorPages = targetJob.color_pages || 0;
+                        jobBwPages = targetJob.bw_pages || 0;
+                    } else if (targetJob.color) {
+                        jobColorPages = fallbackSheets;
+                        jobBwPages = 0;
                     } else {
-                        const hasSmartColor = (typeof targetJob.color_pages === "number" || typeof targetJob.bw_pages === "number") && ((targetJob.color_pages || 0) + (targetJob.bw_pages || 0) > 0);
-                        if (hasSmartColor) {
-                            jobColorPages = targetJob.color_pages || 0;
-                            jobBwPages = targetJob.bw_pages || 0;
-                        } else {
-                            jobColorPages = jobPages;
-                            jobBwPages = 0;
-                        }
+                        jobColorPages = 0;
+                        jobBwPages = fallbackSheets;
                     }
                 } else {
                     jobBwPages = jobPages;

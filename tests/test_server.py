@@ -2275,3 +2275,245 @@ def test_preview_endpoint_docx_and_pptx() -> None:
 
     # Zero store persistence
     assert len(state.store.list_jobs()) == 0
+
+
+def test_preview_duplex_physical_sheets_calculation() -> None:
+    """POST /api/preview with duplex=True computes physical sheet count and total_faces."""
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    pdf_22p = create_valid_pdf_bytes(22)
+
+    # 1. 22 pages, simplex (duplex=False), 1-up -> 22 sheets, 22 faces
+    res_simplex = client.post(
+        "/api/preview",
+        files={"file": ("doc22.pdf", pdf_22p, "application/pdf")},
+        data={"token": token, "color": "false", "duplex": "false", "nup": "1"},
+    )
+    assert res_simplex.status_code == 200
+    d_simplex = res_simplex.json()
+    assert d_simplex["total_document_pages"] == 22
+    assert d_simplex["total_faces"] == 22
+    assert d_simplex["total_sheets"] == 22
+    assert d_simplex["bw_pages"] == 22
+    assert d_simplex["color_pages"] == 0
+
+    # 2. 22 pages, duplex=True, 1-up -> 11 physical sheets, 22 faces
+    res_duplex = client.post(
+        "/api/preview",
+        files={"file": ("doc22.pdf", pdf_22p, "application/pdf")},
+        data={"token": token, "color": "false", "duplex": "true", "nup": "1"},
+    )
+    assert res_duplex.status_code == 200
+    d_duplex = res_duplex.json()
+    assert d_duplex["total_document_pages"] == 22
+    assert d_duplex["total_faces"] == 22
+    assert d_duplex["total_sheets"] == 11
+    assert d_duplex["bw_pages"] == 11
+    assert d_duplex["color_pages"] == 0
+
+    # 3. 22 pages, duplex=True, 2-up -> 6 physical sheets, 11 faces
+    res_d2up = client.post(
+        "/api/preview",
+        files={"file": ("doc22.pdf", pdf_22p, "application/pdf")},
+        data={"token": token, "color": "false", "duplex": "true", "nup": "2"},
+    )
+    assert res_d2up.status_code == 200
+    d_d2up = res_d2up.json()
+    assert d_d2up["total_document_pages"] == 22
+    assert d_d2up["total_faces"] == 11
+    assert d_d2up["total_sheets"] == 6
+    assert d_d2up["bw_pages"] == 6
+    assert d_d2up["color_pages"] == 0
+
+    # 4. 22 pages, duplex=False, 2-up (simplex 2-up) -> 11 physical sheets, 11 faces
+    res_s2up = client.post(
+        "/api/preview",
+        files={"file": ("doc22.pdf", pdf_22p, "application/pdf")},
+        data={"token": token, "color": "false", "duplex": "false", "nup": "2"},
+    )
+    assert res_s2up.status_code == 200
+    d_s2up = res_s2up.json()
+    assert d_s2up["total_document_pages"] == 22
+    assert d_s2up["total_faces"] == 11
+    assert d_s2up["total_sheets"] == 11
+    assert d_s2up["bw_pages"] == 11
+    assert d_s2up["color_pages"] == 0
+
+    # 5. 22 pages with page_range="1-4", duplex=True, 1-up -> 2 physical sheets, 4 faces
+    res_range = client.post(
+        "/api/preview",
+        files={"file": ("doc22.pdf", pdf_22p, "application/pdf")},
+        data={
+            "token": token,
+            "color": "false",
+            "duplex": "true",
+            "nup": "1",
+            "page_range": "1-4",
+        },
+    )
+    assert res_range.status_code == 200
+    d_range = res_range.json()
+    assert d_range["total_document_pages"] == 22
+    assert d_range["total_faces"] == 4
+    assert d_range["total_sheets"] == 2
+    assert d_range["bw_pages"] == 2
+    assert d_range["color_pages"] == 0
+
+
+def test_upload_duplex_physical_sheets_and_smart_color() -> None:
+    """POST /api/upload with duplex=True stores physical sheets in color_pages and bw_pages."""
+    import pymupdf
+
+    client, state, _ = make_test_environment()
+    token = state.qr_manager.current_token()
+
+    # 1. 22-page B/W PDF with duplex=True -> 11 bw_pages
+    pdf_22p = create_valid_pdf_bytes(22)
+    ch1 = client.get("/api/challenge").json()
+    nonce1 = solve_pow(ch1["challenge"], ch1["difficulty"])
+    res1 = client.post(
+        "/api/upload",
+        files={"file": ("handout22.pdf", pdf_22p, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch1["challenge"],
+            "pow_nonce": nonce1,
+            "duplex": "true",
+            "color": "false",
+            "nup": "1",
+        },
+    )
+    assert res1.status_code == 200
+    r1 = res1.json()
+    assert r1["bw_pages"] == 11
+    assert r1["color_pages"] == 0
+    assert r1["total_faces"] == 22
+    assert r1["total_sheets"] == 11
+    job1_id = r1["job_id"]
+
+    jobs = client.get("/api/jobs").json()
+    j1 = next(j for j in jobs if j["job_id"] == job1_id)
+    assert j1["pages"] == 22
+    assert j1["total_faces"] == 22
+    assert j1["duplex"] is True
+    assert j1["bw_pages"] == 11
+    assert j1["color_pages"] == 0
+    assert j1["total_sheets"] == 11
+    client.delete(f"/api/jobs/{job1_id}")
+
+    # 2. 22-page B/W PDF with duplex=True, nup=2 -> 6 bw_pages
+    ch2 = client.get("/api/challenge").json()
+    nonce2 = solve_pow(ch2["challenge"], ch2["difficulty"])
+    res2 = client.post(
+        "/api/upload",
+        files={"file": ("handout22.pdf", pdf_22p, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch2["challenge"],
+            "pow_nonce": nonce2,
+            "duplex": "true",
+            "color": "false",
+            "nup": "2",
+        },
+    )
+    assert res2.status_code == 200
+    r2 = res2.json()
+    assert r2["bw_pages"] == 6
+    assert r2["color_pages"] == 0
+    assert r2["total_faces"] == 11
+    assert r2["total_sheets"] == 6
+    client.delete(f"/api/jobs/{r2['job_id']}")
+
+    # 3. 4-page PDF with Page 1 color, Page 2 BW, Page 3 BW, Page 4 BW
+    # Duplex=True: Sheet 1 (pages 1-2) has color -> 1 color sheet; Sheet 2 (pages 3-4) is all BW -> 1 BW sheet
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=100, height=100)
+    p1.draw_rect(pymupdf.Rect(10, 10, 50, 50), color=(1, 0, 0), fill=(1, 0, 0))
+    for _ in range(3):
+        p_bw = doc.new_page(width=100, height=100)
+        p_bw.draw_rect(pymupdf.Rect(10, 10, 50, 50), color=(0, 0, 0), fill=(0, 0, 0))
+    pdf_mixed = doc.tobytes()
+    doc.close()
+
+    ch3 = client.get("/api/challenge").json()
+    nonce3 = solve_pow(ch3["challenge"], ch3["difficulty"])
+    res3 = client.post(
+        "/api/upload",
+        files={"file": ("mixed4.pdf", bytes(pdf_mixed), "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch3["challenge"],
+            "pow_nonce": nonce3,
+            "duplex": "true",
+            "color": "true",
+            "nup": "1",
+        },
+    )
+    assert res3.status_code == 200
+    r3 = res3.json()
+    assert r3["color_pages"] == 1
+    assert r3["bw_pages"] == 1
+    assert r3["color_pages"] + r3["bw_pages"] == 2
+    client.delete(f"/api/jobs/{r3['job_id']}")
+
+    # 4. 22-page B/W PDF with duplex=True, page_range='1-4' -> 2 bw_pages, 4 total_faces
+    ch4 = client.get("/api/challenge").json()
+    nonce4 = solve_pow(ch4["challenge"], ch4["difficulty"])
+    res4 = client.post(
+        "/api/upload",
+        files={"file": ("range22.pdf", pdf_22p, "application/pdf")},
+        data={
+            "token": token,
+            "pow_challenge": ch4["challenge"],
+            "pow_nonce": nonce4,
+            "duplex": "true",
+            "color": "false",
+            "nup": "1",
+            "page_range": "1-4",
+        },
+    )
+    assert res4.status_code == 200
+    r4 = res4.json()
+    assert r4["bw_pages"] == 2
+    assert r4["color_pages"] == 0
+    assert r4["total_faces"] == 4
+    assert r4["total_sheets"] == 2
+    job4_id = r4["job_id"]
+
+    jobs = client.get("/api/jobs").json()
+    j4 = next(j for j in jobs if j["job_id"] == job4_id)
+    assert j4["pages"] == 22
+    assert j4["total_faces"] == 4
+    assert j4["bw_pages"] == 2
+    assert j4["color_pages"] == 0
+    assert j4["total_sheets"] == 2
+    assert j4["page_range"] == "1-4"
+    client.delete(f"/api/jobs/{job4_id}")
+
+
+def test_frontend_duplex_preview_and_kiosk_pricing_elements() -> None:
+    """Verify frontend code transmits duplex to /api/preview and kiosk uses physical sheets for price calculation."""
+    client, _, _ = make_test_environment()
+
+    # Mobile
+    res_mobile = client.get("/client/mobile/index.html")
+    assert res_mobile.status_code == 200
+    assert 'formData.append("duplex", isDuplex);' in res_mobile.text
+
+    # Station
+    res_station = client.get("/client/station/index.html")
+    assert res_station.status_code == 200
+    assert 'formData.append("duplex", isDuplex);' in res_station.text
+
+    # Kiosk
+    res_kiosk = client.get("/client/kiosk/index.html")
+    assert res_kiosk.status_code == 200
+    kiosk_html = res_kiosk.text
+    assert (
+        "const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2)"
+        " : rawFacesPerCopy;" in kiosk_html
+    )
+    assert "sheetsPerCopy = colorPages + bwPages;" in kiosk_html
+    assert "printedSheets = sheetsPerCopy * copiesCount;" in kiosk_html
+    assert "totalFaces = facesPerCopy * copiesCount;" in kiosk_html

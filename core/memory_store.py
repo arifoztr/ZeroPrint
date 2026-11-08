@@ -35,6 +35,7 @@ class PrintJob:
     paper_size: str = "A4"
     orientation: str = "auto"
     nup: int = 1
+    total_faces: int = 0
 
     def shred(self) -> None:
         """
@@ -102,6 +103,7 @@ class EphemeralMemoryStore:
         paper_size: str = "A4",
         orientation: str = "auto",
         nup: int = 1,
+        total_faces: int = 0,
     ) -> PrintJob:
         """
         Stores a new print job in volatile RAM memory.
@@ -120,6 +122,7 @@ class EphemeralMemoryStore:
             paper_size: Target paper format ('A4' or 'A3', default 'A4').
             orientation: Orientation ('auto', 'portrait', 'landscape', default 'auto').
             nup: Handout pages per sheet (1, 2, or 4, default 1).
+            total_faces: Number of printed faces (default 0).
 
         Returns:
             The created PrintJob instance.
@@ -146,6 +149,7 @@ class EphemeralMemoryStore:
                 paper_size=paper_size,
                 orientation=orientation,
                 nup=nup,
+                total_faces=total_faces,
             )
             self._jobs[job_id] = job
             return job

@@ -1417,6 +1417,7 @@
                 formData.append("file", selectedFiles[0]);
                 formData.append("token", currentToken || "");
                 formData.append("color", isColor);
+                formData.append("duplex", isDuplex);
                 formData.append("page_range", pageRangeInput.value.trim() || "all");
                 formData.append("paper_size", selectedPaperSize);
                 formData.append("orientation", selectedOrientation);
@@ -1439,6 +1440,7 @@
                 if (currentSignal.aborted) return;
                 const totalDocPages = data.total_document_pages || data.total_sheets;
                 const totalSheets = data.total_sheets;
+                const totalFaces = data.total_faces || (isDuplex ? totalSheets * 2 : totalSheets);
                 const colP = data.color_pages || 0;
                 const bwP = data.bw_pages || 0;
 
@@ -1451,7 +1453,7 @@
                     breakdown = " (TÜMÜ S/B)";
                 }
 
-                const summaryText = `${totalDocPages} SYF → ${totalSheets} YAPRAK${breakdown}`;
+                const summaryText = `${totalDocPages} SYF → ${totalSheets} YAPRAK${isDuplex ? ` (${totalFaces} YÜZ)` : ""}${breakdown}`;
                 if (previewSummaryBadge) previewSummaryBadge.textContent = summaryText;
 
                 if (previewGallery) {
@@ -1463,13 +1465,14 @@
                         previews.forEach((p) => {
                             const card = document.createElement("div");
                             card.className = "preview-card";
-                            card.title = `Büyütmek için tıklayın: Yaprak ${p.sheet_number} / ${totalSheets}`;
+                            const faceLabel = isDuplex ? `YÜZ ${p.sheet_number} / ${totalFaces}` : `YAPRAK ${p.sheet_number} / ${totalSheets}`;
+                            card.title = `Büyütmek için tıklayın: ${faceLabel}`;
                             card.innerHTML = `
-                                <img src="data:image/png;base64,${p.image_base64}" alt="Yaprak ${p.sheet_number}">
-                                <span class="preview-card-label">YAPRAK ${p.sheet_number} / ${totalSheets}</span>
+                                <img src="data:image/png;base64,${p.image_base64}" alt="${faceLabel}">
+                                <span class="preview-card-label">${faceLabel}</span>
                             `;
                             card.addEventListener("click", () => {
-                                openZoomModal(`data:image/png;base64,${p.image_base64}`, `YAPRAK ${p.sheet_number} / ${totalSheets}`);
+                                openZoomModal(`data:image/png;base64,${p.image_base64}`, faceLabel);
                             });
                             previewGallery.appendChild(card);
                         });
@@ -1633,12 +1636,14 @@
         btnDuplexSingle.addEventListener("click", () => {
             isDuplex = false;
             btnDuplexSingle.classList.add("active");
-            btnDuplexDouble.classList.remove("active");
+            btnDuplexDouble.classList.remove("active");            
+            if (typeof schedulePreview === "function") schedulePreview();
         });
         btnDuplexDouble.addEventListener("click", () => {
             isDuplex = true;
             btnDuplexDouble.classList.add("active");
             btnDuplexSingle.classList.remove("active");
+            if (typeof schedulePreview === "function") schedulePreview();
         });
 
         // Kağıt Boyutu toggles
