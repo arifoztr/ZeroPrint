@@ -36,6 +36,8 @@ class PrintJob:
     orientation: str = "auto"
     nup: int = 1
     total_faces: int = 0
+    is_vip: bool = False
+    order_index: int = 0
 
     def shred(self) -> None:
         """
@@ -72,6 +74,7 @@ class EphemeralMemoryStore:
         self._lock = threading.RLock()
         self._tag_counter: int = 1
         self._max_capacity = max_capacity
+        self._order_counter: int = 0
 
     def _allocate_tag_unlocked(self) -> str:
         """Allocates next available 2-digit tag (#01..#99). Must be called with lock held."""
@@ -104,6 +107,8 @@ class EphemeralMemoryStore:
         orientation: str = "auto",
         nup: int = 1,
         total_faces: int = 0,
+        is_vip: bool = False,
+        order_index: int | None = None,
     ) -> PrintJob:
         """
         Stores a new print job in volatile RAM memory.
@@ -123,6 +128,8 @@ class EphemeralMemoryStore:
             orientation: Orientation ('auto', 'portrait', 'landscape', default 'auto').
             nup: Handout pages per sheet (1, 2, or 4, default 1).
             total_faces: Number of printed faces (default 0).
+            is_vip: High-priority VIP status (default False).
+            order_index: Custom queue ordering position (defaults to auto-increment).
 
         Returns:
             The created PrintJob instance.
@@ -132,6 +139,13 @@ class EphemeralMemoryStore:
             job_id = str(uuid.uuid4())
             payload = bytearray(data)
             timestamp = created_at if created_at is not None else time.time()
+            if order_index is None:
+                assigned_order = self._order_counter
+                self._order_counter += 1
+            else:
+                assigned_order = order_index
+                if assigned_order >= self._order_counter:
+                    self._order_counter = assigned_order + 1
 
             job = PrintJob(
                 job_id=job_id,
@@ -150,6 +164,8 @@ class EphemeralMemoryStore:
                 orientation=orientation,
                 nup=nup,
                 total_faces=total_faces,
+                is_vip=is_vip,
+                order_index=assigned_order,
             )
             self._jobs[job_id] = job
             return job
@@ -168,10 +184,108 @@ class EphemeralMemoryStore:
                     return job
             return None
 
-    def list_jobs(self) -> list[PrintJob]:
-        """Returns a snapshot list of all currently active jobs."""
+    def set_job_vip(self, job_id: str, is_vip: bool = True) -> bool:
+        """
+        Marks or unmarks a job as VIP, prioritizing VIP jobs at the top of the queue.
+
+        Args:
+            job_id: Unique identifier of the target job.
+            is_vip: True to promote to VIP, False to demote to regular queue.
+
+        Returns:
+            True if target job exists and status updated, False if not found.
+        """
         with self._lock:
-            return list(self._jobs.values())
+            job = self._jobs.get(job_id)
+            if job is None:
+                return False
+            if job.is_vip == is_vip:
+                return True
+            job.is_vip = is_vip
+            if is_vip:
+                vip_orders = [
+                    j.order_index
+                    for j in self._jobs.values()
+                    if j.is_vip and j.job_id != job_id
+                ]
+                job.order_index = (max(vip_orders) + 1) if vip_orders else 0
+            else:
+                norm_orders = [
+                    j.order_index
+                    for j in self._jobs.values()
+                    if not j.is_vip and j.job_id != job_id
+                ]
+                job.order_index = (max(norm_orders) + 1) if norm_orders else 0
+            return True
+
+    def reorder_jobs(self, job_ids: list[str]) -> bool:
+        """
+        Reorders queued jobs according to the given sequence of job IDs.
+
+        Args:
+            job_ids: List of job IDs in the desired order.
+
+        Returns:
+            True if reordering succeeded, False if none of the IDs were found.
+        """
+        with self._lock:
+            if not job_ids:
+                return True
+            valid_ids = [jid for jid in job_ids if jid in self._jobs]
+            if not valid_ids:
+                return False
+            for idx, jid in enumerate(job_ids):
+                if jid in self._jobs:
+                    self._jobs[jid].order_index = idx
+            return True
+
+    def move_job(self, job_id: str, direction: str) -> bool:
+        """
+        Moves a job one step 'up' or 'down' within its priority tier (VIP or Normal).
+
+        Args:
+            job_id: Identifier of the job to move.
+            direction: 'up' to move towards front, 'down' to move towards rear.
+
+        Returns:
+            True if job was moved, False if job not found or cannot move further.
+        """
+        norm_dir = direction.strip().lower()
+        if norm_dir not in ("up", "down"):
+            return False
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return False
+            # Order within its priority group
+            group = [j for j in self.list_jobs() if j.is_vip == job.is_vip]
+            idx = next((i for i, j in enumerate(group) if j.job_id == job_id), None)
+            if idx is None:
+                return False
+            target_idx = idx - 1 if norm_dir == "up" else idx + 1
+            if target_idx < 0 or target_idx >= len(group):
+                return False
+            group[idx], group[target_idx] = group[target_idx], group[idx]
+            for i, j in enumerate(group):
+                j.order_index = i
+            return True
+
+    def list_jobs(self) -> list[PrintJob]:
+        """
+        Returns a snapshot list of all currently active jobs.
+
+        VIP jobs (is_vip=True) are strictly listed first, followed by regular jobs.
+        Jobs within each group are ordered by order_index and created_at.
+        """
+        with self._lock:
+            return sorted(
+                self._jobs.values(),
+                key=lambda j: (
+                    0 if getattr(j, "is_vip", False) else 1,
+                    getattr(j, "order_index", 0),
+                    j.created_at,
+                ),
+            )
 
     def shred_job(self, job_id: str) -> bool:
         """
@@ -220,6 +334,7 @@ class EphemeralMemoryStore:
             job_ids = list(self._jobs.keys())
             for jid in job_ids:
                 self.shred_job(jid)
+            self._order_counter = 0
             return len(job_ids)
 
     def __len__(self) -> int:

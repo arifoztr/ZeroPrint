@@ -14,6 +14,7 @@ from typing import Any
 from core.accounting import AccountingStore, get_accounting_store
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
+from core.supplies import SuppliesTracker, get_supplies_tracker, reset_supplies_tracker
 from server.websocket import KioskConnectionManager
 from spooler.win_spooler import WindowsSpooler
 
@@ -65,6 +66,7 @@ class AppState:
     job_pages: dict[str, int | None] = field(default_factory=dict)
     public_base_url: str | None = field(default_factory=_default_public_base_url)
     accounting: AccountingStore = field(default_factory=get_accounting_store)
+    supplies: SuppliesTracker = field(default_factory=get_supplies_tracker)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
@@ -109,5 +111,6 @@ def set_state(new_state: AppState) -> None:
 def reset_state() -> AppState:
     """Reset and reinitialize the global AppState singleton."""
     global _global_state
+    reset_supplies_tracker()
     _global_state = AppState()
     return _global_state

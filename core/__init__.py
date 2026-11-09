@@ -15,6 +15,7 @@ from .security import (
     QuotaManager,
     SecurityError,
 )
+from .supplies import SuppliesTracker, get_supplies_tracker, reset_supplies_tracker
 
 __all__ = [
     "AccountingStore",
@@ -27,7 +28,10 @@ __all__ = [
     "QuotaManager",
     "SecurityError",
     "SecurityViolationError",
+    "SuppliesTracker",
     "enhance_document_image",
     "get_accounting_store",
+    "get_supplies_tracker",
+    "reset_supplies_tracker",
     "validate_magic_bytes",
 ]

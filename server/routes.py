@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core.sanitizer import FileSanitizer, SecurityViolationError
 from server.state import get_state
@@ -29,6 +29,23 @@ class PrintRequest(BaseModel):
 
 class KioskConfigRequest(BaseModel):
     public_base_url: str | None = None
+
+
+class SuppliesResetRequest(BaseModel):
+    item: str = "all"
+    capacity: int | None = Field(default=None, gt=0)
+
+
+class JobVipRequest(BaseModel):
+    is_vip: bool = True
+
+
+class JobMoveRequest(BaseModel):
+    direction: str  # "up" | "down"
+
+
+class JobReorderRequest(BaseModel):
+    job_ids: list[str]
 
 
 @router.get("/health")
@@ -790,6 +807,8 @@ async def upload_document(
                 "paper_size": job.paper_size,
                 "orientation": job.orientation,
                 "nup": job.nup,
+                "is_vip": getattr(job, "is_vip", False),
+                "order_index": getattr(job, "order_index", 0),
             }
         )
 
@@ -809,6 +828,8 @@ async def upload_document(
             "paper_size": job.paper_size,
             "orientation": job.orientation,
             "nup": job.nup,
+            "is_vip": getattr(job, "is_vip", False),
+            "order_index": getattr(job, "order_index", 0),
         }
 
     except Exception:
@@ -871,6 +892,8 @@ async def list_jobs() -> list[dict[str, Any]]:
                 "paper_size": getattr(job, "paper_size", "A4"),
                 "orientation": getattr(job, "orientation", "auto"),
                 "nup": getattr(job, "nup", 1),
+                "is_vip": getattr(job, "is_vip", False),
+                "order_index": getattr(job, "order_index", 0),
             }
         )
     return result
@@ -995,6 +1018,13 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
             pages=job.pages or 1,
         )
 
+        # Deduct supplies in thread-safe tracker
+        if hasattr(state, "supplies") and state.supplies is not None:
+            state.supplies.record_print(
+                mono_sheets=mono_sheets,
+                color_sheets=color_sheets,
+            )
+
     except HTTPException:
         raise
     except Exception as exc:
@@ -1088,3 +1118,166 @@ async def export_accounting_report(
             "Content-Disposition": f'attachment; filename="{filename}"',
         },
     )
+
+
+@router.get("/kiosk/supplies")
+async def get_kiosk_supplies() -> dict[str, Any]:
+    """Return paper, toner supply levels and hardware alerts."""
+    state = get_state()
+    status_mask = 0
+    try:
+        if hasattr(state, "spooler") and state.spooler:
+            printers = state.spooler.list_printers()
+            for p in printers:
+                p_status = (
+                    getattr(p, "status", 0)
+                    if not isinstance(p, dict)
+                    else p.get("status", 0)
+                )
+                is_def = (
+                    getattr(p, "is_default", False)
+                    if not isinstance(p, dict)
+                    else p.get("is_default", False)
+                )
+                if is_def and p_status:
+                    status_mask = p_status
+                    break
+                if status_mask == 0 and p_status:
+                    status_mask = p_status
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Failed to query printer status mask: %s", exc)
+
+    return state.supplies.get_status(status_mask)
+
+
+@router.post("/kiosk/supplies/reset")
+async def reset_kiosk_supplies(
+    body: SuppliesResetRequest | None = None,
+) -> dict[str, Any]:
+    """Reload paper or toner levels to full capacity."""
+    state = get_state()
+    item = (body.item if body and body.item else "all").strip().lower()
+    capacity = body.capacity if body else None
+
+    if capacity is not None and capacity <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Capacity must be greater than 0, got {capacity}.",
+        )
+
+    try:
+        if item == "paper":
+            state.supplies.reload_paper(capacity=capacity or 500)
+        elif item in ("toner_mono", "mono", "black"):
+            state.supplies.reload_toner("mono", capacity=capacity)
+        elif item in ("toner_color", "color", "cmy"):
+            state.supplies.reload_toner("color", capacity=capacity)
+        elif item == "all":
+            state.supplies.reload_paper(capacity=capacity or 500)
+            state.supplies.reload_toner("all", capacity=capacity)
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid supply item '{item}'. Must be 'paper', 'toner_mono', 'toner_color', or 'all'.",
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "status": "ok",
+        "supplies": state.supplies.get_status(),
+    }
+
+
+@router.post("/kiosk/jobs/{job_id}/vip")
+async def set_job_vip_route(
+    job_id: str, body: JobVipRequest | None = None
+) -> dict[str, Any]:
+    """Mark or unmark a job as VIP and broadcast reordered queue to kiosks."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    is_vip = body.is_vip if body is not None else True
+    state.store.set_job_vip(job_id, is_vip)
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "job_id": job_id,
+            "is_vip": is_vip,
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "job_id": job_id,
+        "is_vip": is_vip,
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }
+
+
+@router.post("/kiosk/jobs/{job_id}/move")
+async def move_job_route(job_id: str, body: JobMoveRequest) -> dict[str, Any]:
+    """Move a job up or down in the print queue."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    direction = (body.direction or "").strip().lower()
+    if direction not in ("up", "down"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid direction '{body.direction}'. Must be 'up' or 'down'.",
+        )
+
+    success = state.store.move_job(job_id, direction)
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "job_id": job_id,
+            "direction": direction,
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "job_id": job_id,
+        "moved": success,
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }
+
+
+@router.post("/kiosk/jobs/reorder")
+async def reorder_jobs_route(body: JobReorderRequest) -> dict[str, Any]:
+    """Reorder print queue according to the given list of job IDs."""
+    state = get_state()
+    if not body.job_ids:
+        raise HTTPException(status_code=400, detail="job_ids list cannot be empty")
+
+    success = state.store.reorder_jobs(body.job_ids)
+    if not success:
+        raise HTTPException(
+            status_code=404,
+            detail="None of the specified job IDs were found in queue",
+        )
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }

@@ -73,6 +73,77 @@ class PrinterInfo:
     is_ready: bool = True
 
 
+# Windows Spooler Printer Status Bitmask Constants (Win32 API)
+PRINTER_STATUS_PAUSED: int = 0x00000001
+PRINTER_STATUS_ERROR: int = 0x00000002
+PRINTER_STATUS_PENDING_DELETION: int = 0x00000004
+PRINTER_STATUS_PAPER_JAM: int = 0x00000008
+PRINTER_STATUS_PAPER_OUT: int = 0x00000010
+PRINTER_STATUS_MANUAL_FEED: int = 0x00000020
+PRINTER_STATUS_PAPER_PROBLEM: int = 0x00000040
+PRINTER_STATUS_OFFLINE: int = 0x00000080
+PRINTER_STATUS_IO_ACTIVE: int = 0x00000100
+PRINTER_STATUS_BUSY: int = 0x00000200
+PRINTER_STATUS_PRINTING: int = 0x00000400
+PRINTER_STATUS_OUTPUT_BIN_FULL: int = 0x00000800
+PRINTER_STATUS_NOT_AVAILABLE: int = 0x00001000
+PRINTER_STATUS_WAITING: int = 0x00002000
+PRINTER_STATUS_PROCESSING: int = 0x00004000
+PRINTER_STATUS_INITIALIZING: int = 0x00008000
+PRINTER_STATUS_WARMING_UP: int = 0x00010000
+PRINTER_STATUS_TONER_LOW: int = 0x00020000
+PRINTER_STATUS_NO_TONER: int = 0x00040000
+PRINTER_STATUS_PAGE_PUNT: int = 0x00080000
+PRINTER_STATUS_USER_INTERVENTION: int = 0x00100000
+PRINTER_STATUS_OUT_OF_MEMORY: int = 0x00200000
+PRINTER_STATUS_DOOR_OPEN: int = 0x00400000
+PRINTER_STATUS_SERVER_UNKNOWN: int = 0x00800000
+PRINTER_STATUS_POWER_SAVE: int = 0x01000000
+
+PRINTER_STATUS_MESSAGES: dict[int, str] = {
+    PRINTER_STATUS_PAPER_OUT: "Yazıcıda kâğıt bitti",
+    PRINTER_STATUS_PAPER_JAM: "Kâğıt sıkışması",
+    PRINTER_STATUS_TONER_LOW: "Toner seviyesi düşük",
+    PRINTER_STATUS_NO_TONER: "Toner bitti",
+    PRINTER_STATUS_DOOR_OPEN: "Kapak açık",
+    PRINTER_STATUS_PAUSED: "Yazıcı duraklatıldı",
+    PRINTER_STATUS_ERROR: "Yazıcı hatası",
+    PRINTER_STATUS_PENDING_DELETION: "Silinmeyi bekliyor",
+    PRINTER_STATUS_MANUAL_FEED: "Manuel kâğıt besleme gerekli",
+    PRINTER_STATUS_PAPER_PROBLEM: "Kâğıt besleme sorunu",
+    PRINTER_STATUS_OFFLINE: "Yazıcı çevrimdışı",
+    PRINTER_STATUS_IO_ACTIVE: "G/Ç etkin",
+    PRINTER_STATUS_BUSY: "Yazıcı meşgul",
+    PRINTER_STATUS_PRINTING: "Yazdırılıyor",
+    PRINTER_STATUS_OUTPUT_BIN_FULL: "Çıkış tepsisi dolu",
+    PRINTER_STATUS_NOT_AVAILABLE: "Yazıcı kullanılamıyor",
+    PRINTER_STATUS_WAITING: "Yazıcı bekliyor",
+    PRINTER_STATUS_PROCESSING: "İşleniyor",
+    PRINTER_STATUS_INITIALIZING: "Başlatılıyor",
+    PRINTER_STATUS_WARMING_UP: "Isınıyor",
+    PRINTER_STATUS_PAGE_PUNT: "Sayfa yazdırılamadı",
+    PRINTER_STATUS_USER_INTERVENTION: "Kullanıcı müdahalesi gerekli",
+    PRINTER_STATUS_OUT_OF_MEMORY: "Yazıcı hafızası dolu",
+    PRINTER_STATUS_SERVER_UNKNOWN: "Sunucu bilinmiyor",
+    PRINTER_STATUS_POWER_SAVE: "Güç tasarrufu modunda",
+}
+
+
+def decode_printer_status(status_mask: int) -> list[str]:
+    """Decode Windows Spooler status bitmask into human-readable alerts."""
+    try:
+        mask = int(status_mask or 0)
+    except (ValueError, TypeError):
+        return []
+    if not mask:
+        return []
+    alerts: list[str] = []
+    for flag, msg in PRINTER_STATUS_MESSAGES.items():
+        if mask & flag:
+            alerts.append(msg)
+    return alerts
+
+
 VIRTUAL_PRINTER_NAMES: tuple[str, ...] = (
     "microsoft print to pdf",
     "microsoft xps document writer",
@@ -206,6 +277,10 @@ def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
 
 class WindowsSpooler:
     """Interface for Windows Print Spooler management and raw stream transmission."""
+
+    def decode_status(self, status_mask: int) -> list[str]:
+        """Decode a Windows spooler status bitmask into human-readable alerts."""
+        return decode_printer_status(status_mask)
 
     def select_idle_printer(self, preferred: str | None = None) -> str | None:
         """Select the best ready/idle printer, supporting manual override.

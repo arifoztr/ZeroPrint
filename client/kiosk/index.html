@@ -23,6 +23,8 @@
             --amber-warn-dim: rgba(245, 158, 11, 0.14);
             --signal-red: #EF4444;
             --signal-red-dim: rgba(239, 68, 68, 0.14);
+            --vip-gold: #FFB800;
+            --vip-gold-dim: rgba(255, 184, 0, 0.14);
             --paper-white: #F3F4F6;
             --text-secondary: #9CA3AF;
             --text-muted: #646B78;
@@ -658,7 +660,7 @@
         /* Spooler Column Headers */
         .spool-table-header {
             display: grid;
-            grid-template-columns: 84px 1fr 105px 115px 340px;
+            grid-template-columns: 52px 80px 1fr 100px 110px 450px;
             align-items: center;
             height: 34px;
             padding: 0 1.25rem;
@@ -691,13 +693,13 @@
 
         .spool-row {
             display: grid;
-            grid-template-columns: 84px 1fr 105px 115px 340px;
+            grid-template-columns: 52px 80px 1fr 100px 110px 450px;
             align-items: center;
             padding: 0.85rem 1.25rem;
             background-color: var(--bg-panel);
             border-bottom: 1px solid var(--border-grid);
             gap: 0.75rem;
-            transition: background-color 0.1s ease;
+            transition: background-color 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
         }
 
         .spool-row:hover {
@@ -888,6 +890,154 @@
         .btn-cancel:hover {
             background-color: var(--signal-red);
             color: #000000;
+        }
+
+        /* Spooler Row Drag Handle & Quick Move Controls */
+        .spool-order-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.25rem;
+            user-select: none;
+        }
+
+        .drag-handle {
+            font-family: var(--font-mono);
+            font-size: 1.15rem;
+            color: var(--text-muted);
+            cursor: grab;
+            padding: 0.2rem 0.2rem;
+            line-height: 1;
+            transition: color 0.15s ease;
+        }
+
+        .drag-handle:hover {
+            color: var(--signal-orange);
+        }
+
+        .drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .order-move-btns {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .btn-move {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            font-size: 0.55rem;
+            line-height: 1;
+            width: 20px;
+            height: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 0;
+            transition: all 0.15s ease;
+        }
+
+        .btn-move:hover {
+            color: var(--signal-orange);
+            border-color: var(--signal-orange);
+            background-color: var(--bg-row-hover);
+        }
+
+        .spool-row {
+            cursor: default;
+        }
+
+        .spool-row.dragging {
+            opacity: 0.35;
+            border: 1px dashed var(--signal-orange) !important;
+        }
+
+        .spool-row.drag-over {
+            border: 2px dashed var(--signal-orange) !important;
+            background-color: rgba(255, 85, 0, 0.08) !important;
+        }
+
+        /* VIP / Öncelikli Sıra Stilleri */
+        .spool-row.vip-row {
+            border-left: 4px solid var(--vip-gold, #FFB800);
+            border-color: rgba(255, 184, 0, 0.6);
+            background: linear-gradient(90deg, rgba(255, 184, 0, 0.07) 0%, var(--bg-panel) 40%);
+            box-shadow: 0 0 12px rgba(255, 184, 0, 0.15);
+        }
+
+        .spool-tag-block.vip-tag {
+            background-color: var(--vip-gold, #FFB800);
+            border-color: var(--vip-gold, #FFB800);
+            color: #000000;
+            box-shadow: 0 0 8px rgba(255, 184, 0, 0.4);
+        }
+
+        .spool-title-line {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .vip-badge {
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            font-weight: 800;
+            background-color: rgba(255, 184, 0, 0.18);
+            color: var(--vip-gold, #FFB800);
+            border: 1px solid var(--vip-gold, #FFB800);
+            padding: 0.12rem 0.45rem;
+            letter-spacing: 0.06em;
+            display: inline-flex;
+            align-items: center;
+            white-space: nowrap;
+            animation: vipGlow 2s infinite alternate;
+        }
+
+        @keyframes vipGlow {
+            from { box-shadow: 0 0 3px rgba(255, 184, 0, 0.2); }
+            to { box-shadow: 0 0 8px rgba(255, 184, 0, 0.5); }
+        }
+
+        .btn-vip {
+            height: 36px;
+            padding: 0 0.75rem;
+            background-color: var(--bg-input);
+            color: var(--vip-gold, #FFB800);
+            border: 1px solid rgba(255, 184, 0, 0.45);
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            text-transform: uppercase;
+            border-radius: 0;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            transition: all 0.15s ease;
+        }
+
+        .btn-vip:hover {
+            background-color: rgba(255, 184, 0, 0.16);
+            border-color: var(--vip-gold, #FFB800);
+        }
+
+        .btn-vip.active {
+            background-color: var(--vip-gold, #FFB800);
+            color: #000000;
+            border-color: var(--vip-gold, #FFB800);
+            box-shadow: 0 0 8px rgba(255, 184, 0, 0.45);
+        }
+
+        .btn-vip.active:hover {
+            background-color: #FFA500;
+            border-color: #FFA500;
         }
 
         /* Empty Spool State */
@@ -1332,6 +1482,186 @@
             border-color: var(--text-secondary);
         }
 
+        /* ==========================================================================
+           SARF MALZEME & TELEMETRİ GÖSTERGESİ (HEADER & MODAL)
+           ========================================================================== */
+        .supplies-widget-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0 0.65rem;
+            height: 32px;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .supplies-widget-btn:hover {
+            background-color: var(--bg-row-hover);
+            border-color: var(--signal-orange);
+        }
+
+        .supplies-widget-title {
+            color: var(--text-muted);
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+
+        .supply-item-chip {
+            padding: 0.12rem 0.35rem;
+            background-color: var(--bg-base);
+            border: 1px solid var(--border-subtle);
+            color: var(--paper-white);
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+            transition: all 0.2s ease;
+        }
+
+        .supply-item-chip.status-ok {
+            border-color: rgba(16, 185, 129, 0.35);
+            color: var(--paper-white);
+        }
+
+        .supply-item-chip.status-warn {
+            border-color: var(--amber-warn);
+            color: var(--amber-warn);
+            background-color: var(--amber-warn-dim);
+        }
+
+        .supply-item-chip.status-critical {
+            border-color: var(--signal-red);
+            color: var(--signal-red);
+            background-color: var(--signal-red-dim);
+            animation: pulseCritical 0.8s infinite alternate;
+        }
+
+        .supply-alarm-badge {
+            padding: 0.15rem 0.45rem;
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .supply-alarm-badge.warn {
+            background-color: var(--amber-warn);
+            color: #000000;
+            animation: pulseCritical 1.2s infinite alternate;
+        }
+
+        .supply-alarm-badge.critical {
+            background-color: var(--signal-red);
+            color: #000000;
+            animation: pulseCritical 0.75s infinite alternate;
+        }
+
+        /* Sarf Malzeme İkmal Modalı (#suppliesModal) */
+        #suppliesModal {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 11, 13, 0.94);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            padding: 1rem;
+            backdrop-filter: blur(2px);
+        }
+
+        .supply-gauge-card {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            padding: 1.1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+
+        .supply-bar-fill {
+            border-radius: 0;
+        }
+
+        .supply-bar-fill.fill-paper {
+            background: linear-gradient(90deg, #38BDF8, #0284C7);
+        }
+
+        .supply-bar-fill.fill-mono {
+            background: linear-gradient(90deg, #9CA3AF, #E5E7EB);
+        }
+
+        .supply-bar-fill.fill-color {
+            background: linear-gradient(90deg, #06B6D4, #EC4899, #FBBF24);
+        }
+
+        .btn-supply-action {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            color: var(--paper-white);
+            font-weight: 700;
+            transition: all 0.15s ease;
+        }
+
+        .btn-supply-action:hover {
+            background-color: var(--bg-row-hover);
+            border-color: var(--signal-orange);
+            color: var(--signal-orange);
+        }
+
+        .hardware-alerts-container {
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            padding: 0.75rem 1rem;
+            min-height: 52px;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .alert-empty-text {
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .alert-item-row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.35rem 0.6rem;
+            background-color: var(--signal-red-dim);
+            border: 1px solid var(--signal-red);
+            color: var(--signal-red);
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        .tech-spec-tag.status-ok {
+            border-color: rgba(16, 185, 129, 0.4);
+            color: var(--phosphor-green);
+            background-color: var(--phosphor-green-dim);
+        }
+
+        .tech-spec-tag.status-warning,
+        .tech-spec-tag.status-warn {
+            border-color: rgba(245, 158, 11, 0.5);
+            color: var(--amber-warn);
+            background-color: var(--amber-warn-dim);
+        }
+
+        .tech-spec-tag.status-critical {
+            border-color: rgba(239, 68, 68, 0.6);
+            color: var(--signal-red);
+            background-color: var(--signal-red-dim);
+            animation: pulseCritical 0.8s infinite alternate;
+        }
+
         /* Baskı Modu Gizleme */
         @media print {
             body * {
@@ -1388,6 +1718,17 @@
             <div class="telemetry-cell">
                 <button type="button" id="btnZReport" class="hw-btn" style="background: var(--signal-orange-dim); border-color: var(--signal-orange); color: var(--signal-orange); font-weight:700;" title="Gün sonu Z-Raporu, ciro ve detaylı fiş çıktısı">
                     📊 KASA &amp; Z-RAPORU
+                </button>
+            </div>
+
+            <!-- Sarf Malzeme & Telemetri Göstergesi -->
+            <div class="telemetry-cell" id="suppliesTelemetryCell" title="Sarf Malzeme &amp; Telemetri (Tıklayarak İkmal Modalı Aç)">
+                <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Spooler Alarmları">
+                    <span class="supplies-widget-title">[SARF MALZEME]</span>
+                    <span class="supply-item-chip" id="hdrSupplyPaper">📄 KÂĞIT: <span id="hdrSupplyPaperPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyMono">🔲 S/B: <span id="hdrSupplyMonoPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyColor">🎨 RENKLİ: <span id="hdrSupplyColorPct">--%</span></span>
+                    <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">⚠️ DİKKAT</span>
                 </button>
             </div>
 
@@ -1568,11 +1909,12 @@
 
             <!-- Industrial Data Table Column Header -->
             <div class="spool-table-header">
+                <div class="col-center">SIRA</div>
                 <div>SIRA KODU</div>
                 <div>BELGE VE ÖZELLİKLER</div>
                 <div>KALAN SÜRE</div>
                 <div class="col-right">TUTAR</div>
-                <div class="col-right">İŞLEM</div>
+                <div class="col-right">İŞLEM &amp; ÖNCELİK</div>
             </div>
 
             <!-- Empty Queue State -->
@@ -1696,6 +2038,104 @@
         <pre id="zReportPrintPre" style="font-family: monospace; white-space: pre-wrap; margin: 0;"></pre>
     </div>
 
+    <!-- SARF MALZEME İKMAL & TELEMETRİ MODAL PENCERESİ -->
+    <div id="suppliesModal" style="display: none;">
+        <div class="z-modal-card supplies-modal-card">
+            <div class="z-modal-header">
+                <div class="z-header-left">
+                    <span class="z-header-code">ZEROPRINT SPOOLER // SARF MALZEME &amp; TELEMETRİ</span>
+                    <h2 class="z-header-title">SARF MALZEME İKMAL &amp; TELEMETRİ</h2>
+                    <span id="suppliesHeaderTime" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted);">Son Güncelleme: --:--:--</span>
+                </div>
+                <div class="z-header-right">
+                    <button type="button" id="btnRefreshSupplies" class="hw-btn hw-btn-sm" title="Telemetri Verilerini Yenile">
+                        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                        YENİLE
+                    </button>
+                    <button type="button" id="btnSuppliesClose" class="hw-btn hw-btn-sm" style="font-size: 1rem; padding: 0 0.6rem;">&times;</button>
+                </div>
+            </div>
+
+            <!-- 3 Sarf Malzeme Seviye Kartı -->
+            <div class="z-stats-grid">
+                <!-- 1. Kâğıt Kaseti -->
+                <div class="z-stat-card supply-gauge-card" id="cardSupplyPaper">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="z-stat-label">📄 KÂĞIT KASETİ (A4/A3)</span>
+                        <span id="modalPaperStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
+                    </div>
+                    <div class="z-stat-val" id="modalPaperPctVal">%100.0</div>
+                    <div class="z-stat-sub" id="modalPaperCapacity">500 / 500 Yaprak</div>
+                    <div class="z-ratio-bar" style="height: 10px; margin-top: 0.5rem; background: var(--bg-base);">
+                        <div id="modalPaperBar" class="supply-bar-fill fill-paper" style="width: 100%; height: 100%; transition: width 0.3s ease;"></div>
+                    </div>
+                    <div style="margin-top: 0.85rem;">
+                        <button type="button" id="btnRefillPaper" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
+                            📄 KÂĞIT EKLE (+500)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. S/B Toner Kartuşu -->
+                <div class="z-stat-card supply-gauge-card" id="cardSupplyMono">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="z-stat-label">🔲 S/B TONER KARTUŞU</span>
+                        <span id="modalMonoStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
+                    </div>
+                    <div class="z-stat-val" id="modalMonoPctVal">%100.0</div>
+                    <div class="z-stat-sub" id="modalMonoCapacity">2500 / 2500 Sayfa</div>
+                    <div class="z-ratio-bar" style="height: 10px; margin-top: 0.5rem; background: var(--bg-base);">
+                        <div id="modalMonoBar" class="supply-bar-fill fill-mono" style="width: 100%; height: 100%; transition: width 0.3s ease;"></div>
+                    </div>
+                    <div style="margin-top: 0.85rem;">
+                        <button type="button" id="btnRefillMono" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
+                            🔲 S/B TONER YENİLENDİ
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Renkli Toner Kartuşu -->
+                <div class="z-stat-card supply-gauge-card" id="cardSupplyColor">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="z-stat-label">🎨 RENKLİ TONER (CMY)</span>
+                        <span id="modalColorStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
+                    </div>
+                    <div class="z-stat-val" id="modalColorPctVal" style="color: var(--signal-orange);">%100.0</div>
+                    <div class="z-stat-sub" id="modalColorCapacity">1500 / 1500 Sayfa</div>
+                    <div class="z-ratio-bar" style="height: 10px; margin-top: 0.5rem; background: var(--bg-base);">
+                        <div id="modalColorBar" class="supply-bar-fill fill-color" style="width: 100%; height: 100%; transition: width 0.3s ease;"></div>
+                    </div>
+                    <div style="margin-top: 0.85rem;">
+                        <button type="button" id="btnRefillColor" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
+                            🎨 RENKLİ TONER YENİLENDİ
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Varsa Donanım Uyarıları (Windows Spooler) -->
+            <div>
+                <div class="z-section-title">
+                    <span>WINDOWS SPOOLER DONANIM VE ALARM TELEMETRİSİ</span>
+                    <span id="hardwareAlertsCount" style="font-size: 0.65rem; color: var(--text-muted);">0 ALARM</span>
+                </div>
+                <div id="hardwareAlertsList" class="hardware-alerts-container">
+                    <div class="alert-empty-text">Aktif donanım arızası veya alarmı yok. Yazıcı hazır.</div>
+                </div>
+            </div>
+
+            <!-- Alt Aksiyon Çubuğu -->
+            <div class="z-actions-bar">
+                <button type="button" id="btnRefillAll" class="btn-z-action" style="background-color: var(--signal-orange); border-color: var(--signal-orange); color: #000; font-weight: 700;">
+                    🔄 TÜMÜNÜ YENİLE (FULL İKMAL)
+                </button>
+                <button type="button" id="btnSuppliesCancel" class="btn-z-action btn-z-close">
+                    ✖️ KAPAT
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // =========================================================================
         // STATE & TELEMETRY COUNTERS
@@ -1760,6 +2200,20 @@
         const jobList = document.getElementById("jobList");
         const btnRefreshQueue = document.getElementById("btn-refresh-queue");
         const toastContainer = document.getElementById("toastContainer");
+
+        // Supplies & Telemetry Modal Elements
+        const suppliesModal = document.getElementById("suppliesModal");
+        const btnSuppliesModal = document.getElementById("btnSuppliesModal");
+        const btnSuppliesClose = document.getElementById("btnSuppliesClose");
+        const btnSuppliesCancel = document.getElementById("btnSuppliesCancel");
+        const btnRefreshSupplies = document.getElementById("btnRefreshSupplies");
+
+        const btnRefillPaper = document.getElementById("btnRefillPaper");
+        const btnRefillMono = document.getElementById("btnRefillMono");
+        const btnRefillColor = document.getElementById("btnRefillColor");
+        const btnRefillAll = document.getElementById("btnRefillAll");
+
+        let draggedJobId = null;
 
         // =========================================================================
         // XSS PROTECTION HELPER
@@ -2139,8 +2593,10 @@
 
             cachedJobs.forEach(job => {
                 const row = document.createElement("div");
-                row.className = "spool-row";
+                row.className = `spool-row ${job.is_vip ? "vip-row" : ""}`;
                 row.id = `job-${escapeHtml(job.job_id)}`;
+                row.setAttribute("data-job-id", job.job_id);
+                row.setAttribute("draggable", "true");
 
                 const pagesCount = job.pages || 1;
                 const copiesCount = job.copies || 1;
@@ -2233,11 +2689,21 @@
                 }).join("");
 
                 row.innerHTML = `
+                    <div class="spool-order-cell">
+                        <div class="drag-handle" title="Kuyruk sırasını değiştirmek için sürükleyin" draggable="false">⠿</div>
+                        <div class="order-move-btns">
+                            <button type="button" class="btn-move btn-move-up" data-job-id="${safeJobId}" title="Bir yukarı taşı">▲</button>
+                            <button type="button" class="btn-move btn-move-down" data-job-id="${safeJobId}" title="Bir aşağı taşı">▼</button>
+                        </div>
+                    </div>
                     <div class="spool-tag-cell">
-                        <div class="spool-tag-block">${safeTag}</div>
+                        <div class="spool-tag-block ${job.is_vip ? 'vip-tag' : ''}">${safeTag}</div>
                     </div>
                     <div class="spool-doc-cell">
-                        <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
+                        <div class="spool-title-line">
+                            <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
+                            ${job.is_vip ? '<span class="vip-badge">[ ⭐ VIP ÖNCELİKLİ ]</span>' : ''}
+                        </div>
                         <div class="spool-specs-bar">
                             <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
                             <span class="spec-chip ${job.duplex ? 'duplex' : ''}">${duplexSpec}</span>
@@ -2257,6 +2723,9 @@
                         <span class="pos-formula">${formulaHtml}</span>
                     </div>
                     <div class="spool-actions-cell">
+                        <button type="button" class="btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'VIP Önceliğini Kaldır' : 'VIP Öncelikli Sıraya Al'}">
+                            ${job.is_vip ? '★ VIP AKTİF' : '⭐ VIP'}
+                        </button>
                         <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin (Varsayılan: Otomatik Boş Yazıcı)">
                             <option value="AUTO">OTO: ${escapeHtml(idlePrinterName || "BOŞ YAZICI")}</option>
                             ${printerOptionsHtml}
@@ -2281,6 +2750,9 @@
 
                 const printBtn = row.querySelector(".btn-print");
                 const cancelBtn = row.querySelector(".btn-cancel");
+                const btnVip = row.querySelector(".btn-vip");
+                const btnMoveUp = row.querySelector(".btn-move-up");
+                const btnMoveDown = row.querySelector(".btn-move-down");
 
                 printBtn.addEventListener("click", () => {
                     const chosen = rowSelect ? rowSelect.value : "AUTO";
@@ -2288,10 +2760,133 @@
                 });
                 cancelBtn.addEventListener("click", () => cancelJob(job.job_id));
 
+                if (btnVip) {
+                    btnVip.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        toggleJobVip(job.job_id, Boolean(job.is_vip));
+                    });
+                }
+                if (btnMoveUp) {
+                    btnMoveUp.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        moveJob(job.job_id, "up");
+                    });
+                }
+                if (btnMoveDown) {
+                    btnMoveDown.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        moveJob(job.job_id, "down");
+                    });
+                }
+
+                // HTML5 Drag and Drop Handlers
+                row.addEventListener("dragstart", (e) => {
+                    if (e.target.closest("button, select, input")) {
+                        e.preventDefault();
+                        return;
+                    }
+                    draggedJobId = job.job_id;
+                    row.classList.add("dragging");
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", job.job_id);
+                });
+
+                row.addEventListener("dragover", (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (draggedJobId && draggedJobId !== job.job_id) {
+                        row.classList.add("drag-over");
+                    }
+                });
+
+                row.addEventListener("dragleave", () => {
+                    row.classList.remove("drag-over");
+                });
+
+                row.addEventListener("dragend", () => {
+                    row.classList.remove("dragging");
+                    document.querySelectorAll(".spool-row.drag-over").forEach(el => el.classList.remove("drag-over"));
+                    draggedJobId = null;
+                });
+
+                row.addEventListener("drop", (e) => {
+                    e.preventDefault();
+                    row.classList.remove("drag-over");
+                    const sourceId = draggedJobId || e.dataTransfer.getData("text/plain");
+                    const targetId = job.job_id;
+                    if (!sourceId || sourceId === targetId) return;
+
+                    const rows = Array.from(jobList.querySelectorAll(".spool-row"));
+                    const ids = rows.map(r => r.getAttribute("data-job-id")).filter(Boolean);
+                    const fromIdx = ids.indexOf(sourceId);
+                    const toIdx = ids.indexOf(targetId);
+                    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+                    ids.splice(fromIdx, 1);
+                    ids.splice(toIdx, 0, sourceId);
+
+                    reorderJobs(ids);
+                });
+
                 jobList.appendChild(row);
             });
         }
         const renderJobs = renderQueue;
+
+        async function toggleJobVip(jobId, currentVip) {
+            const nextVip = !currentVip;
+            try {
+                const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(jobId)}/vip`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ is_vip: nextVip })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "VIP durumu güncellenemedi");
+                }
+                showToast(nextVip ? "İş VIP önceliğe alındı ⭐" : "VIP önceliği kaldırıldı", "info");
+                await fetchJobs();
+            } catch (err) {
+                showToast("VIP hatası: " + err.message, "error");
+            }
+        }
+
+        async function moveJob(jobId, direction) {
+            try {
+                const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(jobId)}/move`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ direction })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "İş taşınamadı");
+                }
+                await fetchJobs();
+            } catch (err) {
+                showToast("Taşıma hatası: " + err.message, "error");
+            }
+        }
+
+        async function reorderJobs(jobIds) {
+            try {
+                const res = await fetch("/api/kiosk/jobs/reorder", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ job_ids: jobIds })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "Sıralama uygulanamadı");
+                }
+                showToast("Kuyruk sırası güncellendi", "info");
+                await fetchJobs();
+            } catch (err) {
+                showToast("Sıralama hatası: " + err.message, "error");
+                await fetchJobs();
+            }
+        }
 
         // =========================================================================
         // DAILY POS TELEMETRY & PERSISTENCE
@@ -2453,6 +3048,7 @@
                 showToast(`${tag} yazdırıldı (${targetPrinter}) ve bellekten temizlendi`, "success");
                 fetchJobs();
                 fetchAccountingReport();
+                fetchSupplies();
             } catch (err) {
                 showToast(`YAZDIRMA HATASI: ${err.message}`, "error");
                 if (btn) {
@@ -2478,6 +3074,7 @@
 
         btnRefreshQueue.addEventListener("click", () => {
             fetchJobs();
+            fetchSupplies();
             showToast("Baskı kuyruğu güncellendi", "info");
         });
 
@@ -2505,9 +3102,14 @@
                         showToast(`YENİ İŞ GELDİ: ${data.tag} (${data.filename})`, "success");
                         fetchJobs();
                         fetchAccountingReport();
+                        fetchSupplies();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {
                         fetchJobs();
                         fetchAccountingReport();
+                        fetchSupplies();
+                    } else if (data.event === "job_reordered") {
+                        fetchJobs();
+                        fetchSupplies();
                     }
                 } catch (e) {
                     console.error("WS parse error:", e);
@@ -2702,6 +3304,219 @@
         }
 
         // =========================================================================
+        // SARF MALZEME & TELEMETRİ YÖNETİMİ (STEP 7)
+        // =========================================================================
+        async function fetchSupplies() {
+            try {
+                const res = await fetch(`/api/kiosk/supplies?_=${Date.now()}`, {
+                    headers: { "Cache-Control": "no-cache" }
+                });
+                if (!res.ok) throw new Error("Sarf malzeme telemetrisi alınamadı");
+                const data = await res.json();
+                renderSupplies(data);
+            } catch (err) {
+                console.error("Supplies fetch error:", err);
+            }
+        }
+
+        function renderSupplies(data) {
+            if (!data) return;
+
+            const paper = data.paper || {};
+            const mono = data.toner_mono || {};
+            const color = data.toner_color || {};
+            const alerts = Array.isArray(data.hardware_alerts) ? data.hardware_alerts : [];
+
+            // Header Widget Updates
+            const hdrPaperPct = document.getElementById("hdrSupplyPaperPct");
+            const hdrMonoPct = document.getElementById("hdrSupplyMonoPct");
+            const hdrColorPct = document.getElementById("hdrSupplyColorPct");
+            const hdrSupplyPaper = document.getElementById("hdrSupplyPaper");
+            const hdrSupplyMono = document.getElementById("hdrSupplyMono");
+            const hdrSupplyColor = document.getElementById("hdrSupplyColor");
+            const hdrSupplyAlarm = document.getElementById("hdrSupplyAlarm");
+
+            if (hdrPaperPct) hdrPaperPct.textContent = `%${paper.percent ?? "--"}`;
+            if (hdrMonoPct) hdrMonoPct.textContent = `%${mono.percent ?? "--"}`;
+            if (hdrColorPct) hdrColorPct.textContent = `%${color.percent ?? "--"}`;
+
+            const applyChipStatus = (el, status) => {
+                if (!el) return;
+                el.classList.remove("status-ok", "status-warn", "status-critical");
+                if (status === "critical") el.classList.add("status-critical");
+                else if (status === "warning") el.classList.add("status-warn");
+                else el.classList.add("status-ok");
+            };
+
+            applyChipStatus(hdrSupplyPaper, paper.status);
+            applyChipStatus(hdrSupplyMono, mono.status);
+            applyChipStatus(hdrSupplyColor, color.status);
+
+            // Header Alarm Badge
+            let activeAlarmMsg = "";
+            let isCriticalAlarm = false;
+
+            if (paper.status === "critical") {
+                activeAlarmMsg = `⚠️ DİKKAT: ${paper.message || "KÂĞIT BİTTİ"}`;
+                isCriticalAlarm = true;
+            } else if (mono.status === "critical") {
+                activeAlarmMsg = `⚠️ DİKKAT: ${mono.message || "TONER BİTTİ"}`;
+                isCriticalAlarm = true;
+            } else if (color.status === "critical") {
+                activeAlarmMsg = `⚠️ DİKKAT: ${color.message || "RENKLİ TONER BİTTİ"}`;
+                isCriticalAlarm = true;
+            } else if (alerts.length > 0) {
+                activeAlarmMsg = `⚠️ ALARM: ${alerts[0]}`;
+                isCriticalAlarm = true;
+            } else if (paper.status === "warning") {
+                activeAlarmMsg = `⚠️ UYARI: ${paper.message || "KÂĞIT AZALIYOR"}`;
+            } else if (mono.status === "warning") {
+                activeAlarmMsg = `⚠️ UYARI: ${mono.message || "TONER AZALIYOR"}`;
+            } else if (color.status === "warning") {
+                activeAlarmMsg = `⚠️ UYARI: ${color.message || "RENKLİ TONER AZALIYOR"}`;
+            }
+
+            if (hdrSupplyAlarm) {
+                if (activeAlarmMsg) {
+                    hdrSupplyAlarm.textContent = activeAlarmMsg;
+                    hdrSupplyAlarm.style.display = "inline-flex";
+                    hdrSupplyAlarm.className = isCriticalAlarm
+                        ? "supply-alarm-badge critical"
+                        : "supply-alarm-badge warn";
+                } else {
+                    hdrSupplyAlarm.style.display = "none";
+                }
+            }
+
+            // Modal elements updates
+            const modalPaperPctVal = document.getElementById("modalPaperPctVal");
+            const modalPaperCapacity = document.getElementById("modalPaperCapacity");
+            const modalPaperBar = document.getElementById("modalPaperBar");
+            const modalPaperStatusBadge = document.getElementById("modalPaperStatusBadge");
+
+            if (modalPaperPctVal) modalPaperPctVal.textContent = `%${paper.percent ?? 0}`;
+            if (modalPaperCapacity) modalPaperCapacity.textContent = `${paper.remaining ?? 0} / ${paper.capacity ?? 500} Yaprak`;
+            if (modalPaperBar) modalPaperBar.style.width = `${Math.min(100, Math.max(0, paper.percent ?? 0))}%`;
+            if (modalPaperStatusBadge) {
+                modalPaperStatusBadge.textContent = paper.message || "NORMAL";
+                modalPaperStatusBadge.className = `tech-spec-tag status-${paper.status || 'ok'}`;
+            }
+
+            const modalMonoPctVal = document.getElementById("modalMonoPctVal");
+            const modalMonoCapacity = document.getElementById("modalMonoCapacity");
+            const modalMonoBar = document.getElementById("modalMonoBar");
+            const modalMonoStatusBadge = document.getElementById("modalMonoStatusBadge");
+
+            if (modalMonoPctVal) modalMonoPctVal.textContent = `%${mono.percent ?? 0}`;
+            if (modalMonoCapacity) modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${mono.capacity ?? 2500} Sayfa`;
+            if (modalMonoBar) modalMonoBar.style.width = `${Math.min(100, Math.max(0, mono.percent ?? 0))}%`;
+            if (modalMonoStatusBadge) {
+                modalMonoStatusBadge.textContent = mono.message || "NORMAL";
+                modalMonoStatusBadge.className = `tech-spec-tag status-${mono.status || 'ok'}`;
+            }
+
+            const modalColorPctVal = document.getElementById("modalColorPctVal");
+            const modalColorCapacity = document.getElementById("modalColorCapacity");
+            const modalColorBar = document.getElementById("modalColorBar");
+            const modalColorStatusBadge = document.getElementById("modalColorStatusBadge");
+
+            if (modalColorPctVal) modalColorPctVal.textContent = `%${color.percent ?? 0}`;
+            if (modalColorCapacity) modalColorCapacity.textContent = `${color.remaining ?? 0} / ${color.capacity ?? 1500} Sayfa`;
+            if (modalColorBar) modalColorBar.style.width = `${Math.min(100, Math.max(0, color.percent ?? 0))}%`;
+            if (modalColorStatusBadge) {
+                modalColorStatusBadge.textContent = color.message || "NORMAL";
+                modalColorStatusBadge.className = `tech-spec-tag status-${color.status || 'ok'}`;
+            }
+
+            // Hardware Alerts List
+            const hardwareAlertsList = document.getElementById("hardwareAlertsList");
+            const hardwareAlertsCount = document.getElementById("hardwareAlertsCount");
+            if (hardwareAlertsCount) {
+                hardwareAlertsCount.textContent = `${alerts.length} ALARM`;
+            }
+            if (hardwareAlertsList) {
+                if (alerts.length === 0) {
+                    hardwareAlertsList.innerHTML = `<div class="alert-empty-text">Aktif donanım arızası veya alarmı yok. Yazıcı hazır.</div>`;
+                } else {
+                    hardwareAlertsList.innerHTML = alerts.map(alt => `
+                        <div class="alert-item-row">
+                            <span class="alert-item-icon">⚠️</span>
+                            <span class="alert-item-text">${escapeHtml(alt)}</span>
+                        </div>
+                    `).join("");
+                }
+            }
+
+            // Timestamp
+            const suppliesHeaderTime = document.getElementById("suppliesHeaderTime");
+            if (suppliesHeaderTime) {
+                suppliesHeaderTime.textContent = `Son Güncelleme: ${new Date().toLocaleTimeString("tr-TR")}`;
+            }
+        }
+
+        async function resetSupplies(item) {
+            try {
+                const res = await fetch("/api/kiosk/supplies/reset", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ item })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "İkmal işlemi başarısız");
+                }
+                const data = await res.json();
+                showToast("Sarf malzeme ikmali kaydedildi", "success");
+                if (data && data.supplies) {
+                    renderSupplies(data.supplies);
+                } else {
+                    await fetchSupplies();
+                }
+            } catch (err) {
+                showToast("İkmal hatası: " + err.message, "error");
+            }
+        }
+
+        if (btnSuppliesModal) {
+            btnSuppliesModal.addEventListener("click", () => {
+                if (suppliesModal) suppliesModal.style.display = "flex";
+                fetchSupplies();
+            });
+        }
+
+        if (btnSuppliesClose) {
+            btnSuppliesClose.addEventListener("click", () => {
+                if (suppliesModal) suppliesModal.style.display = "none";
+            });
+        }
+
+        if (btnSuppliesCancel) {
+            btnSuppliesCancel.addEventListener("click", () => {
+                if (suppliesModal) suppliesModal.style.display = "none";
+            });
+        }
+
+        if (suppliesModal) {
+            suppliesModal.addEventListener("click", (e) => {
+                if (e.target === suppliesModal) {
+                    suppliesModal.style.display = "none";
+                }
+            });
+        }
+
+        if (btnRefreshSupplies) {
+            btnRefreshSupplies.addEventListener("click", () => {
+                fetchSupplies();
+                showToast("Sarf malzeme telemetrisi güncellendi", "info");
+            });
+        }
+
+        if (btnRefillPaper) btnRefillPaper.addEventListener("click", () => resetSupplies("paper"));
+        if (btnRefillMono) btnRefillMono.addEventListener("click", () => resetSupplies("toner_mono"));
+        if (btnRefillColor) btnRefillColor.addEventListener("click", () => resetSupplies("toner_color"));
+        if (btnRefillAll) btnRefillAll.addEventListener("click", () => resetSupplies("all"));
+
+        // =========================================================================
         // BOOTSTRAP
         // =========================================================================
         window.addEventListener("DOMContentLoaded", async () => {
@@ -2711,11 +3526,13 @@
             startQRCountdown();
             await fetchJobs();
             await fetchAccountingReport();
+            await fetchSupplies();
             connectWebSocket();
 
-            // Resilient queue & accounting sync every 2s
+            // Resilient queue & accounting & supplies sync
             setInterval(fetchJobs, 2000);
             setInterval(fetchAccountingReport, 10000);
+            setInterval(fetchSupplies, 10000);
         });
     </script>
 </body>
