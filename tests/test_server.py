@@ -7,6 +7,7 @@ import base64
 import hashlib
 import io
 import time
+from typing import Any
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
@@ -72,6 +73,9 @@ class MockSpooler:
         color: bool = False,
         dpi: int = 200,
         duplex: bool = False,
+        paper_size: str = "A4",
+        orientation: str = "auto",
+        **kwargs: Any,
     ) -> None:
         if self.should_fail:
             raise RuntimeError("Spooler GDI print error")

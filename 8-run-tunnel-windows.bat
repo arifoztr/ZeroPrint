@@ -40,7 +40,7 @@ echo  Public URL: %TUNNEL_URL%
 echo ====================================================
 echo.
 echo [*] ZeroPrint sunucusuna tanitiliyor...
-powershell -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/kiosk/config' -Method Post -ContentType 'application/json' -Body '{\"\"public_base_url\"\": \"\"%TUNNEL_URL%\"\"}' -ErrorAction Stop; Write-Host '[OK] QR kodlari dis ag adresine guncellendi.' -ForegroundColor Green } catch { Write-Host '[INFO] ZeroPrint sunucusu henuz calismiyor olabilir. Sunucu acildiginda adresi otomatik kullanabilir.' -ForegroundColor Yellow }"
+powershell -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/kiosk/config' -Method Post -ContentType 'application/json' -Body (@{public_base_url='%TUNNEL_URL%'} | ConvertTo-Json) -ErrorAction Stop; Write-Host '[OK] QR kodlari dis ag adresine guncellendi.' -ForegroundColor Green } catch { Write-Host '[INFO] ZeroPrint sunucusu henuz calismiyor olabilir. Sunucu acildiginda adresi otomatik kullanabilir.' -ForegroundColor Yellow }"
 
 echo.
 echo Tunel arka planda aktif kalacaktir.

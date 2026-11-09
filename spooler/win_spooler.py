@@ -40,6 +40,16 @@ except ImportError:  # pragma: no cover
     win32con = None  # type: ignore[assignment]
 
 try:
+    import win32gui
+except ImportError:  # pragma: no cover
+    win32gui = None  # type: ignore[assignment]
+
+try:
+    import pythoncom
+except ImportError:  # pragma: no cover
+    pythoncom = None  # type: ignore[assignment]
+
+try:
     import pymupdf
 
     csGRAY = pymupdf.csGRAY
@@ -127,6 +137,144 @@ PRINTER_STATUS_MESSAGES: dict[int, str] = {
     PRINTER_STATUS_SERVER_UNKNOWN: "Sunucu bilinmiyor",
     PRINTER_STATUS_POWER_SAVE: "Güç tasarrufu modunda",
 }
+
+# Windows GDI DEVMODE Fields and Settings Constants
+DM_ORIENTATION: int = (
+    getattr(win32con, "DM_ORIENTATION", 0x00000001) if win32con else 0x00000001
+)
+DM_PAPERSIZE: int = (
+    getattr(win32con, "DM_PAPERSIZE", 0x00000002) if win32con else 0x00000002
+)
+DM_COPIES: int = getattr(win32con, "DM_COPIES", 0x00000100) if win32con else 0x00000100
+DM_COLOR: int = getattr(win32con, "DM_COLOR", 0x00000800) if win32con else 0x00000800
+DM_DUPLEX: int = getattr(win32con, "DM_DUPLEX", 0x00001000) if win32con else 0x00001000
+
+DMORIENT_PORTRAIT: int = getattr(win32con, "DMORIENT_PORTRAIT", 1) if win32con else 1
+DMORIENT_LANDSCAPE: int = getattr(win32con, "DMORIENT_LANDSCAPE", 2) if win32con else 2
+
+DMPAPER_LETTER: int = getattr(win32con, "DMPAPER_LETTER", 1) if win32con else 1
+DMPAPER_LEGAL: int = getattr(win32con, "DMPAPER_LEGAL", 5) if win32con else 5
+DMPAPER_A4: int = getattr(win32con, "DMPAPER_A4", 9) if win32con else 9
+DMPAPER_A3: int = getattr(win32con, "DMPAPER_A3", 8) if win32con else 8
+DMPAPER_A5: int = getattr(win32con, "DMPAPER_A5", 11) if win32con else 11
+
+DMCOLOR_MONOCHROME: int = getattr(win32con, "DMCOLOR_MONOCHROME", 1) if win32con else 1
+DMCOLOR_COLOR: int = getattr(win32con, "DMCOLOR_COLOR", 2) if win32con else 2
+
+DMDUP_SIMPLEX: int = getattr(win32con, "DMDUP_SIMPLEX", 1) if win32con else 1
+DMDUP_VERTICAL: int = getattr(win32con, "DMDUP_VERTICAL", 2) if win32con else 2
+DMDUP_HORIZONTAL: int = getattr(win32con, "DMDUP_HORIZONTAL", 3) if win32con else 3
+
+
+def configure_devmode(
+    devmode: Any,
+    duplex: bool | str | int | None = None,
+    paper_size: str | int | None = None,
+    orientation: str | int | None = None,
+    color: bool | int | None = None,
+    copies: int | None = None,
+) -> Any:
+    """Configures a Windows PyDEVMODE structure with requested printing parameters.
+
+    Args:
+        devmode: PyDEVMODE or mock DevMode instance.
+        duplex: bool (True=vertical/long-edge, False=simplex) or str ("vertical",
+            "horizontal", "simplex") or int (DMDUP_*).
+        paper_size: str ("A4", "A3", "Letter") or int (DMPAPER_*).
+        orientation: str ("portrait", "landscape") or int (DMORIENT_*).
+        color: bool (True=color, False=monochrome) or int (DMCOLOR_*).
+        copies: int (number of copies, >= 1).
+
+    Returns:
+        The modified devmode instance.
+    """
+    if devmode is None:
+        return None
+
+    fields = getattr(devmode, "Fields", 0)
+
+    # 1. Duplex
+    if duplex is not None:
+        dup_val: int = DMDUP_SIMPLEX
+        if isinstance(duplex, bool):
+            dup_val = DMDUP_VERTICAL if duplex else DMDUP_SIMPLEX
+        elif isinstance(duplex, str):
+            low = duplex.lower().strip()
+            if low in ("vertical", "long", "long-edge", "two-sided-long-edge"):
+                dup_val = DMDUP_VERTICAL
+            elif low in ("horizontal", "short", "short-edge", "two-sided-short-edge"):
+                dup_val = DMDUP_HORIZONTAL
+            else:
+                dup_val = DMDUP_SIMPLEX
+        elif isinstance(duplex, int):
+            dup_val = (
+                duplex
+                if duplex in (DMDUP_SIMPLEX, DMDUP_VERTICAL, DMDUP_HORIZONTAL)
+                else DMDUP_SIMPLEX
+            )
+
+        devmode.Duplex = dup_val
+        fields |= DM_DUPLEX
+
+    # 2. Paper Size
+    if paper_size is not None:
+        size_val: int = DMPAPER_A4
+        if isinstance(paper_size, str):
+            ps = paper_size.upper().strip()
+            if ps == "A3":
+                size_val = DMPAPER_A3
+            elif ps == "A4":
+                size_val = DMPAPER_A4
+            elif ps == "LETTER":
+                size_val = DMPAPER_LETTER
+            elif ps == "LEGAL":
+                size_val = DMPAPER_LEGAL
+            elif ps == "A5":
+                size_val = DMPAPER_A5
+            else:
+                size_val = DMPAPER_A4
+        elif isinstance(paper_size, int):
+            size_val = paper_size
+
+        devmode.PaperSize = size_val
+        fields |= DM_PAPERSIZE
+
+    # 3. Orientation
+    if orientation is not None and orientation != "auto":
+        orient_val: int = DMORIENT_PORTRAIT
+        if isinstance(orientation, str):
+            o = orientation.lower().strip()
+            if o == "landscape":
+                orient_val = DMORIENT_LANDSCAPE
+            else:
+                orient_val = DMORIENT_PORTRAIT
+        elif isinstance(orientation, int):
+            orient_val = (
+                orientation
+                if orientation in (DMORIENT_PORTRAIT, DMORIENT_LANDSCAPE)
+                else DMORIENT_PORTRAIT
+            )
+
+        devmode.Orientation = orient_val
+        fields |= DM_ORIENTATION
+
+    # 4. Color
+    if color is not None:
+        col_val = (
+            DMCOLOR_COLOR
+            if (color is True or color == DMCOLOR_COLOR)
+            else DMCOLOR_MONOCHROME
+        )
+        devmode.Color = col_val
+        fields |= DM_COLOR
+
+    # 5. Copies
+    if copies is not None and copies >= 1:
+        devmode.Copies = int(copies)
+        fields |= DM_COPIES
+
+    devmode.Fields = fields
+    return devmode
 
 
 def decode_printer_status(status_mask: int) -> list[str]:
@@ -485,6 +633,73 @@ class WindowsSpooler:
         finally:
             win32print.ClosePrinter(h_printer)
 
+    def get_printer_devmode(self, printer_name: str) -> Any:
+        """Retrieve the PyDEVMODE structure for the specified printer, or None."""
+        if (
+            win32print is None
+            or not hasattr(win32print, "OpenPrinter")
+            or not hasattr(win32print, "GetPrinter")
+        ):
+            return None
+        try:
+            h_printer = win32print.OpenPrinter(printer_name)
+            try:
+                info = win32print.GetPrinter(h_printer, 2)
+                if isinstance(info, dict):
+                    return info.get("pDevMode")
+                elif isinstance(info, (tuple, list)) and len(info) > 7:
+                    return info[7]
+            finally:
+                win32print.ClosePrinter(h_printer)
+        except Exception as exc:
+            logger.debug("get_printer_devmode failed for '%s': %s", printer_name, exc)
+            return None
+        return None
+
+    def _apply_devmode(
+        self,
+        printer_name: str,
+        dc: Any,
+        duplex: bool | str | int = False,
+        paper_size: str | int = "A4",
+        orientation: str | int = "auto",
+        color: bool | int = False,
+        copies: int = 1,
+    ) -> Any:
+        """Configures DEVMODE (duplex, paper size, orientation, color) on printer DC."""
+        if win32print is None or win32gui is None or dc is None:
+            return None
+
+        devmode = self.get_printer_devmode(printer_name)
+        if devmode is None:
+            return None
+
+        try:
+            configure_devmode(
+                devmode,
+                duplex=duplex,
+                paper_size=paper_size,
+                orientation=orientation,
+                color=color,
+                copies=copies,
+            )
+            hdc = dc.GetHandleOutput() if hasattr(dc, "GetHandleOutput") else None
+            if hdc and hasattr(win32gui, "ResetDC"):
+                win32gui.ResetDC(hdc, devmode)
+                logger.debug(
+                    "Applied DEVMODE to '%s': duplex=%s, paper=%s, orient=%s, color=%s, copies=%s",
+                    printer_name,
+                    duplex,
+                    paper_size,
+                    orientation,
+                    color,
+                    copies,
+                )
+            return devmode
+        except Exception as exc:
+            logger.warning("Failed to apply DEVMODE on '%s': %s", printer_name, exc)
+            return None
+
     def print_pdf(
         self,
         printer_name: str,
@@ -492,7 +707,10 @@ class WindowsSpooler:
         pdf_data: bytes | bytearray,
         color: bool = False,
         dpi: int = 200,
-        duplex: bool = False,
+        duplex: bool | str = False,
+        paper_size: str = "A4",
+        orientation: str = "auto",
+        copies: int = 1,
     ) -> None:
         """Renders and prints a PDF document directly in RAM via Windows GDI.
 
@@ -508,6 +726,9 @@ class WindowsSpooler:
             color: If True, renders in RGB color space; otherwise grayscale (DeviceGray).
             dpi: Rendering resolution for rasterization (default: 200).
             duplex: If True, requests double-sided (duplex) printing when supported.
+            paper_size: Target paper format (e.g. 'A4', 'A3', 'Letter').
+            orientation: Page orientation ('auto', 'portrait', 'landscape').
+            copies: Number of copies to configure on the print device.
 
         Raises:
             ValueError: If `pdf_data` is empty or `printer_name` is blank.
@@ -542,12 +763,43 @@ class WindowsSpooler:
         doc = None
         dc = None
         doc_started = False
+        com_initialized = False
+
+        if pythoncom is not None and hasattr(pythoncom, "CoInitialize"):
+            try:
+                pythoncom.CoInitialize()
+                com_initialized = True
+            except Exception:
+                pass
 
         try:
             doc = pymupdf.open(stream=bytes(pdf_data), filetype="pdf")
 
+            # Determine auto orientation if requested
+            resolved_orientation = orientation
+            if resolved_orientation == "auto":
+                try:
+                    first_page = doc[0]
+                    resolved_orientation = (
+                        "landscape"
+                        if first_page.rect.width > first_page.rect.height
+                        else "portrait"
+                    )
+                except Exception:
+                    resolved_orientation = "portrait"
+
             dc = win32ui.CreateDC()
             dc.CreatePrinterDC(printer_name)
+
+            self._apply_devmode(
+                printer_name=printer_name,
+                dc=dc,
+                duplex=duplex,
+                paper_size=paper_size,
+                orientation=resolved_orientation,
+                color=color,
+                copies=copies,
+            )
 
             horzres_cap = getattr(win32con, "HORZRES", 8) if win32con is not None else 8
             vertres_cap = (
@@ -631,5 +883,14 @@ class WindowsSpooler:
             if doc is not None:
                 try:
                     doc.close()
+                except Exception:
+                    pass
+            if (
+                com_initialized
+                and pythoncom is not None
+                and hasattr(pythoncom, "CoUninitialize")
+            ):
+                try:
+                    pythoncom.CoUninitialize()
                 except Exception:
                     pass

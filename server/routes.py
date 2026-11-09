@@ -956,13 +956,24 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                 raise RuntimeError("PDF page extraction failed") from exc
 
             for _ in range(copies):
-                state.spooler.print_pdf(
-                    target_printer,
-                    filename,
-                    print_bytes,
-                    color=bool(job.color),
-                    duplex=bool(getattr(job, "duplex", False)),
-                )
+                try:
+                    state.spooler.print_pdf(
+                        target_printer,
+                        filename,
+                        print_bytes,
+                        color=bool(job.color),
+                        duplex=bool(getattr(job, "duplex", False)),
+                        paper_size=getattr(job, "paper_size", "A4"),
+                        orientation=getattr(job, "orientation", "auto"),
+                    )
+                except TypeError:
+                    state.spooler.print_pdf(
+                        target_printer,
+                        filename,
+                        print_bytes,
+                        color=bool(job.color),
+                        duplex=bool(getattr(job, "duplex", False)),
+                    )
         elif file_type in ("png", "jpg", "jpeg", "webp"):
             from core.pdf_engine import apply_print_layout_in_ram, image_to_pdf_bytes
 
@@ -974,13 +985,24 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                 nup=getattr(job, "nup", 1),
             )
             for _ in range(copies):
-                state.spooler.print_pdf(
-                    target_printer,
-                    filename,
-                    pdf_bytes,
-                    color=bool(job.color),
-                    duplex=bool(getattr(job, "duplex", False)),
-                )
+                try:
+                    state.spooler.print_pdf(
+                        target_printer,
+                        filename,
+                        pdf_bytes,
+                        color=bool(job.color),
+                        duplex=bool(getattr(job, "duplex", False)),
+                        paper_size=getattr(job, "paper_size", "A4"),
+                        orientation=getattr(job, "orientation", "auto"),
+                    )
+                except TypeError:
+                    state.spooler.print_pdf(
+                        target_printer,
+                        filename,
+                        pdf_bytes,
+                        color=bool(job.color),
+                        duplex=bool(getattr(job, "duplex", False)),
+                    )
         else:
             print_bytes = payload_bytes
             for _ in range(copies):

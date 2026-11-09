@@ -40,5 +40,6 @@ desktop.ini
 .idea/
 
 # Tools & Local Binaries
-tools/
+tools/*
+!tools/*.py
 *.exe
