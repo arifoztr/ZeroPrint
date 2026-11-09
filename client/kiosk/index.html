@@ -55,34 +55,55 @@
         header.telemetry-bar {
             background-color: var(--bg-panel);
             border-bottom: 1px solid var(--border-grid);
-            min-height: 56px;
+            min-height: 52px;
             height: auto;
             display: flex;
             align-items: stretch;
             justify-content: space-between;
             width: 100%;
-            overflow: hidden;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-grid) transparent;
             user-select: none;
+            position: relative;
+            z-index: 50;
+        }
+
+        header.telemetry-bar::-webkit-scrollbar {
+            height: 3px;
+        }
+
+        header.telemetry-bar::-webkit-scrollbar-thumb {
+            background: var(--border-grid);
         }
 
         .telemetry-group {
             display: flex;
             align-items: center;
             min-width: 0;
+            flex-shrink: 0;
+        }
+
+        .telemetry-group.left {
+            flex-shrink: 0;
+            z-index: 2;
         }
 
         .telemetry-group.right {
-            flex: 1;
-            justify-content: flex-end;
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+            margin-left: auto;
             min-width: 0;
         }
 
         .telemetry-cell {
             display: flex;
             align-items: center;
-            gap: 0.45rem;
-            padding: 0 0.65rem;
-            min-height: 56px;
+            gap: 0.4rem;
+            padding: 0 0.55rem;
+            min-height: 52px;
             height: 100%;
             flex-shrink: 0;
             border-right: 1px solid var(--border-grid);
@@ -171,7 +192,7 @@
         .price-matrix {
             display: flex;
             align-items: center;
-            gap: 0.6rem;
+            gap: 0.45rem;
             font-family: var(--font-mono);
             font-size: 0.72rem;
         }
@@ -179,7 +200,7 @@
         .price-field {
             display: flex;
             align-items: center;
-            gap: 0.35rem;
+            gap: 0.3rem;
             white-space: nowrap;
         }
 
@@ -189,18 +210,19 @@
             letter-spacing: 0.04em;
             text-transform: uppercase;
             white-space: nowrap;
+            font-size: 0.68rem;
         }
 
         .hw-num-input {
-            width: 54px;
-            height: 30px;
+            width: 48px;
+            height: 28px;
             background-color: var(--bg-input);
             border: 1px solid var(--border-grid);
             color: var(--amber-warn);
             font-family: var(--font-mono);
-            font-size: 0.8rem;
+            font-size: 0.75rem;
             font-weight: 700;
-            padding: 0 0.35rem;
+            padding: 0 0.3rem;
             text-align: right;
             outline: none;
             border-radius: 0;
@@ -213,20 +235,20 @@
 
         /* Hardware Console Buttons & Selects */
         .hw-btn {
-            height: 32px;
+            height: 30px;
             background-color: var(--bg-input);
             border: 1px solid var(--border-grid);
             color: var(--paper-white);
             font-family: var(--font-mono);
-            font-size: 0.72rem;
+            font-size: 0.7rem;
             font-weight: 600;
-            letter-spacing: 0.05em;
-            padding: 0 0.75rem;
+            letter-spacing: 0.04em;
+            padding: 0 0.6rem;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 0.45rem;
+            gap: 0.4rem;
             text-transform: uppercase;
             border-radius: 0;
             white-space: nowrap;
@@ -252,14 +274,24 @@
         }
 
         .pos-summary-bar {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 0.45rem;
+            gap: 0.35rem;
             font-family: var(--font-mono);
-            font-size: 0.72rem;
+            font-size: 0.7rem;
             color: var(--text-secondary);
-            letter-spacing: 0.03em;
+            letter-spacing: 0.02em;
             white-space: nowrap;
+        }
+
+        .pos-summary-bar .pos-badge {
+            color: var(--signal-orange);
+            font-weight: 700;
+            background: var(--signal-orange-dim);
+            padding: 0.1rem 0.3rem;
+            border: 1px solid rgba(255, 85, 0, 0.3);
+            font-size: 0.62rem;
+            letter-spacing: 0.04em;
         }
 
         .pos-summary-bar .pos-val {
@@ -271,14 +303,20 @@
             color: var(--phosphor-green);
         }
 
+        .pos-summary-bar .pos-sep {
+            color: var(--border-grid);
+            font-weight: 300;
+            margin: 0 0.1rem;
+        }
+
         .btn-terminal {
-            height: 24px;
-            padding: 0 0.45rem;
+            height: 22px;
+            padding: 0 0.4rem;
             background-color: var(--bg-input);
             border: 1px solid var(--border-grid);
             color: var(--text-muted);
             font-family: var(--font-mono);
-            font-size: 0.68rem;
+            font-size: 0.65rem;
             font-weight: 700;
             letter-spacing: 0.04em;
             cursor: pointer;
@@ -302,7 +340,7 @@
 
         .printer-label {
             font-family: var(--font-mono);
-            font-size: 0.72rem;
+            font-size: 0.7rem;
             font-weight: 600;
             color: var(--text-secondary);
             letter-spacing: 0.04em;
@@ -311,19 +349,19 @@
         }
 
         .hw-select {
-            height: 32px;
+            height: 30px;
             background-color: var(--bg-input);
             color: var(--paper-white);
             border: 1px solid var(--border-grid);
-            padding: 0 0.65rem;
+            padding: 0 0.5rem;
             font-family: var(--font-mono);
-            font-size: 0.75rem;
+            font-size: 0.72rem;
             font-weight: 500;
             outline: none;
             cursor: pointer;
             border-radius: 0;
-            min-width: 120px;
-            max-width: 190px;
+            min-width: 105px;
+            max-width: 160px;
             text-overflow: ellipsis;
             overflow: hidden;
             white-space: nowrap;
@@ -364,28 +402,52 @@
             width: 100%;
         }
 
-        @media (max-width: 1240px) {
+        @media (max-width: 1360px) {
+            .telemetry-cell {
+                padding: 0 0.45rem;
+                gap: 0.3rem;
+            }
+            .hw-select {
+                max-width: 140px;
+            }
+            .hw-btn {
+                padding: 0 0.5rem;
+                font-size: 0.68rem;
+            }
+            .printer-module .btn-refresh-text {
+                display: none;
+            }
+        }
+
+        @media (max-width: 1160px) {
             header.telemetry-bar {
-                min-height: 56px;
-                height: auto;
                 flex-wrap: wrap;
-                overflow: visible;
+                height: auto;
+                min-height: auto;
+                overflow-x: hidden;
+            }
+            .telemetry-group.left {
+                width: 100%;
+                border-bottom: 1px solid var(--border-grid);
+                background-color: var(--bg-panel);
             }
             .telemetry-group.right {
-                flex-wrap: wrap;
+                width: 100%;
+                margin-left: 0;
                 justify-content: flex-start;
+                flex-wrap: wrap;
+                background-color: var(--bg-panel);
             }
             .telemetry-group.right .telemetry-cell {
                 border-left: none;
                 border-right: 1px solid var(--border-grid);
-                border-top: 1px solid var(--border-grid);
+                border-bottom: 1px solid var(--border-grid);
+                min-height: 44px;
+                padding: 0.3rem 0.5rem;
             }
         }
 
         @media (max-width: 1120px) {
-            .telemetry-cell {
-                padding: 0.5rem 0.65rem;
-            }
             main.workspace-grid {
                 grid-template-columns: 1fr;
             }
@@ -1488,9 +1550,9 @@
         .supplies-widget-btn {
             display: inline-flex;
             align-items: center;
-            gap: 0.45rem;
-            padding: 0 0.65rem;
-            height: 32px;
+            gap: 0.35rem;
+            padding: 0 0.5rem;
+            height: 30px;
             background-color: var(--bg-input);
             border: 1px solid var(--border-grid);
             font-family: var(--font-mono);
@@ -1509,16 +1571,18 @@
             color: var(--text-muted);
             font-weight: 700;
             letter-spacing: 0.04em;
+            font-size: 0.62rem;
         }
 
         .supply-item-chip {
-            padding: 0.12rem 0.35rem;
+            padding: 0.1rem 0.3rem;
             background-color: var(--bg-base);
             border: 1px solid var(--border-subtle);
             color: var(--paper-white);
             letter-spacing: 0.02em;
             white-space: nowrap;
             transition: all 0.2s ease;
+            font-size: 0.68rem;
         }
 
         .supply-item-chip.status-ok {
@@ -1710,24 +1774,30 @@
             <!-- Mini POS Telemetry Counter -->
             <div class="telemetry-cell" title="Günlük Kasa / Ciro Özeti">
                 <div class="pos-summary-bar">
-                    [KASA GÜNLÜK] S/B: <span id="posMono" class="pos-val">0</span> sf | RENKLİ: <span id="posColor" class="pos-val">0</span> sf | CİRO: <span id="posRevenue" class="pos-val highlight">₺0.00</span> <button type="button" id="btnResetPos" class="btn-terminal" title="Günlük kasayı sıfırla">[SIFIRLA]</button>
+                    <span class="pos-badge">KASA</span>
+                    <span>S/B: <b id="posMono" class="pos-val">0</b></span>
+                    <span class="pos-sep">|</span>
+                    <span>RENK: <b id="posColor" class="pos-val">0</b></span>
+                    <span class="pos-sep">|</span>
+                    <span><b id="posRevenue" class="pos-val highlight">₺0.00</b></span>
+                    <button type="button" id="btnResetPos" class="btn-terminal" title="Günlük kasayı sıfırla">[SIFIRLA]</button>
                 </div>
             </div>
 
             <!-- Kasa & Z-Raporu Butonu -->
             <div class="telemetry-cell">
                 <button type="button" id="btnZReport" class="hw-btn" style="background: var(--signal-orange-dim); border-color: var(--signal-orange); color: var(--signal-orange); font-weight:700;" title="Gün sonu Z-Raporu, ciro ve detaylı fiş çıktısı">
-                    📊 KASA &amp; Z-RAPORU
+                    📊 Z-RAPORU
                 </button>
             </div>
 
             <!-- Sarf Malzeme & Telemetri Göstergesi -->
             <div class="telemetry-cell" id="suppliesTelemetryCell" title="Sarf Malzeme &amp; Telemetri (Tıklayarak İkmal Modalı Aç)">
                 <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Spooler Alarmları">
-                    <span class="supplies-widget-title">[SARF MALZEME]</span>
-                    <span class="supply-item-chip" id="hdrSupplyPaper">📄 KÂĞIT: <span id="hdrSupplyPaperPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyMono">🔲 S/B: <span id="hdrSupplyMonoPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyColor">🎨 RENKLİ: <span id="hdrSupplyColorPct">--%</span></span>
+                    <span class="supplies-widget-title">[SARF]</span>
+                    <span class="supply-item-chip" id="hdrSupplyPaper" title="Kâğıt Kaseti">📄 <span id="hdrSupplyPaperPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyMono" title="Siyah/Beyaz Toner">🔲 <span id="hdrSupplyMonoPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">🎨 <span id="hdrSupplyColorPct">--%</span></span>
                     <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">⚠️ DİKKAT</span>
                 </button>
             </div>
@@ -1741,7 +1811,7 @@
                         <input type="hidden" id="price-bw" value="1.50">
                     </div>
                     <div class="price-field">
-                        <label for="priceColorInput">RENKLİ ₺</label>
+                        <label for="priceColorInput">RENK ₺</label>
                         <input type="number" id="priceColorInput" class="hw-num-input" step="0.50" min="0" value="5.00">
                         <input type="hidden" id="price-color" value="5.00">
                     </div>
@@ -1769,7 +1839,7 @@
                             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                             <polyline points="21 3 21 9 15 9" />
                         </svg>
-                        YENİLE
+                        <span class="btn-refresh-text">YENİLE</span>
                     </button>
                 </div>
             </div>
