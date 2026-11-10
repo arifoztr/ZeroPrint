@@ -201,7 +201,7 @@ async def _read_upload_files(
                 content.clear()
                 raise HTTPException(
                     status_code=413,
-                    detail="File size exceeds maximum permitted limit (30MB)",
+                    detail="Dosya boyutu 30 MB sınırını aşıyor.",
                 )
         total_size += len(content)
         read_items.append((upload_item.filename or "document", bytes(content)))
@@ -459,7 +459,10 @@ async def preview_document(
 
     # 1. Verify dynamic QR token
     if not state.qr_manager.verify(token):
-        raise HTTPException(status_code=403, detail="Invalid or expired QR token")
+        raise HTTPException(
+            status_code=403,
+            detail="Karekodun süresi doldu veya geçersiz. Lütfen ekrandaki QR kodu tekrar okutun.",
+        )
 
     # 2. Normalize and validate layout options
     norm_paper_size = (paper_size or "A4").upper().strip()
@@ -656,7 +659,10 @@ async def upload_document(
 
     # 1. Verify dynamic QR token
     if not state.qr_manager.verify(token):
-        raise HTTPException(status_code=403, detail="Invalid or expired QR token")
+        raise HTTPException(
+            status_code=403,
+            detail="Karekodun süresi doldu veya geçersiz. Lütfen ekrandaki QR kodu tekrar okutun.",
+        )
 
     # 2. Verify Proof of Work challenge and nonce
     try:
@@ -668,7 +674,10 @@ async def upload_document(
             pow_valid = False
 
     if not pow_valid:
-        raise HTTPException(status_code=403, detail="Invalid or expired Proof of Work")
+        raise HTTPException(
+            status_code=403,
+            detail="Güvenlik doğrulaması zaman aşımına uğradı, lütfen işlemi tekrarlayın.",
+        )
 
     if copies < 1 or copies > 99:
         raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
@@ -1116,7 +1125,8 @@ async def execute_print_job(
     except Exception as exc:
         logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
         raise HTTPException(
-            status_code=502, detail="Print spooler failed to process document"
+            status_code=502,
+            detail="Yazıcı belgeyi işleyemedi. Lütfen yazıcı bağlantısını ve kâğıt durumunu kontrol edin.",
         ) from exc
     finally:
         state.store.shred_job(job_id)
@@ -1517,7 +1527,7 @@ async def parse_nlp_print_command_route(body: NlpParseRequest) -> dict[str, Any]
     if not clean_prompt:
         raise HTTPException(
             status_code=400,
-            detail="Komut metni (prompt) boş olamaz / Prompt cannot be empty.",
+            detail="Lütfen bir yazdırma tercihi yazın.",
         )
     if len(clean_prompt) > 500:
         raise HTTPException(

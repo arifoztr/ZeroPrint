@@ -603,7 +603,7 @@ function renderQueue(jobs) {
         }
         const nupSpec = (nup > 1) ? `[1 KAĞIDA ${nup} SYF]` : "";
 
-        const duplexSpec = job.duplex ? "[2-YÜZ]" : "[1-YÜZ]";
+        const duplexSpec = job.duplex ? "[Arkalı Önlü]" : "[Tek Yön]";
         const rangeSpec = job.page_range && job.page_range !== "all"
             ? `[ARALIK: ${escapeHtml(job.page_range)}]`
             : "[ARALIK: TÜMÜ]";
@@ -654,7 +654,7 @@ function renderQueue(jobs) {
                 </div>
             </div>
             <div class="spool-ttl-cell">
-                <span class="ttl-badge ${ttlClass}">${ttlRemaining}s</span>
+                <span class="ttl-badge ${ttlClass}">Kalan: ${ttlRemaining}s</span>
                 <span class="ttl-sub">${ageSec}s önce</span>
             </div>
             <div class="spool-price-cell">
@@ -662,8 +662,8 @@ function renderQueue(jobs) {
                 <span class="pos-formula">${formulaHtml}</span>
             </div>
             <div class="spool-actions-cell">
-                <button type="button" class="btn-nlp-target ${isNlpTargeted ? 'active' : ''}" data-job-id="${safeJobId}" title="Bu işi Doğal Dil Komut Terminali için hedef seç">
-                    [&gt;_ KOMUT]
+                <button type="button" class="btn-nlp-target ${isNlpTargeted ? 'active' : ''}" data-job-id="${safeJobId}" title="Bu işi Akıllı Asistan ile ayarlamak için seç">
+                    [⚡ Hızlı Ayarla]
                 </button>
                 <button type="button" class="btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'VIP Önceliğini Kaldır' : 'VIP Öncelikli Sıraya Al'}">
                     ${job.is_vip ? '[* VIP AKTİF]' : '[+ VIP]'}
@@ -856,7 +856,7 @@ function updateAutopilotBarUI(active, remainingSec, printedCount) {
         kioskAutopilotBar.classList.add("active");
         kioskAutopilotBar.style.display = "flex";
         if (autopilotStatusText) {
-            autopilotStatusText.textContent = `[OTOPİLOT: AKTİF // KALAN: ${formatRemainingTime(remainingSec)} // OTOMATİK BASKI DEVREDE]`;
+            autopilotStatusText.textContent = `[SERİ BASKI MODU AKTİF // KALAN: ${formatRemainingTime(remainingSec)} // OTOMATİK BASKI DEVREDE]`;
         }
         if (autopilotPrintedCountEl) {
             autopilotPrintedCountEl.textContent = String(printedCount ?? 0);
@@ -881,11 +881,11 @@ function startAutopilotCountdown(seconds, printedCount = 0) {
         if (autopilotRemainingSeconds <= 0) {
             stopAutopilotCountdown(false);
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[BİLGİ] OTOPİLOT SÜRESİ DOLDU (OTOMATİK BASKI KAPANDI)";
+                nlpStatusBadge.textContent = "[BİLGİ] SERİ BASKI SÜRESİ DOLDU (OTOMATİK BASKI KAPANDI)";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
-            showToast("Otopilot süresi doldu", "info");
+            showToast("Seri baskı süresi doldu", "info");
         } else {
             updateAutopilotBarUI(true, autopilotRemainingSeconds, autopilotPrintedCount);
         }
@@ -918,11 +918,11 @@ async function stopAutopilot() {
     } finally {
         stopAutopilotCountdown(true);
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = "[OK] OTOPİLOT DURDURULDU";
+            nlpStatusBadge.textContent = "[OK] SERİ BASKI DURDURULDU";
             nlpStatusBadge.className = "kiosk-nlp-status visible";
             nlpStatusBadge.style.display = "block";
         }
-        showToast("Otopilot durduruldu", "info");
+        showToast("Seri baskı durduruldu", "info");
     }
 }
 
@@ -973,7 +973,7 @@ async function submitKioskNlpCommand(rawPrompt) {
     const promptText = String(rawPrompt ?? (nlpCommandInput ? nlpCommandInput.value : "")).trim();
     if (!promptText) {
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = "[!] LÜTFEN DOĞAL DİL BASKI KOMUTU GİRİN.";
+            nlpStatusBadge.textContent = "[!] Lütfen yazdırma tercihinizi yazın.";
             nlpStatusBadge.className = "kiosk-nlp-status visible error";
             nlpStatusBadge.style.display = "block";
         }
@@ -1010,7 +1010,7 @@ async function submitKioskNlpCommand(rawPrompt) {
         const parsed = await parseRes.json();
 
         if (nlpEngineBadge) {
-            nlpEngineBadge.textContent = parsed.source === "ollama" ? "[OLLAMA AI]" : "[YEREL MOTOR]";
+            nlpEngineBadge.textContent = "✨ Akıllı Asistan";
         }
 
         const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
@@ -1019,9 +1019,9 @@ async function submitKioskNlpCommand(rawPrompt) {
         let action = parsed.action;
         if (!action) {
             const pLow = promptText.toLowerCase();
-            if (pLow.includes("otopilot") && (pLow.includes("durdur") || pLow.includes("kapat") || pLow.includes("iptal") || pLow.includes("bitir") || pLow.includes("sonlandır"))) {
+            if ((pLow.includes("otopilot") || pLow.includes("seri baskı") || pLow.includes("seri baski")) && (pLow.includes("durdur") || pLow.includes("kapat") || pLow.includes("iptal") || pLow.includes("bitir") || pLow.includes("sonlandır") || pLow.includes("sonlandir"))) {
                 action = "stop_autopilot";
-            } else if (pLow.includes("otopilot")) {
+            } else if (pLow.includes("otopilot") || pLow.includes("seri baskı") || pLow.includes("seri baski")) {
                 action = "start_autopilot";
                 const m = pLow.match(/(\d+)\s*(?:saat|dakika|dk)/);
                 if (m) {
@@ -1069,11 +1069,11 @@ async function submitKioskNlpCommand(rawPrompt) {
             startAutopilotCountdown(remainingSec, printedCount);
 
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = `[OK] OTOPİLOT BAŞLATILDI: ${durationMin} DAKİKA BOYUNCA GELEN TÜM İŞLER OTOMATİK BASILACAK`;
+                nlpStatusBadge.textContent = `[OK] SERİ BASKI BAŞLATILDI: ${durationMin} DAKİKA BOYUNCA GELEN TÜM İŞLER OTOMATİK BASILACAK`;
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
-            showToast(`Otopilot başlatıldı (${durationMin} dakika)`, "success");
+            showToast(`Seri baskı başlatıldı (${durationMin} dakika)`, "success");
             return;
         }
 
@@ -1094,11 +1094,11 @@ async function submitKioskNlpCommand(rawPrompt) {
             }
             stopAutopilotCountdown(true);
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[OK] OTOPİLOT DURDURULDU";
+                nlpStatusBadge.textContent = "[OK] SERİ BASKI DURDURULDU";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
-            showToast("Otopilot durduruldu", "info");
+            showToast("Seri baskı durduruldu", "info");
             return;
         }
 
@@ -1142,7 +1142,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = `[OK] YAZDIRMA EMRİ VERİLDİ (${successCount} İŞ)`;
+                    nlpStatusBadge.textContent = `[OK] Belge Yazıcıya Gönderildi (${successCount} İş)`;
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1179,7 +1179,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                    nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1217,7 +1217,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                    nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1256,7 +1256,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             await fetchJobs();
             await fetchAccountingReport();
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -1521,7 +1521,7 @@ window.printJob = async function(jobId, tag, overridePrinter) {
         savePosStats();
         renderPosStats();
 
-        showToast(`${tag} yazdırıldı (${targetPrinter}) ve bellekten temizlendi`, "success");
+        showToast(`${tag} başarıyla yazdırıldı.`, "success");
         fetchJobs();
         fetchAccountingReport();
         fetchSupplies();
@@ -2119,7 +2119,7 @@ if (suppliesModal) {
 if (btnRefreshSupplies) {
     btnRefreshSupplies.addEventListener("click", () => {
         fetchSupplies();
-        showToast("Sarf malzeme telemetrisi güncellendi", "info");
+        showToast("Kâğıt ve toner seviyeleri güncellendi.", "info");
     });
 }
 

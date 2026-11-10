@@ -114,7 +114,7 @@ class TestAccountingStoreCore:
         assert "Toplam İş Sayısı      : 2" in receipt
         assert "Toplam Basılan Yaprak : 9 sf" in receipt
         assert "17.00 TL" in receipt
-        assert "[SIFIR-İZ GÜVENLİK ONAYLI - RAM-ONLY]" in receipt
+        assert "[GÜVENLİ VE SIFIR-İZLİ BASKI SİSTEMİ]" in receipt
 
     def test_export_csv(self) -> None:
         store = AccountingStore()
