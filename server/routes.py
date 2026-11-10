@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import socket
 import time
@@ -46,6 +47,32 @@ class JobMoveRequest(BaseModel):
 
 class JobReorderRequest(BaseModel):
     job_ids: list[str]
+
+
+class AutopilotStartRequest(BaseModel):
+    duration_minutes: int = 60
+
+
+class BatchPrintRequest(BaseModel):
+    job_ids: list[str] | None = None
+    target: str | None = None
+    printer: str = "auto"
+
+
+class NlpParseRequest(BaseModel):
+    prompt: str
+    job_id: str | None = None
+
+
+class JobSettingsUpdateRequest(BaseModel):
+    copies: int | None = None
+    color: bool | None = None
+    duplex: bool | None = None
+    page_range: str | None = None
+    orientation: str | None = None
+    paper_size: str | None = None
+    nup: int | None = None
+    prompt: str | None = None
 
 
 @router.get("/health")
@@ -812,6 +839,31 @@ async def upload_document(
             }
         )
 
+        # 8b. Auto-pilot auto-print hook if active
+        if state.autopilot.is_active:
+            if state.autopilot._print_handler is None:
+                state.autopilot.set_print_handler(
+                    lambda jid: execute_print_job(
+                        jid, printer="auto", is_autopilot=True
+                    )
+                )
+            try:
+                auto_res = state.autopilot.process_job(job.job_id)
+                if inspect.isawaitable(auto_res):
+                    await auto_res
+                await state.ws_manager.broadcast_json(
+                    {
+                        "event": "autopilot_status",
+                        **state.autopilot.get_status(),
+                    }
+                )
+            except Exception as auto_err:  # noqa: BLE001
+                logger.error(
+                    "Auto-pilot failed to print incoming job %s: %s",
+                    job.job_id,
+                    auto_err,
+                )
+
         # 9. Return job_id and tag
         return {
             "job_id": job.job_id,
@@ -899,10 +951,14 @@ async def list_jobs() -> list[dict[str, Any]]:
     return result
 
 
-@router.post("/jobs/{job_id}/print")
-@router.post("/kiosk/jobs/{job_id}/print")
-async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
-    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+async def execute_print_job(
+    job_id: str,
+    printer: str = "auto",
+    price: float | None = None,
+    payment_method: str = "cash",
+    is_autopilot: bool = False,
+) -> dict[str, Any]:
+    """Execute printing of a queued job, record accounting/supplies, and zeroize memory."""
     state = get_state()
     job = state.store.get_job(job_id)
     if job is None:
@@ -915,8 +971,16 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
     file_type = job.file_type
 
     try:
-        pref_printer = body.printer if body and body.printer is not None else "auto"
-        target_printer = resolve_target_printer(state.spooler, pref_printer)
+        from core.autopilot import select_best_printer_for_job
+
+        pref_printer = printer if printer is not None else "auto"
+        if is_autopilot or pref_printer in ("auto", "otomatik"):
+            target_printer = select_best_printer_for_job(
+                state.spooler, color=bool(job.color), preferred=pref_printer
+            )
+        else:
+            target_printer = resolve_target_printer(state.spooler, pref_printer)
+
         payload_bytes = bytes(job.payload)
         if (
             file_type in ("docx", "pptx")
@@ -1021,14 +1085,14 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                 mono_sheets = total_sheets
 
         paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
-        if body and body.price is not None and body.price >= 0:
-            final_price = float(body.price)
+        if price is not None and price >= 0:
+            final_price = float(price)
         else:
             final_price = round(
                 (mono_sheets * 1.50 + color_sheets * 5.00) * paper_mult, 2
             )
 
-        payment_meth = getattr(body, "payment_method", "cash") or "cash"
+        payment_meth = payment_method or "cash"
         state.accounting.record_transaction(
             job_id=job_id,
             tag=tag,
@@ -1065,6 +1129,13 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
         state.job_pages.pop(job_id, None)
         await state.ws_manager.broadcast_json(
             {
+                "event": "job_printed",
+                "tag": tag,
+                "job_id": job_id,
+            }
+        )
+        await state.ws_manager.broadcast_json(
+            {
                 "event": "job_done",
                 "tag": tag,
                 "job_id": job_id,
@@ -1076,6 +1147,130 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
         "job_id": job_id,
         "tag": tag,
     }
+
+
+@router.post("/jobs/{job_id}/print")
+@router.post("/kiosk/jobs/{job_id}/print")
+async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
+    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+    return await execute_print_job(
+        job_id=job_id,
+        printer=body.printer if body and body.printer is not None else "auto",
+        price=body.price if body else None,
+        payment_method=body.payment_method if body and body.payment_method else "cash",
+    )
+
+
+@router.post("/kiosk/jobs/print-batch")
+async def print_jobs_batch_route(
+    body: BatchPrintRequest | None = None,
+) -> dict[str, Any]:
+    """Batch print queued jobs by target ('next', 'all', tag, index) or list of job IDs."""
+    state = get_state()
+    req = body or BatchPrintRequest()
+    queued = state.store.list_jobs()
+
+    target_jobs: list[Any] = []
+    target_spec = (req.target or "").strip()
+
+    if target_spec.lower() == "next":
+        if queued:
+            target_jobs = [queued[0]]
+    elif target_spec.lower() == "all" or (not req.job_ids and not target_spec):
+        target_jobs = list(queued)
+    elif target_spec:
+        # Check tag match (e.g. "#01" or "01" or "ABC")
+        found = state.store.get_job_by_tag(target_spec)
+        if not found and not target_spec.startswith("#"):
+            found = state.store.get_job_by_tag(f"#{target_spec}")
+        if found:
+            target_jobs = [found]
+        elif target_spec.isdigit():
+            # 1-based index in queue
+            idx = int(target_spec) - 1
+            if 0 <= idx < len(queued):
+                target_jobs = [queued[idx]]
+        else:
+            # Try as job_id
+            found = state.store.get_job(target_spec)
+            if found:
+                target_jobs = [found]
+    elif req.job_ids:
+        for jid in req.job_ids:
+            j = state.store.get_job(jid)
+            if j:
+                target_jobs.append(j)
+
+    printed_ids: list[str] = []
+    for j in target_jobs:
+        try:
+            await execute_print_job(j.job_id, printer=req.printer)
+            printed_ids.append(j.job_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Batch print failed for job %s: %s", j.job_id, exc)
+
+    return {
+        "status": "printed",
+        "printed_count": len(printed_ids),
+        "job_ids": printed_ids,
+    }
+
+
+@router.get("/kiosk/autopilot/status")
+async def get_autopilot_status_route() -> dict[str, Any]:
+    """Return the current active status and remaining duration of Auto-Pilot mode."""
+    state = get_state()
+    return state.autopilot.get_status()
+
+
+@router.post("/kiosk/autopilot/start")
+async def start_autopilot_route(
+    body: AutopilotStartRequest | None = None,
+) -> dict[str, Any]:
+    """Start Auto-Pilot mode for the specified duration and auto-print any waiting jobs."""
+    state = get_state()
+    req = body or AutopilotStartRequest()
+    state.autopilot.start(duration_minutes=req.duration_minutes)
+
+    # Register default print handler if not yet set
+    state.autopilot.set_print_handler(
+        lambda jid: execute_print_job(jid, printer="auto", is_autopilot=True)
+    )
+
+    # Process all existing jobs currently queued
+    queued_jobs = list(state.store.list_jobs())
+    for j in queued_jobs:
+        try:
+            res = state.autopilot.process_job(j.job_id)
+            if inspect.isawaitable(res):
+                await res
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Autopilot failed to process existing job %s: %s", j.job_id, exc
+            )
+
+    updated_status = state.autopilot.get_status()
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "autopilot_status",
+            **updated_status,
+        }
+    )
+    return {"status": "started", **updated_status}
+
+
+@router.post("/kiosk/autopilot/stop")
+async def stop_autopilot_route() -> dict[str, Any]:
+    """Stop Auto-Pilot mode immediately."""
+    state = get_state()
+    status = state.autopilot.stop()
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "autopilot_status",
+            **status,
+        }
+    )
+    return {"status": "stopped", **status}
 
 
 @router.delete("/jobs/{job_id}")
@@ -1116,6 +1311,14 @@ async def get_accounting_daily_report(date: str | None = None) -> dict[str, Any]
     """Return daily financial summary, sheet counts, and 24h hourly distribution for Z-Report."""
     state = get_state()
     return state.accounting.get_daily_report(date)
+
+
+@router.get("/kiosk/history")
+@router.get("/jobs/history")
+async def get_print_history(limit: int = 100) -> list[dict[str, Any]]:
+    """Return past completed print jobs metadata strictly within volatile RAM."""
+    state = get_state()
+    return state.accounting.get_history(limit=limit)
 
 
 @router.get("/kiosk/accounting/export")
@@ -1303,3 +1506,219 @@ async def reorder_jobs_route(body: JobReorderRequest) -> dict[str, Any]:
         "status": "ok",
         "queue": [j.job_id for j in state.store.list_jobs()],
     }
+
+
+@router.post("/smart/nlp-parse")
+async def parse_nlp_print_command_route(body: NlpParseRequest) -> dict[str, Any]:
+    """Parse a natural language Turkish print instruction into structured print settings."""
+    from core.nlp_parser import parse_print_command_async
+
+    clean_prompt = (body.prompt or "").strip()
+    if not clean_prompt:
+        raise HTTPException(
+            status_code=400,
+            detail="Komut metni (prompt) boş olamaz / Prompt cannot be empty.",
+        )
+    if len(clean_prompt) > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Komut metni çok uzun (maksimum 500 karakter) / Prompt exceeds 500 characters.",
+        )
+
+    parsed = await parse_print_command_async(clean_prompt)
+    return {
+        "action": parsed.get("action", "set_settings"),
+        "target": parsed.get("target"),
+        "duration_minutes": parsed.get("duration_minutes"),
+        "copies": parsed["copies"],
+        "color": parsed["color"],
+        "duplex": parsed["duplex"],
+        "page_range": parsed["page_range"],
+        "orientation": parsed["orientation"],
+        "source": parsed.get("source", "fallback"),
+    }
+
+
+@router.patch("/kiosk/jobs/{job_id}/settings")
+@router.post("/kiosk/jobs/{job_id}/settings")
+async def update_kiosk_job_settings_route(
+    job_id: str,
+    body: JobSettingsUpdateRequest,
+) -> dict[str, Any]:
+    """Update print settings for a queued job in RAM (optionally via NLP prompt) and broadcast to kiosks."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    # If a natural language prompt is included, parse it as base settings
+    nlp_parsed: dict[str, Any] = {}
+    if body.prompt is not None and body.prompt.strip():
+        from core.nlp_parser import parse_print_command_async
+
+        clean_prompt = body.prompt.strip()
+        if len(clean_prompt) > 500:
+            raise HTTPException(
+                status_code=400,
+                detail="Komut metni çok uzun (maksimum 500 karakter).",
+            )
+        nlp_parsed = await parse_print_command_async(clean_prompt)
+
+    new_copies = (
+        body.copies if body.copies is not None else nlp_parsed.get("copies", job.copies)
+    )
+    if new_copies < 1 or new_copies > 99:
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    new_color = (
+        body.color if body.color is not None else nlp_parsed.get("color", job.color)
+    )
+    new_duplex = (
+        body.duplex
+        if body.duplex is not None
+        else nlp_parsed.get("duplex", getattr(job, "duplex", False))
+    )
+    new_page_range = (
+        body.page_range
+        if body.page_range is not None
+        else nlp_parsed.get("page_range", getattr(job, "page_range", "all"))
+    )
+    new_page_range = (new_page_range or "all").strip()
+
+    raw_orientation = (
+        body.orientation
+        if body.orientation is not None
+        else nlp_parsed.get("orientation", getattr(job, "orientation", "auto"))
+    )
+    new_orientation = (raw_orientation or "auto").strip().lower()
+    if new_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported orientation: {raw_orientation}",
+        )
+
+    raw_paper_size = (
+        body.paper_size
+        if body.paper_size is not None
+        else getattr(job, "paper_size", "A4")
+    )
+    new_paper_size = (raw_paper_size or "A4").strip().upper()
+    if new_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported paper_size: {raw_paper_size}",
+        )
+
+    raw_nup = body.nup if body.nup is not None else getattr(job, "nup", 1)
+    try:
+        new_nup = int(raw_nup)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+    if new_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {new_nup}")
+
+    pages = getattr(job, "pages", None) or state.job_pages.get(job.job_id) or 1
+    file_type = getattr(job, "file_type", "")
+    payload_bytes = bytes(job.payload)
+
+    # Validate page_range and recalculate color/bw sheets
+    from core.pdf_engine import (
+        PdfPolicyError,
+        analyze_pdf_color_pages,
+        is_image_color,
+        parse_page_range,
+    )
+
+    try:
+        selected_indices = parse_page_range(new_page_range, pages)
+    except PdfPolicyError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"PDF validation error: {exc}",
+        ) from exc
+
+    sides_per_sheet = 2 if new_duplex else 1
+    sheet_capacity = new_nup * sides_per_sheet
+    total_faces = (len(selected_indices) + new_nup - 1) // new_nup
+    color_pages = 0
+    bw_pages = 0
+
+    if file_type == "pdf" or payload_bytes.startswith(b"%PDF-"):
+        if not new_color:
+            page_is_color = [False] * len(selected_indices)
+        else:
+            analysis = analyze_pdf_color_pages(
+                payload_bytes, page_indices=selected_indices
+            )
+            page_is_color = analysis.get(
+                "page_is_color", [True] * len(selected_indices)
+            )
+        for c_idx in range(0, len(page_is_color), sheet_capacity):
+            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
+            if new_color and any(chunk):
+                color_pages += 1
+            else:
+                bw_pages += 1
+    elif file_type in ("png", "jpg", "jpeg", "webp"):
+        total_faces = 1
+        if not new_color:
+            color_pages = 0
+            bw_pages = 1
+        else:
+            is_col = is_image_color(payload_bytes)
+            color_pages = 1 if is_col else 0
+            bw_pages = 0 if is_col else 1
+    else:
+        total_sheets = (len(selected_indices) + sheet_capacity - 1) // sheet_capacity
+        if not new_color:
+            color_pages = 0
+            bw_pages = total_sheets
+        else:
+            color_pages = total_sheets
+            bw_pages = 0
+
+    updated_job = state.store.update_job_settings(
+        job_id,
+        copies=new_copies,
+        color=new_color,
+        duplex=new_duplex,
+        page_range=new_page_range,
+        orientation=new_orientation,
+        paper_size=new_paper_size,
+        nup=new_nup,
+        color_pages=color_pages,
+        bw_pages=bw_pages,
+        total_faces=total_faces,
+    )
+    if updated_job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    result_payload = {
+        "status": "ok",
+        "job_id": updated_job.job_id,
+        "tag": updated_job.tag,
+        "filename": updated_job.filename,
+        "pages": pages,
+        "copies": updated_job.copies,
+        "color": updated_job.color,
+        "duplex": updated_job.duplex,
+        "page_range": updated_job.page_range,
+        "paper_size": updated_job.paper_size,
+        "orientation": updated_job.orientation,
+        "nup": updated_job.nup,
+        "color_pages": updated_job.color_pages,
+        "bw_pages": updated_job.bw_pages,
+        "total_faces": updated_job.total_faces,
+        "total_sheets": updated_job.color_pages + updated_job.bw_pages,
+        "is_vip": getattr(updated_job, "is_vip", False),
+        "order_index": getattr(updated_job, "order_index", 0),
+    }
+
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_updated",
+            **result_payload,
+        }
+    )
+
+    return result_payload

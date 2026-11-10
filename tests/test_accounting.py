@@ -438,3 +438,80 @@ class TestAccountingAuditorEdgeCases:
         assert report["total_revenue"] == 800.00
         assert report["payment_methods"]["cash"] == 400.00
         assert report["payment_methods"]["pos_card"] == 400.00
+
+    def test_get_history_ordering_and_color_labels(self) -> None:
+        store = AccountingStore()
+        # 1. Mono job
+        store.record_transaction(
+            job_id="j1",
+            tag="#01",
+            mono_sheets=2,
+            color_sheets=0,
+            total_sheets=2,
+            price=3.00,
+            payment_method="cash",
+            pages=2,
+        )
+        # 2. Color job
+        store.record_transaction(
+            job_id="j2",
+            tag="#02",
+            mono_sheets=0,
+            color_sheets=1,
+            total_sheets=1,
+            price=5.00,
+            payment_method="pos_card",
+            pages=1,
+        )
+        # 3. Mixed job
+        store.record_transaction(
+            job_id="j3",
+            tag="#03",
+            mono_sheets=3,
+            color_sheets=2,
+            total_sheets=5,
+            price=14.50,
+            payment_method="cash",
+            pages=5,
+        )
+
+        history = store.get_history(limit=10)
+        assert len(history) == 3
+        # Newest first
+        assert history[0]["tag"] == "#03"
+        assert history[0]["color_label"] == "Renkli + S/B"
+        assert history[0]["is_color"] is True
+        assert history[0]["price"] == 14.50
+
+        assert history[1]["tag"] == "#02"
+        assert history[1]["color_label"] == "Renkli"
+        assert history[1]["is_color"] is True
+        assert history[1]["price"] == 5.00
+
+        assert history[2]["tag"] == "#01"
+        assert history[2]["color_label"] == "Siyah-Beyaz"
+        assert history[2]["is_color"] is False
+        assert history[2]["price"] == 3.00
+
+    def test_kiosk_history_api_endpoint(self) -> None:
+        client, state, _ = make_test_environment()
+
+        state.accounting.record_transaction(
+            job_id="j-api",
+            tag="#99",
+            mono_sheets=1,
+            color_sheets=0,
+            total_sheets=1,
+            price=1.50,
+            payment_method="cash",
+            pages=1,
+        )
+
+        res = client.get("/api/kiosk/history")
+        assert res.status_code == 200
+        data = res.json()
+        assert isinstance(data, list)
+        assert len(data) >= 1
+        assert data[0]["tag"] == "#99"
+        assert data[0]["price"] == 1.50
+        assert data[0]["color_label"] == "Siyah-Beyaz"

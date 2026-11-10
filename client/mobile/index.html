@@ -342,6 +342,201 @@
             border-color: var(--accent-orange);
         }
 
+        .input-text.input-invalid {
+            border-color: var(--accent-red);
+            color: var(--accent-red);
+        }
+
+        .page-range-quick-bar {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.35rem;
+            margin-top: 0.4rem;
+        }
+
+        .btn-range-preset {
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.35rem 0.3rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.15s;
+        }
+
+        .btn-range-preset:hover,
+        .btn-range-preset.active {
+            border-color: var(--accent-orange);
+            color: var(--accent-orange);
+            background: var(--accent-orange-dim);
+        }
+
+        /* NLP Print Terminal (Mobile Industrial Console) */
+        .nlp-terminal-box {
+            margin-top: 0.9rem;
+            background: #111317;
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--accent-orange);
+            border-radius: 2px;
+            padding: 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+
+        .nlp-terminal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+        }
+
+        .nlp-terminal-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: var(--accent-orange);
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+        }
+
+        .nlp-engine-tag {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.62rem;
+            font-weight: 600;
+            padding: 0.15rem 0.4rem;
+            background: #181B20;
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            border-radius: 2px;
+            letter-spacing: 0.4px;
+        }
+
+        .nlp-input-row {
+            display: flex;
+            align-items: stretch;
+            gap: 0.45rem;
+            width: 100%;
+        }
+
+        .nlp-input-wrap {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: 2px;
+            padding: 0 0.65rem;
+            min-width: 0;
+        }
+
+        .nlp-input-wrap:focus-within {
+            border-color: var(--accent-orange);
+        }
+
+        .nlp-prompt-prefix {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: var(--accent-orange);
+            margin-right: 0.45rem;
+            user-select: none;
+            flex-shrink: 0;
+        }
+
+        .nlp-command-input {
+            width: 100%;
+            height: 40px;
+            background: transparent;
+            border: none;
+            color: var(--text-main);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            outline: none;
+            min-width: 0;
+        }
+
+        .nlp-command-input::placeholder {
+            color: var(--text-dim);
+        }
+
+        .btn-nlp-apply {
+            background: var(--accent-orange);
+            color: #0A0B0D;
+            border: 1px solid var(--accent-orange);
+            border-radius: 2px;
+            padding: 0 0.75rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .btn-nlp-apply:disabled {
+            opacity: 0.5;
+            cursor: wait;
+        }
+
+        .nlp-chips-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            flex-wrap: wrap;
+        }
+
+        .nlp-chips-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.64rem;
+            font-weight: 700;
+            color: var(--text-dim);
+        }
+
+        .nlp-chip {
+            background: #181B20;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.22rem 0.45rem;
+            border-radius: 2px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.66rem;
+            cursor: pointer;
+        }
+
+        .nlp-chip:active,
+        .nlp-chip:hover {
+            border-color: var(--accent-orange);
+            color: var(--text-main);
+        }
+
+        .nlp-status-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 0.45rem 0.65rem;
+            border-radius: 2px;
+            background: var(--accent-green-dim);
+            border: 1px solid var(--accent-green);
+            color: var(--accent-green);
+            letter-spacing: 0.3px;
+            word-break: break-word;
+        }
+
+        .nlp-status-badge.error {
+            background: rgba(239, 68, 68, 0.12);
+            border-color: var(--accent-red);
+            color: var(--accent-red);
+        }
+
         /* CamScanner Panel & Toolbar */
         .camscanner-box {
             margin-top: 0.85rem;
@@ -1057,7 +1252,7 @@
         <div id="camscanner-panel" class="camscanner-box" style="display: none;">
             <div class="camscanner-header">
                 <div class="camscanner-badge">
-                    <span>📷 CAMSCANNER &amp; BELGE FİLTRESİ</span>
+                    <span>[OPTİK] CAMSCANNER &amp; BELGE FİLTRESİ</span>
                 </div>
                 <span class="camscanner-status">FOTOĞRAF BELGESİ ALGILANDI</span>
             </div>
@@ -1079,14 +1274,36 @@
             <!-- Döndürme & Kırpma Araç Çubuğu -->
             <div class="camscanner-actions">
                 <button type="button" id="btn-rotate-img" class="camscanner-action-btn">
-                    <span>↻ 90° Döndür</span>
+                    <span>[DÖNDÜR] 90°</span>
                     <strong id="rotate-angle-badge" class="angle-badge">0°</strong>
                 </button>
                 <button type="button" id="btn-crop-open" class="camscanner-action-btn">
-                    <span>✂️ Köşe Kırpma</span>
+                    <span>[KIRP] Köşe Kırpma</span>
                     <strong id="crop-status-badge" class="crop-badge">TAM</strong>
                 </button>
             </div>
+        </div>
+
+        <!-- Doğal Dil Baskı Terminali (NLP Print Console) -->
+        <div id="nlp-terminal-panel" class="nlp-terminal-box">
+            <div class="nlp-terminal-header">
+                <span class="nlp-terminal-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
+                <span id="nlp-engine-badge" class="nlp-engine-tag">[AI // KURAL MOTORU]</span>
+            </div>
+            <div class="nlp-input-row">
+                <div class="nlp-input-wrap">
+                    <span class="nlp-prompt-prefix">&gt;_</span>
+                    <input type="text" id="nlp-command-input" class="nlp-command-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
+                </div>
+                <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">UYGULA [ENTER]</button>
+            </div>
+            <div class="nlp-chips-bar">
+                <span class="nlp-chips-label">HIZLI KOMUT:</span>
+                <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
+                <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz yatay</button>
+                <button type="button" class="nlp-chip" data-prompt="Çift sayfaları siyah-beyaz arkalı önlü dikey al">Çift sayfalar S/B çift yüz dikey</button>
+            </div>
+            <div id="nlp-status-badge" class="nlp-status-badge" style="display: none;"></div>
         </div>
 
         <div class="control-grid">
@@ -1125,9 +1342,14 @@
             <div class="form-group">
                 <label class="form-label">
                     <span>SAYFA ARALIĞI</span>
-                    <span>[Örn: 1-5 veya all]</span>
+                    <span>[all / odd / even / 1-5]</span>
                 </label>
-                <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all">
+                <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all, odd, even veya 1-5">
+                <div class="page-range-quick-bar">
+                    <button type="button" class="btn-range-preset active" data-range="all">TÜMÜ [all]</button>
+                    <button type="button" class="btn-range-preset" data-range="odd">TEK [odd]</button>
+                    <button type="button" class="btn-range-preset" data-range="even">ÇİFT [even]</button>
+                </div>
             </div>
 
             <div class="form-group">
@@ -1687,8 +1909,190 @@
             }
         });
 
-        // Page range input auto preview
-        pageRangeInput.addEventListener("input", schedulePreview);
+        // Page range input auto preview & validation (all, odd, even, numeric ranges)
+        const rangePresetBtns = document.querySelectorAll(".btn-range-preset");
+
+        function isValidPageRange(val) {
+            const clean = String(val || "").trim().toLowerCase();
+            if (!clean || clean === "all" || clean === "odd" || clean === "even") return true;
+            return /^\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*$/.test(clean);
+        }
+
+        function syncPageRangeQuickBar() {
+            const val = (pageRangeInput.value || "").trim().toLowerCase() || "all";
+            if (isValidPageRange(val)) {
+                pageRangeInput.classList.remove("input-invalid");
+            } else {
+                pageRangeInput.classList.add("input-invalid");
+            }
+            rangePresetBtns.forEach(btn => {
+                if (btn.dataset.range === val) btn.classList.add("active");
+                else btn.classList.remove("active");
+            });
+        }
+
+        rangePresetBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                const targetRange = btn.dataset.range || "all";
+                pageRangeInput.value = targetRange;
+                syncPageRangeQuickBar();
+                schedulePreview();
+            });
+        });
+
+        pageRangeInput.addEventListener("input", () => {
+            syncPageRangeQuickBar();
+            schedulePreview();
+        });
+
+        const updatePreview = schedulePreview;
+        window.updatePreview = schedulePreview;
+
+        // =========================================================================
+        // Doğal Dil Baskı Terminali (NLP Print Console -> POST /api/smart/nlp-parse)
+        // =========================================================================
+        const nlpCommandInput = document.getElementById("nlp-command-input");
+        const btnNlpApply = document.getElementById("btn-nlp-apply");
+        const nlpStatusBadge = document.getElementById("nlp-status-badge");
+        const nlpEngineBadge = document.getElementById("nlp-engine-badge");
+        const nlpChips = document.querySelectorAll(".nlp-chip");
+
+        function applyNlpParsedConfig(data) {
+            if (!data || typeof data !== "object") return;
+
+            if (typeof data.copies === "number" && !isNaN(data.copies)) {
+                copies = Math.max(1, Math.min(99, Math.round(data.copies)));
+                copiesVal.textContent = String(copies);
+            }
+
+            if (typeof data.color === "boolean") {
+                isColor = data.color;
+                if (isColor) {
+                    btnColorColor.classList.add("active");
+                    btnColorBw.classList.remove("active");
+                } else {
+                    btnColorBw.classList.add("active");
+                    btnColorColor.classList.remove("active");
+                }
+            }
+
+            if (typeof data.duplex === "boolean") {
+                isDuplex = data.duplex;
+                if (isDuplex) {
+                    btnDuplexDouble.classList.add("active");
+                    btnDuplexSingle.classList.remove("active");
+                } else {
+                    btnDuplexSingle.classList.add("active");
+                    btnDuplexDouble.classList.remove("active");
+                }
+            }
+
+            if (typeof data.page_range === "string" && data.page_range.trim()) {
+                pageRangeInput.value = data.page_range.trim().toLowerCase();
+                syncPageRangeQuickBar();
+            }
+
+            if (typeof data.orientation === "string") {
+                const orient = data.orientation.trim().toLowerCase();
+                if (orient === "portrait" || orient === "landscape" || orient === "auto") {
+                    selectedOrientation = orient;
+                    btnOrientAuto.classList.toggle("active", orient === "auto");
+                    btnOrientPortrait.classList.toggle("active", orient === "portrait");
+                    btnOrientLandscape.classList.toggle("active", orient === "landscape");
+                }
+            }
+
+            const colorLabel = isColor ? "RENKLİ" : "S/B";
+            const duplexLabel = isDuplex ? "ÇİFT YÜZ" : "TEK YÜZ";
+            const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
+            let rangeLabel = rangeVal.toUpperCase();
+            if (rangeVal === "all") rangeLabel = "TÜMÜ (ALL)";
+            else if (rangeVal === "odd") rangeLabel = "TEK (ODD)";
+            else if (rangeVal === "even") rangeLabel = "ÇİFT (EVEN)";
+
+            let orientLabel = "OTOMATİK";
+            if (selectedOrientation === "portrait") orientLabel = "DİKEY";
+            else if (selectedOrientation === "landscape") orientLabel = "YATAY";
+
+            const src = String(data.source || "fallback").toLowerCase();
+            const engineLabel = src === "ollama" ? "OLLAMA AI" : "YEREL MOTOR";
+            if (nlpEngineBadge) {
+                nlpEngineBadge.textContent = `[${engineLabel}]`;
+            }
+
+            if (nlpStatusBadge) {
+                nlpStatusBadge.classList.remove("error");
+                nlpStatusBadge.textContent = `${copies} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel} [${engineLabel}]`;
+                nlpStatusBadge.style.display = "block";
+            }
+
+            updatePreview();
+        }
+
+        async function submitNlpPrompt(rawPrompt) {
+            const promptText = String(rawPrompt !== undefined ? rawPrompt : (nlpCommandInput ? nlpCommandInput.value : "")).trim();
+            if (!promptText) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.classList.add("error");
+                    nlpStatusBadge.textContent = "HATA: LÜTFEN BİR BASKI KOMUTU YAZIN";
+                    nlpStatusBadge.style.display = "block";
+                }
+                return;
+            }
+
+            if (btnNlpApply) {
+                btnNlpApply.disabled = true;
+                btnNlpApply.textContent = "İŞLENİYOR...";
+            }
+
+            try {
+                const res = await fetch("/api/smart/nlp-parse", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ prompt: promptText })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || "Komut çözümlenemedi");
+                }
+
+                const parsed = await res.json();
+                applyNlpParsedConfig(parsed);
+            } catch (err) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.classList.add("error");
+                    nlpStatusBadge.textContent = `KOMUT HATASI: ${err.message}`;
+                    nlpStatusBadge.style.display = "block";
+                }
+            } finally {
+                if (btnNlpApply) {
+                    btnNlpApply.disabled = false;
+                    btnNlpApply.textContent = "UYGULA [ENTER]";
+                }
+            }
+        }
+
+        if (btnNlpApply) {
+            btnNlpApply.addEventListener("click", () => submitNlpPrompt());
+        }
+
+        if (nlpCommandInput) {
+            nlpCommandInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitNlpPrompt();
+                }
+            });
+        }
+
+        nlpChips.forEach(chip => {
+            chip.addEventListener("click", () => {
+                const p = chip.getAttribute("data-prompt") || "";
+                if (nlpCommandInput) nlpCommandInput.value = p;
+                submitNlpPrompt(p);
+            });
+        });
 
         // Color toggles
         btnColorBw.addEventListener("click", () => {
@@ -2027,6 +2431,14 @@
             btnNup2.classList.remove("active");
             btnNup4.classList.remove("active");
             pageRangeInput.value = "all";
+            syncPageRangeQuickBar();
+            if (nlpCommandInput) nlpCommandInput.value = "";
+            if (nlpStatusBadge) {
+                nlpStatusBadge.style.display = "none";
+                nlpStatusBadge.textContent = "";
+                nlpStatusBadge.classList.remove("error");
+            }
+            if (nlpEngineBadge) nlpEngineBadge.textContent = "[AI // KURAL MOTORU]";
             btnSubmit.disabled = true;
 
             // CamScanner Sıfırla

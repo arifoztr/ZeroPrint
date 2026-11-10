@@ -484,6 +484,8 @@ class TestKioskEndpointsIntegration(unittest.TestCase):
         res = self.client.get("/client/kiosk/index.html")
         self.assertEqual(res.status_code, 200)
         html = res.text
+        res_js = self.client.get("/client/kiosk/js/app.js")
+        bundle = html + ("\n" + res_js.text if res_js.status_code == 200 else "")
 
         # Step 7: Supplies & Telemetry
         self.assertIn('id="btnSuppliesModal"', html)
@@ -496,21 +498,21 @@ class TestKioskEndpointsIntegration(unittest.TestCase):
         self.assertIn('id="btnRefillMono"', html)
         self.assertIn('id="btnRefillColor"', html)
         self.assertIn('id="btnRefillAll"', html)
-        self.assertIn("fetchSupplies()", html)
-        self.assertIn("/api/kiosk/supplies", html)
-        self.assertIn("/api/kiosk/supplies/reset", html)
+        self.assertIn("fetchSupplies()", bundle)
+        self.assertIn("/api/kiosk/supplies", bundle)
+        self.assertIn("/api/kiosk/supplies/reset", bundle)
 
         # Step 8: VIP & Drag-and-Drop Queue
-        self.assertIn('row.setAttribute("draggable", "true");', html)
-        self.assertIn("drag-handle", html)
-        self.assertIn("btn-move-up", html)
-        self.assertIn("btn-move-down", html)
-        self.assertIn("btn-vip", html)
-        self.assertIn("vip-badge", html)
-        self.assertIn("/api/kiosk/jobs/reorder", html)
-        self.assertIn("/vip", html)
-        self.assertIn("/move", html)
-        self.assertIn("job_reordered", html)
+        self.assertIn('row.setAttribute("draggable", "true");', bundle)
+        self.assertIn("drag-handle", bundle)
+        self.assertIn("btn-move-up", bundle)
+        self.assertIn("btn-move-down", bundle)
+        self.assertIn("btn-vip", bundle)
+        self.assertIn("vip-badge", bundle)
+        self.assertIn("/api/kiosk/jobs/reorder", bundle)
+        self.assertIn("/vip", bundle)
+        self.assertIn("/move", bundle)
+        self.assertIn("job_reordered", bundle)
 
 
 if __name__ == "__main__":
