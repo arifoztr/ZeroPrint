@@ -63,6 +63,9 @@ class TestTurkishNlpFallback:
             "İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al"
         )
         assert res == {
+            "action": "set_settings",
+            "target": None,
+            "duration_minutes": None,
             "copies": 2,
             "color": False,
             "duplex": True,
@@ -176,6 +179,9 @@ class TestTurkishNlpFallback:
         }
         norm = normalize_print_settings(raw)
         assert norm == {
+            "action": "set_settings",
+            "target": None,
+            "duration_minutes": None,
             "copies": 99,
             "color": True,
             "duplex": True,
@@ -186,11 +192,70 @@ class TestTurkishNlpFallback:
         norm_low = normalize_print_settings(
             {"copies": -5, "color": 0, "duplex": "hayır", "page_range": "invalid-range"}
         )
+        assert norm_low["action"] == "set_settings"
+        assert norm_low["target"] is None
+        assert norm_low["duration_minutes"] is None
         assert norm_low["copies"] == 1
         assert norm_low["color"] is False
         assert norm_low["duplex"] is False
         assert norm_low["page_range"] == "all"
         assert norm_low["orientation"] == "portrait"
+
+    @pytest.mark.parametrize(
+        "prompt,expected_target",
+        [
+            ("Kuyruktaki ilk işi yazdır", "next"),
+            ("Sıradaki işi çıkar", "next"),
+            ("İlk işi bas", "next"),
+            ("Sıradakini yazdır", "next"),
+            ("Tüm kuyruğu yazdır", "all"),
+            ("Bekleyen tüm işleri bas", "all"),
+            ("Hepsini bas", "all"),
+            ("Kuyruktaki her şeyi yazdır", "all"),
+            ("#ABC nolu işi yazdır", "#ABC"),
+            ("#02 nolu işi bas", "#02"),
+            ("3. işi yazdır", "3"),
+            ("5. işi bas", "5"),
+        ],
+    )
+    def test_queue_print_action_extraction(
+        self, prompt: str, expected_target: str
+    ) -> None:
+        """Verify queue print command actions and target extraction."""
+        res = parse_turkish_print_command_fallback(prompt)
+        assert res["action"] == "print_job"
+        assert res["target"] == expected_target
+        assert res["duration_minutes"] is None
+        assert res["source"] == "fallback"
+
+    @pytest.mark.parametrize(
+        "prompt,expected_action,expected_duration",
+        [
+            (
+                "Önümüzdeki 1 saat boyunca kuyruğa gelen işleri yazdır",
+                "start_autopilot",
+                60,
+            ),
+            ("30 dakika boyunca gelen tüm işleri otomatik bas", "start_autopilot", 30),
+            ("1 saat otomatik yazdır", "start_autopilot", 60),
+            ("Yarım saat otomatik bas", "start_autopilot", 30),
+            ("45 dk otomatik yazdır", "start_autopilot", 45),
+            ("Otopilotu başlat", "start_autopilot", 60),
+            ("Otomatik yazdırmayı aç", "start_autopilot", 60),
+            ("Otopilotu durdur", "stop_autopilot", None),
+            ("Otomatik yazdırmayı kapat", "stop_autopilot", None),
+            ("otopilot kapat", "stop_autopilot", None),
+        ],
+    )
+    def test_autopilot_mode_action_extraction(
+        self, prompt: str, expected_action: str, expected_duration: int | None
+    ) -> None:
+        """Verify start and stop autopilot mode command classification and duration extraction."""
+        res = parse_turkish_print_command_fallback(prompt)
+        assert res["action"] == expected_action
+        assert res["target"] is None
+        assert res["duration_minutes"] == expected_duration
+        assert res["source"] == "fallback"
 
 
 class TestOllamaIntegrationAndFallback:
@@ -212,6 +277,9 @@ class TestOllamaIntegrationAndFallback:
             )
 
         assert result == {
+            "action": "set_settings",
+            "target": None,
+            "duration_minutes": None,
             "copies": 4,
             "color": True,
             "duplex": True,
@@ -316,7 +384,7 @@ class TestNlpApiRoutes:
         self.client = TestClient(self.app)
 
     def test_nlp_parse_endpoint_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """POST /api/smart/nlp-parse returns structured print parameters."""
+        """POST /api/smart/nlp-parse returns structured print parameters with action classification."""
         monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
         resp = self.client.post(
             "/api/smart/nlp-parse",
@@ -324,12 +392,44 @@ class TestNlpApiRoutes:
         )
         assert resp.status_code == 200
         data = resp.json()
+        assert data["action"] == "set_settings"
+        assert data["target"] is None
+        assert data["duration_minutes"] is None
         assert data["copies"] == 2
         assert data["color"] is False
         assert data["duplex"] is True
         assert data["page_range"] == "1-5"
         assert data["orientation"] == "portrait"
         assert data["source"] in ("ollama", "fallback")
+
+        # Test queue print command via API
+        resp_q = self.client.post(
+            "/api/smart/nlp-parse",
+            json={"prompt": "Kuyruktaki ilk işi yazdır"},
+        )
+        assert resp_q.status_code == 200
+        data_q = resp_q.json()
+        assert data_q["action"] == "print_job"
+        assert data_q["target"] == "next"
+
+        # Test autopilot start command via API
+        resp_ap = self.client.post(
+            "/api/smart/nlp-parse",
+            json={"prompt": "30 dakika boyunca gelen tüm işleri otomatik bas"},
+        )
+        assert resp_ap.status_code == 200
+        data_ap = resp_ap.json()
+        assert data_ap["action"] == "start_autopilot"
+        assert data_ap["duration_minutes"] == 30
+
+        # Test autopilot stop command via API
+        resp_stop = self.client.post(
+            "/api/smart/nlp-parse",
+            json={"prompt": "Otopilotu durdur"},
+        )
+        assert resp_stop.status_code == 200
+        data_stop = resp_stop.json()
+        assert data_stop["action"] == "stop_autopilot"
 
     def test_nlp_parse_endpoint_validation_errors(self) -> None:
         """Empty or overly long prompts return HTTP 400."""

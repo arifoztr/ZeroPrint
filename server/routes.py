@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import socket
 import time
@@ -46,6 +47,16 @@ class JobMoveRequest(BaseModel):
 
 class JobReorderRequest(BaseModel):
     job_ids: list[str]
+
+
+class AutopilotStartRequest(BaseModel):
+    duration_minutes: int = 60
+
+
+class BatchPrintRequest(BaseModel):
+    job_ids: list[str] | None = None
+    target: str | None = None
+    printer: str = "auto"
 
 
 class NlpParseRequest(BaseModel):
@@ -828,6 +839,31 @@ async def upload_document(
             }
         )
 
+        # 8b. Auto-pilot auto-print hook if active
+        if state.autopilot.is_active:
+            if state.autopilot._print_handler is None:
+                state.autopilot.set_print_handler(
+                    lambda jid: execute_print_job(
+                        jid, printer="auto", is_autopilot=True
+                    )
+                )
+            try:
+                auto_res = state.autopilot.process_job(job.job_id)
+                if inspect.isawaitable(auto_res):
+                    await auto_res
+                await state.ws_manager.broadcast_json(
+                    {
+                        "event": "autopilot_status",
+                        **state.autopilot.get_status(),
+                    }
+                )
+            except Exception as auto_err:  # noqa: BLE001
+                logger.error(
+                    "Auto-pilot failed to print incoming job %s: %s",
+                    job.job_id,
+                    auto_err,
+                )
+
         # 9. Return job_id and tag
         return {
             "job_id": job.job_id,
@@ -915,10 +951,14 @@ async def list_jobs() -> list[dict[str, Any]]:
     return result
 
 
-@router.post("/jobs/{job_id}/print")
-@router.post("/kiosk/jobs/{job_id}/print")
-async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
-    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+async def execute_print_job(
+    job_id: str,
+    printer: str = "auto",
+    price: float | None = None,
+    payment_method: str = "cash",
+    is_autopilot: bool = False,
+) -> dict[str, Any]:
+    """Execute printing of a queued job, record accounting/supplies, and zeroize memory."""
     state = get_state()
     job = state.store.get_job(job_id)
     if job is None:
@@ -931,8 +971,16 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
     file_type = job.file_type
 
     try:
-        pref_printer = body.printer if body and body.printer is not None else "auto"
-        target_printer = resolve_target_printer(state.spooler, pref_printer)
+        from core.autopilot import select_best_printer_for_job
+
+        pref_printer = printer if printer is not None else "auto"
+        if is_autopilot or pref_printer in ("auto", "otomatik"):
+            target_printer = select_best_printer_for_job(
+                state.spooler, color=bool(job.color), preferred=pref_printer
+            )
+        else:
+            target_printer = resolve_target_printer(state.spooler, pref_printer)
+
         payload_bytes = bytes(job.payload)
         if (
             file_type in ("docx", "pptx")
@@ -1037,14 +1085,14 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
                 mono_sheets = total_sheets
 
         paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
-        if body and body.price is not None and body.price >= 0:
-            final_price = float(body.price)
+        if price is not None and price >= 0:
+            final_price = float(price)
         else:
             final_price = round(
                 (mono_sheets * 1.50 + color_sheets * 5.00) * paper_mult, 2
             )
 
-        payment_meth = getattr(body, "payment_method", "cash") or "cash"
+        payment_meth = payment_method or "cash"
         state.accounting.record_transaction(
             job_id=job_id,
             tag=tag,
@@ -1081,6 +1129,13 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
         state.job_pages.pop(job_id, None)
         await state.ws_manager.broadcast_json(
             {
+                "event": "job_printed",
+                "tag": tag,
+                "job_id": job_id,
+            }
+        )
+        await state.ws_manager.broadcast_json(
+            {
                 "event": "job_done",
                 "tag": tag,
                 "job_id": job_id,
@@ -1092,6 +1147,130 @@ async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, 
         "job_id": job_id,
         "tag": tag,
     }
+
+
+@router.post("/jobs/{job_id}/print")
+@router.post("/kiosk/jobs/{job_id}/print")
+async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
+    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+    return await execute_print_job(
+        job_id=job_id,
+        printer=body.printer if body and body.printer is not None else "auto",
+        price=body.price if body else None,
+        payment_method=body.payment_method if body and body.payment_method else "cash",
+    )
+
+
+@router.post("/kiosk/jobs/print-batch")
+async def print_jobs_batch_route(
+    body: BatchPrintRequest | None = None,
+) -> dict[str, Any]:
+    """Batch print queued jobs by target ('next', 'all', tag, index) or list of job IDs."""
+    state = get_state()
+    req = body or BatchPrintRequest()
+    queued = state.store.list_jobs()
+
+    target_jobs: list[Any] = []
+    target_spec = (req.target or "").strip()
+
+    if target_spec.lower() == "next":
+        if queued:
+            target_jobs = [queued[0]]
+    elif target_spec.lower() == "all" or (not req.job_ids and not target_spec):
+        target_jobs = list(queued)
+    elif target_spec:
+        # Check tag match (e.g. "#01" or "01" or "ABC")
+        found = state.store.get_job_by_tag(target_spec)
+        if not found and not target_spec.startswith("#"):
+            found = state.store.get_job_by_tag(f"#{target_spec}")
+        if found:
+            target_jobs = [found]
+        elif target_spec.isdigit():
+            # 1-based index in queue
+            idx = int(target_spec) - 1
+            if 0 <= idx < len(queued):
+                target_jobs = [queued[idx]]
+        else:
+            # Try as job_id
+            found = state.store.get_job(target_spec)
+            if found:
+                target_jobs = [found]
+    elif req.job_ids:
+        for jid in req.job_ids:
+            j = state.store.get_job(jid)
+            if j:
+                target_jobs.append(j)
+
+    printed_ids: list[str] = []
+    for j in target_jobs:
+        try:
+            await execute_print_job(j.job_id, printer=req.printer)
+            printed_ids.append(j.job_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Batch print failed for job %s: %s", j.job_id, exc)
+
+    return {
+        "status": "printed",
+        "printed_count": len(printed_ids),
+        "job_ids": printed_ids,
+    }
+
+
+@router.get("/kiosk/autopilot/status")
+async def get_autopilot_status_route() -> dict[str, Any]:
+    """Return the current active status and remaining duration of Auto-Pilot mode."""
+    state = get_state()
+    return state.autopilot.get_status()
+
+
+@router.post("/kiosk/autopilot/start")
+async def start_autopilot_route(
+    body: AutopilotStartRequest | None = None,
+) -> dict[str, Any]:
+    """Start Auto-Pilot mode for the specified duration and auto-print any waiting jobs."""
+    state = get_state()
+    req = body or AutopilotStartRequest()
+    state.autopilot.start(duration_minutes=req.duration_minutes)
+
+    # Register default print handler if not yet set
+    state.autopilot.set_print_handler(
+        lambda jid: execute_print_job(jid, printer="auto", is_autopilot=True)
+    )
+
+    # Process all existing jobs currently queued
+    queued_jobs = list(state.store.list_jobs())
+    for j in queued_jobs:
+        try:
+            res = state.autopilot.process_job(j.job_id)
+            if inspect.isawaitable(res):
+                await res
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Autopilot failed to process existing job %s: %s", j.job_id, exc
+            )
+
+    updated_status = state.autopilot.get_status()
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "autopilot_status",
+            **updated_status,
+        }
+    )
+    return {"status": "started", **updated_status}
+
+
+@router.post("/kiosk/autopilot/stop")
+async def stop_autopilot_route() -> dict[str, Any]:
+    """Stop Auto-Pilot mode immediately."""
+    state = get_state()
+    status = state.autopilot.stop()
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "autopilot_status",
+            **status,
+        }
+    )
+    return {"status": "stopped", **status}
 
 
 @router.delete("/jobs/{job_id}")
@@ -1340,6 +1519,9 @@ async def parse_nlp_print_command_route(body: NlpParseRequest) -> dict[str, Any]
 
     parsed = await parse_print_command_async(clean_prompt)
     return {
+        "action": parsed.get("action", "set_settings"),
+        "target": parsed.get("target"),
+        "duration_minutes": parsed.get("duration_minutes"),
         "copies": parsed["copies"],
         "color": parsed["color"],
         "duplex": parsed["duplex"],

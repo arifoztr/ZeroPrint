@@ -11,6 +11,7 @@
         :root {
             --bg-base: #0A0B0D;
             --bg-panel: #111317;
+            --bg-surface: #181B20;
             --bg-row-hover: #161920;
             --bg-input: #0D0F13;
             --border-grid: #242832;
@@ -922,6 +923,80 @@
             border-color: var(--signal-orange);
             color: var(--signal-orange);
             background-color: var(--signal-orange-dim);
+        }
+
+        /* Auto-Pilot Status Telemetry Bar (#kiosk-autopilot-bar) */
+        .kiosk-autopilot-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.55rem 1.25rem;
+            background-color: #0D1512;
+            border-bottom: 1px solid var(--phosphor-green);
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            flex-wrap: wrap;
+        }
+
+        .kiosk-autopilot-bar.active {
+            display: flex !important;
+        }
+
+        .autopilot-left-group {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            flex-wrap: wrap;
+        }
+
+        .autopilot-status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.25rem 0.65rem;
+            background-color: var(--phosphor-green-dim);
+            border: 1px solid var(--phosphor-green);
+            color: var(--phosphor-green);
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+        }
+
+        .autopilot-count-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.6rem;
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-grid);
+            color: var(--paper-white);
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+        }
+
+        .btn-autopilot-abort {
+            height: 30px;
+            padding: 0 0.85rem;
+            background-color: var(--signal-orange-dim);
+            color: var(--signal-orange);
+            border: 1px solid var(--signal-orange);
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s;
+        }
+
+        .btn-autopilot-abort:hover {
+            background-color: var(--signal-orange);
+            color: #000000;
         }
 
         /* Spooler Column Headers */
@@ -2197,20 +2272,33 @@
                 <div class="kiosk-nlp-input-row">
                     <div class="kiosk-nlp-input-wrap">
                         <span class="kiosk-nlp-prefix">&gt;_</span>
-                        <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
+                        <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır // 1 saat otopilot aç // İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
                     </div>
                     <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">UYGULA [ENTER]</button>
                 </div>
                 <div class="kiosk-nlp-bottom">
                     <div class="kiosk-nlp-chips">
                         <span class="kiosk-nlp-chips-label">HIZLI KOMUT:</span>
-                        <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
-                        <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz yatay</button>
-                        <button type="button" class="nlp-chip" data-prompt="Çift sayfaları siyah-beyaz arkalı önlü dikey al">Çift sayfalar S/B çift yüz dikey</button>
-                        <button type="button" class="nlp-chip" data-prompt="Tümünü siyah-beyaz tek yüz 1 kopya al">Tümü S/B tek yüz 1 kopya</button>
+                        <button type="button" class="nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
+                        <button type="button" class="nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
+                        <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat otopilot aç</button>
+                        <button type="button" class="nlp-chip" data-prompt="Otopilotu durdur" data-nlp-cmd="Otopilotu durdur">Otopilotu durdur</button>
+                        <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" data-nlp-cmd="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
                     </div>
                     <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
                 </div>
+            </div>
+
+            <!-- Auto-Pilot Telemetry Ribbon (#kiosk-autopilot-bar) -->
+            <div id="kiosk-autopilot-bar" class="kiosk-autopilot-bar" style="display: none;">
+                <div class="autopilot-left-group">
+                    <span id="autopilot-status-badge" class="autopilot-status-badge">
+                        <span class="led-indicator" style="width:6px;height:6px;"></span>
+                        <span id="autopilot-status-text">[OTOPİLOT: AKTİF // KALAN: 60:00 // OTOMATİK BASKI DEVREDE]</span>
+                    </span>
+                    <span id="autopilot-printed-badge" class="autopilot-count-badge">[YAZDIRILAN: <span id="autopilot-printed-count">0</span> İŞ]</span>
+                </div>
+                <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">[OTOPİLOTU DURDUR]</button>
             </div>
 
             <!-- Industrial Data Table Column Header -->
@@ -2519,7 +2607,7 @@
         const btnRefillColor = document.getElementById("btnRefillColor");
         const btnRefillAll = document.getElementById("btnRefillAll");
 
-        // Operator NLP Command Console Elements
+        // Operator NLP Command Console & Auto-Pilot Elements
         const nlpTargetJobSelect = document.getElementById("nlp-target-job-select");
         const nlpCommandInput = document.getElementById("nlp-command-input");
         const btnNlpApply = document.getElementById("btn-nlp-apply");
@@ -2527,8 +2615,16 @@
         const nlpEngineBadge = document.getElementById("nlp-engine-badge");
         const nlpChips = document.querySelectorAll("#nlp-terminal-panel .nlp-chip");
 
+        const kioskAutopilotBar = document.getElementById("kiosk-autopilot-bar");
+        const autopilotStatusText = document.getElementById("autopilot-status-text");
+        const autopilotPrintedCountEl = document.getElementById("autopilot-printed-count");
+        const btnAutopilotStop = document.getElementById("btn-autopilot-stop");
+
         let selectedNlpJobId = "AUTO";
         let draggedJobId = null;
+        let autopilotTimerId = null;
+        let autopilotRemainingSeconds = 0;
+        let autopilotPrintedCount = 0;
 
         // =========================================================================
         // XSS PROTECTION HELPER
@@ -3266,8 +3362,114 @@
         }
 
         // =========================================================================
-        // OPERATOR NLP PRINT TERMINAL (POST /api/smart/nlp-parse -> PATCH /api/kiosk/jobs/{job_id}/settings)
+        // OPERATOR NLP PRINT TERMINAL & AUTO-PILOT TELEMETRY
         // =========================================================================
+        function formatRemainingTime(seconds) {
+            const s = Math.max(0, parseInt(seconds, 10) || 0);
+            const mm = String(Math.floor(s / 60)).padStart(2, "0");
+            const ss = String(s % 60).padStart(2, "0");
+            return `${mm}:${ss}`;
+        }
+
+        function updateAutopilotBarUI(active, remainingSec, printedCount) {
+            if (!kioskAutopilotBar) return;
+            if (active) {
+                kioskAutopilotBar.classList.add("active");
+                kioskAutopilotBar.style.display = "flex";
+                if (autopilotStatusText) {
+                    autopilotStatusText.textContent = `[OTOPİLOT: AKTİF // KALAN: ${formatRemainingTime(remainingSec)} // OTOMATİK BASKI DEVREDE]`;
+                }
+                if (autopilotPrintedCountEl) {
+                    autopilotPrintedCountEl.textContent = String(printedCount ?? 0);
+                }
+            } else {
+                kioskAutopilotBar.classList.remove("active");
+                kioskAutopilotBar.style.display = "none";
+            }
+        }
+
+        function startAutopilotCountdown(seconds, printedCount = 0) {
+            if (autopilotTimerId) {
+                clearInterval(autopilotTimerId);
+                autopilotTimerId = null;
+            }
+            autopilotRemainingSeconds = Math.max(0, parseInt(seconds, 10) || 0);
+            autopilotPrintedCount = parseInt(printedCount, 10) || 0;
+            updateAutopilotBarUI(true, autopilotRemainingSeconds, autopilotPrintedCount);
+
+            autopilotTimerId = setInterval(() => {
+                autopilotRemainingSeconds--;
+                if (autopilotRemainingSeconds <= 0) {
+                    stopAutopilotCountdown(false);
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = "[BİLGİ] OTOPİLOT SÜRESİ DOLDU (OTOMATİK BASKI KAPANDI)";
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast("Otopilot süresi doldu", "info");
+                } else {
+                    updateAutopilotBarUI(true, autopilotRemainingSeconds, autopilotPrintedCount);
+                }
+            }, 1000);
+        }
+
+        function stopAutopilotCountdown(hideBar = true) {
+            if (autopilotTimerId) {
+                clearInterval(autopilotTimerId);
+                autopilotTimerId = null;
+            }
+            autopilotRemainingSeconds = 0;
+            if (hideBar) {
+                updateAutopilotBarUI(false, 0, autopilotPrintedCount);
+            }
+        }
+
+        async function stopAutopilot() {
+            try {
+                const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+                await fetch("/api/kiosk/autopilot/stop", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Kiosk-Token": kioskToken
+                    }
+                });
+            } catch (e) {
+                console.error("Autopilot stop request error:", e);
+            } finally {
+                stopAutopilotCountdown(true);
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = "[OK] OTOPİLOT DURDURULDU";
+                    nlpStatusBadge.className = "kiosk-nlp-status visible";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast("Otopilot durduruldu", "info");
+            }
+        }
+
+        async function checkAutopilotStatus() {
+            try {
+                const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+                const res = await fetch(`/api/kiosk/autopilot/status?_=${Date.now()}`, {
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Kiosk-Token": kioskToken
+                    },
+                    cache: "no-store"
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.is_active && typeof data.remaining_seconds === "number" && data.remaining_seconds > 0) {
+                        startAutopilotCountdown(data.remaining_seconds, data.auto_printed_count || 0);
+                    } else if (data && !data.is_active && autopilotRemainingSeconds > 0) {
+                        stopAutopilotCountdown(true);
+                    }
+                }
+            } catch (e) {
+                // Background check fail-safe
+            }
+        }
+
         function formatKioskNlpSummary(parsed, targetTag) {
             const copiesNum = Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1);
             const colorLabel = parsed.color ? "RENKLİ" : "S/B";
@@ -3332,6 +3534,260 @@
                     nlpEngineBadge.textContent = parsed.source === "ollama" ? "[OLLAMA AI]" : "[YEREL MOTOR]";
                 }
 
+                const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+
+                // Resolve NLP action (start_autopilot, stop_autopilot, print_job, set_settings)
+                let action = parsed.action;
+                if (!action) {
+                    const pLow = promptText.toLowerCase();
+                    if (pLow.includes("otopilot") && (pLow.includes("durdur") || pLow.includes("kapat") || pLow.includes("iptal") || pLow.includes("bitir") || pLow.includes("sonlandır"))) {
+                        action = "stop_autopilot";
+                    } else if (pLow.includes("otopilot")) {
+                        action = "start_autopilot";
+                        const m = pLow.match(/(\d+)\s*(?:saat|dakika|dk)/);
+                        if (m) {
+                            const num = parseInt(m[1], 10) || 1;
+                            parsed.duration_minutes = pLow.includes("saat") ? (num * 60) : num;
+                        } else {
+                            parsed.duration_minutes = 60;
+                        }
+                    } else if (pLow.includes("yazdır") || pLow.includes("yazdir") || pLow.includes("bas")) {
+                        action = "print_job";
+                        if (pLow.includes("tüm") || pLow.includes("tum") || pLow.includes("hepsini") || pLow.includes("kuyruğu") || pLow.includes("kuyrugu")) {
+                            parsed.target = "all";
+                        } else if (pLow.includes("sıradaki") || pLow.includes("siradaki") || pLow.includes("ilk")) {
+                            parsed.target = "next";
+                        } else {
+                            parsed.target = "next";
+                        }
+                    } else {
+                        action = "set_settings";
+                    }
+                }
+
+                // =============================================================
+                // ACTION 1: START AUTOPILOT
+                // =============================================================
+                if (action === "start_autopilot") {
+                    const durationMin = parseInt(parsed.duration_minutes, 10) || 60;
+                    const autoRes = await fetch("/api/kiosk/autopilot/start", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Kiosk-Token": kioskToken
+                        },
+                        body: JSON.stringify({ duration_minutes: durationMin })
+                    });
+                    if (!autoRes.ok) {
+                        const errAuto = await autoRes.json().catch(() => ({}));
+                        throw new Error(errAuto.detail || `Otopilot başlatılamadı (${autoRes.status})`);
+                    }
+                    const autoData = await autoRes.json().catch(() => ({}));
+                    const remainingSec = (typeof autoData.remaining_seconds === "number" && autoData.remaining_seconds > 0)
+                        ? autoData.remaining_seconds
+                        : (durationMin * 60);
+                    const printedCount = autoData.auto_printed_count || 0;
+                    startAutopilotCountdown(remainingSec, printedCount);
+
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = `[OK] OTOPİLOT BAŞLATILDI: ${durationMin} DAKİKA BOYUNCA GELEN TÜM İŞLER OTOMATİK BASILACAK`;
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast(`Otopilot başlatıldı (${durationMin} dakika)`, "success");
+                    return;
+                }
+
+                // =============================================================
+                // ACTION 2: STOP AUTOPILOT
+                // =============================================================
+                if (action === "stop_autopilot") {
+                    const stopRes = await fetch("/api/kiosk/autopilot/stop", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Kiosk-Token": kioskToken
+                        }
+                    });
+                    if (!stopRes.ok) {
+                        const errStop = await stopRes.json().catch(() => ({}));
+                        throw new Error(errStop.detail || `Otopilot durdurulamadı (${stopRes.status})`);
+                    }
+                    stopAutopilotCountdown(true);
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = "[OK] OTOPİLOT DURDURULDU";
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast("Otopilot durduruldu", "info");
+                    return;
+                }
+
+                // =============================================================
+                // ACTION 3: PRINT QUEUE JOB(S)
+                // =============================================================
+                if (action === "print_job") {
+                    let targetPrinter = printerSelect ? printerSelect.value : "AUTO";
+                    if (!targetPrinter || targetPrinter === "AUTO") {
+                        targetPrinter = findIdlePrinter(availablePrinters) || "AUTO";
+                    }
+
+                    if (parsed.target === "all") {
+                        if (!cachedJobs || cachedJobs.length === 0) {
+                            if (nlpStatusBadge) {
+                                nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                                nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                                nlpStatusBadge.style.display = "block";
+                            }
+                            showToast("Kuyrukta basılacak iş yok", "info");
+                            return;
+                        }
+
+                        const batchRes = await fetch("/api/kiosk/jobs/print-batch", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-Kiosk-Token": kioskToken
+                            },
+                            body: JSON.stringify({ target: "all", printer: targetPrinter })
+                        });
+                        if (!batchRes.ok) {
+                            const errData = await batchRes.json().catch(() => ({}));
+                            throw new Error(errData.detail || `Toplu yazdırma hatası (${batchRes.status})`);
+                        }
+                        const batchData = await batchRes.json();
+                        const successCount = batchData.printed_count || 0;
+                        sessionPrintedCount += successCount;
+                        sessionWipedCount += successCount;
+                        updateTelemetryCounters();
+                        await fetchJobs();
+                        await fetchAccountingReport();
+                        if (nlpStatusBadge) {
+                            nlpStatusBadge.textContent = `[OK] YAZDIRMA EMRİ VERİLDİ (${successCount} İŞ)`;
+                            nlpStatusBadge.className = "kiosk-nlp-status visible";
+                            nlpStatusBadge.style.display = "block";
+                        }
+                        showToast(`Tüm kuyruk yazdırıldı (${successCount} iş)`, "success");
+                        return;
+                    }
+
+                    if (parsed.target === "next" || parsed.target === "first") {
+                        if (!cachedJobs || cachedJobs.length === 0) {
+                            if (nlpStatusBadge) {
+                                nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                                nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                                nlpStatusBadge.style.display = "block";
+                            }
+                            showToast("Kuyrukta basılacak iş yok", "info");
+                            return;
+                        }
+                        const target = cachedJobs[0];
+                        const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-Kiosk-Token": kioskToken
+                            },
+                            body: JSON.stringify({ printer: targetPrinter })
+                        });
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+                        }
+                        sessionPrintedCount++;
+                        sessionWipedCount++;
+                        updateTelemetryCounters();
+                        await fetchJobs();
+                        await fetchAccountingReport();
+                        if (nlpStatusBadge) {
+                            nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                            nlpStatusBadge.className = "kiosk-nlp-status visible";
+                            nlpStatusBadge.style.display = "block";
+                        }
+                        showToast(`${target.tag || "Sıradaki iş"} yazıcıya gönderildi`, "success");
+                        return;
+                    }
+
+                    if (parsed.target === "job_id") {
+                        const targetId = parsed.job_id || parsed.target_job_id || selectedNlpJobId;
+                        const target = (cachedJobs || []).find(j => String(j.job_id) === String(targetId)) || (cachedJobs && cachedJobs[0]);
+                        if (!target) {
+                            if (nlpStatusBadge) {
+                                nlpStatusBadge.textContent = "[!] HEDEF İŞ BULUNAMADI";
+                                nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                                nlpStatusBadge.style.display = "block";
+                            }
+                            showToast("Hedef iş bulunamadı", "error");
+                            return;
+                        }
+                        const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-Kiosk-Token": kioskToken
+                            },
+                            body: JSON.stringify({ printer: targetPrinter })
+                        });
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+                        }
+                        sessionPrintedCount++;
+                        sessionWipedCount++;
+                        updateTelemetryCounters();
+                        await fetchJobs();
+                        await fetchAccountingReport();
+                        if (nlpStatusBadge) {
+                            nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                            nlpStatusBadge.className = "kiosk-nlp-status visible";
+                            nlpStatusBadge.style.display = "block";
+                        }
+                        showToast(`${target.tag || "İş"} yazıcıya gönderildi`, "success");
+                        return;
+                    }
+
+                    // Default single job print
+                    if (!cachedJobs || cachedJobs.length === 0) {
+                        if (nlpStatusBadge) {
+                            nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                            nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                            nlpStatusBadge.style.display = "block";
+                        }
+                        showToast("Kuyrukta basılacak iş yok", "info");
+                        return;
+                    }
+                    const target = (selectedNlpJobId && selectedNlpJobId !== "AUTO")
+                        ? (cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId)) || cachedJobs[0])
+                        : cachedJobs[0];
+                    const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-Kiosk-Token": kioskToken
+                        },
+                        body: JSON.stringify({ printer: targetPrinter })
+                    });
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => ({}));
+                        throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+                    }
+                    sessionPrintedCount++;
+                    sessionWipedCount++;
+                    updateTelemetryCounters();
+                    await fetchJobs();
+                    await fetchAccountingReport();
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = "[OK] YAZDIRMA EMRİ VERİLDİ";
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast(`${target.tag || "İş"} yazıcıya gönderildi`, "success");
+                    return;
+                }
+
+                // =============================================================
+                // ACTION 4: SET SETTINGS (EXISTING BEHAVIOR)
+                // =============================================================
                 if (!targetJob) {
                     const previewSummary = formatKioskNlpSummary(parsed, "KUYRUK BOŞ");
                     if (nlpStatusBadge) {
@@ -3343,8 +3799,6 @@
                     return;
                 }
 
-                // Step 2: Apply parsed settings to target job via PATCH /api/kiosk/jobs/{job_id}/settings
-                const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
                 const patchPayload = {
                     copies: Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1),
                     color: Boolean(parsed.color),
@@ -3392,6 +3846,12 @@
             }
         }
 
+        if (btnAutopilotStop) {
+            btnAutopilotStop.addEventListener("click", () => {
+                stopAutopilot();
+            });
+        }
+
         if (nlpTargetJobSelect) {
             nlpTargetJobSelect.addEventListener("change", (e) => {
                 selectNlpTargetJob(e.target.value, false);
@@ -3416,7 +3876,7 @@
         if (nlpChips && nlpChips.length > 0) {
             nlpChips.forEach(chip => {
                 chip.addEventListener("click", () => {
-                    const cmd = chip.getAttribute("data-prompt") || chip.getAttribute("data-nlp-cmd") || "";
+                    const cmd = chip.getAttribute("data-prompt") || chip.getAttribute("data-nlp-cmd") || chip.textContent.trim();
                     if (nlpCommandInput) {
                         nlpCommandInput.value = cmd;
                     }
@@ -3640,14 +4100,18 @@
                         fetchJobs();
                         fetchAccountingReport();
                         fetchSupplies();
+                        checkAutopilotStatus();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {
                         fetchJobs();
                         fetchAccountingReport();
                         fetchSupplies();
+                        checkAutopilotStatus();
                     } else if (data.event === "job_reordered" || data.event === "job_updated" || data.event === "job_settings_updated") {
                         fetchJobs();
                         fetchAccountingReport();
                         fetchSupplies();
+                    } else if (data.event && (data.event.startsWith("autopilot_") || data.event.includes("autopilot"))) {
+                        checkAutopilotStatus();
                     }
                 } catch (e) {
                     console.error("WS parse error:", e);
@@ -4065,12 +4529,14 @@
             await fetchJobs();
             await fetchAccountingReport();
             await fetchSupplies();
+            await checkAutopilotStatus();
             connectWebSocket();
 
             // Resilient queue & accounting & supplies sync
             setInterval(fetchJobs, 2000);
             setInterval(fetchAccountingReport, 10000);
             setInterval(fetchSupplies, 10000);
+            setInterval(checkAutopilotStatus, 5000);
         });
     </script>
 </body>

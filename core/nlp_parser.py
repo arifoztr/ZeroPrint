@@ -29,18 +29,30 @@ DEFAULT_OLLAMA_TIMEOUT: Final[float] = 2.5
 
 SYSTEM_PROMPT: Final[
     str
-] = """Sen ZeroPrint baskı sistemi için doğal dili yazıcı ayarlarına çeviren bir asistansın.
+] = """Sen ZeroPrint baskı sistemi için doğal dili komut ve yazıcı ayarlarına çeviren bir asistansın.
 Görevin, kullanıcının Türkçe isteğini analiz edip SADECE aşağıdaki JSON şemasına uygun çıktı üretmektir.
 Asla açıklama yapma, fazladan kelime yazma, sadece saf JSON döndür.
 
 JSON Şeması:
 {
+  "action": str ("set_settings", "print_job", "start_autopilot" veya "stop_autopilot"),
+  "target": str veya null ("next", "all" veya iş kimliği/etiketi örn: "#ABC", "3"),
+  "duration_minutes": int veya null (otopilot süresi dakika cinsinden, örn: 60),
   "copies": int (varsayılan: 1),
   "color": bool (renkli mi? varsayılan: false),
   "duplex": bool (arkalı önlü / çift taraflı mı? varsayılan: false),
   "page_range": str ("all", "odd", "even" veya "1-5" gibi aralık, varsayılan: "all"),
   "orientation": str ("portrait" veya "landscape", varsayılan: "portrait")
-}"""
+}
+
+Kurallar:
+- "Kuyruktaki ilk işi yazdır", "Sıradaki işi çıkar", "İlk işi bas" -> action: "print_job", target: "next"
+- "Tüm kuyruğu yazdır", "Bekleyen tüm işleri bas", "Hepsini bas" -> action: "print_job", target: "all"
+- "#ABC nolu işi yazdır", "3. işi yazdır" -> action: "print_job", target: "#ABC" veya "3"
+- "Önümüzdeki 1 saat boyunca kuyruğa gelen işleri yazdır", "30 dakika boyunca gelen tüm işleri otomatik bas", "1 saat otomatik yazdır" -> action: "start_autopilot", duration_minutes: 60 (veya dakika)
+- "Otopilotu durdur", "Otomatik yazdırmayı kapat" -> action: "stop_autopilot"
+- Belirli yazdırma ayarları ("2 kopya renkli arkalı önlü", vs.) -> action: "set_settings"
+"""
 
 # Turkish number words mapped to integer values
 _TURKISH_NUMBERS: Final[dict[str, int]] = {
@@ -107,6 +119,9 @@ def normalize_print_settings(
     Validate and normalize raw dictionary into strict ZeroPrint NLP print schema.
 
     Guarantees valid types and bounds for:
+    - action: str ("set_settings", "print_job", "start_autopilot", "stop_autopilot")
+    - target: str | None ("next", "all", or job identifier / index)
+    - duration_minutes: int | None (1..720 or None)
     - copies: int (1..99, default 1)
     - color: bool (default False)
     - duplex: bool (default False)
@@ -117,6 +132,9 @@ def normalize_print_settings(
         parse_turkish_print_command_fallback(fallback_prompt)
         if fallback_prompt.strip()
         else {
+            "action": "set_settings",
+            "target": None,
+            "duration_minutes": None,
             "copies": 1,
             "color": False,
             "duplex": False,
@@ -127,6 +145,9 @@ def normalize_print_settings(
 
     if not isinstance(raw, dict):
         return {
+            "action": fallback["action"],
+            "target": fallback["target"],
+            "duration_minutes": fallback["duration_minutes"],
             "copies": fallback["copies"],
             "color": fallback["color"],
             "duplex": fallback["duplex"],
@@ -134,7 +155,47 @@ def normalize_print_settings(
             "orientation": fallback["orientation"],
         }
 
-    # 1. copies (int, clamped 1..99)
+    # 1. action
+    raw_action = raw.get("action", fallback.get("action", "set_settings"))
+    if isinstance(raw_action, str):
+        act_low = _turkish_lower(raw_action.strip())
+        if act_low in (
+            "set_settings",
+            "print_job",
+            "start_autopilot",
+            "stop_autopilot",
+        ):
+            action = act_low
+        elif act_low in ("print", "print_queue", "yazdir", "bas"):
+            action = "print_job"
+        elif act_low in ("start_auto", "autopilot_start", "autopilot_on", "otopilot"):
+            action = "start_autopilot"
+        elif act_low in ("stop_auto", "autopilot_stop", "autopilot_off"):
+            action = "stop_autopilot"
+        else:
+            action = fallback.get("action", "set_settings")
+    else:
+        action = fallback.get("action", "set_settings")
+
+    # 2. target
+    raw_target = raw.get("target", fallback.get("target"))
+    if raw_target is not None:
+        target_str = str(raw_target).strip()
+        target: str | None = target_str if target_str else None
+    else:
+        target = fallback.get("target")
+
+    # 3. duration_minutes
+    raw_dur = raw.get("duration_minutes", fallback.get("duration_minutes"))
+    duration_minutes: int | None = None
+    if raw_dur is not None:
+        try:
+            dur_int = int(raw_dur)
+            duration_minutes = max(1, min(720, dur_int))
+        except (ValueError, TypeError):
+            duration_minutes = fallback.get("duration_minutes")
+
+    # 4. copies (int, clamped 1..99)
     raw_copies = raw.get("copies", fallback["copies"])
     try:
         if isinstance(raw_copies, bool):
@@ -145,7 +206,7 @@ def normalize_print_settings(
         copies = fallback["copies"]
     copies = max(1, min(99, copies))
 
-    # 2. color (bool)
+    # 5. color (bool)
     raw_color = raw.get("color", fallback["color"])
     if isinstance(raw_color, bool):
         color = raw_color
@@ -162,7 +223,7 @@ def normalize_print_settings(
     else:
         color = fallback["color"]
 
-    # 3. duplex (bool)
+    # 6. duplex (bool)
     raw_duplex = raw.get("duplex", fallback["duplex"])
     if isinstance(raw_duplex, bool):
         duplex = raw_duplex
@@ -187,7 +248,7 @@ def normalize_print_settings(
     else:
         duplex = fallback["duplex"]
 
-    # 4. page_range (str)
+    # 7. page_range (str)
     raw_range = raw.get("page_range", fallback["page_range"])
     page_range = fallback["page_range"]
     if (
@@ -227,7 +288,7 @@ def normalize_print_settings(
             if valid_spec and parts:
                 page_range = ",".join(parts)
 
-    # 5. orientation (str: "portrait" | "landscape")
+    # 8. orientation (str: "portrait" | "landscape")
     raw_orient = raw.get("orientation", fallback["orientation"])
     orientation = fallback["orientation"]
     if isinstance(raw_orient, str):
@@ -238,6 +299,9 @@ def normalize_print_settings(
             orientation = "portrait"
 
     return {
+        "action": action,
+        "target": target,
+        "duration_minutes": duration_minutes,
         "copies": copies,
         "color": color,
         "duplex": duplex,
@@ -248,9 +312,12 @@ def normalize_print_settings(
 
 def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
     """
-    Deterministic rule-based Turkish NLP fallback parser for print settings.
+    Deterministic rule-based Turkish NLP fallback parser for print commands and settings.
 
     Extracts:
+    - action: "set_settings" | "print_job" | "start_autopilot" | "stop_autopilot"
+    - target: "next" | "all" | job tag / id / index | None
+    - duration_minutes: int | None (for autopilot)
     - copies: int (1..99, default 1)
     - color: bool (default False)
     - duplex: bool (default False)
@@ -260,6 +327,9 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
     """
     text = _turkish_lower(prompt or "").strip()
 
+    action = "set_settings"
+    target: str | None = None
+    duration_minutes: int | None = None
     copies = 1
     color = False
     duplex = False
@@ -268,6 +338,9 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
 
     if not text:
         return {
+            "action": action,
+            "target": target,
+            "duration_minutes": duration_minutes,
             "copies": copies,
             "color": color,
             "duplex": duplex,
@@ -275,6 +348,128 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
             "orientation": orientation,
             "source": "fallback",
         }
+
+    # --- A. DETECT STOP AUTOPILOT ---
+    if re.search(
+        r"\b(?:otopilot(?:u)?|otomatik\s+(?:yazdırma|yazdirma|baskı|baski)(?:yı|yi|ya|ye)?)\s*"
+        r"(?:durdur|kapat|iptal|bitir|sonlandır|sonlandir|off)\b"
+        r"|\b(?:durdur|kapat|iptal\s+et)\s+(?:otopilot(?:u)?|otomatik\s+(?:yazdırma|yazdirma|baskı|baski)(?:yı|yi|ya|ye)?)\b",
+        text,
+    ):
+        action = "stop_autopilot"
+
+    # --- B. DETECT START AUTOPILOT ---
+    elif re.search(
+        r"\b(?:otopilot(?:u)?\s*(?:başlat|baslat|aç|ac|devreye\s+al|etkinleştir|etkinlestir|aktif\s+et)"
+        r"|otomatik\s+(?:yazdırma|yazdirma|baskı|baski)(?:yı|yi)?\s*(?:aç|ac|başlat|baslat|devreye\s+al|etkinleştir|etkinlestir|aktif\s+et))\b"
+        r"|(?:(?:boyunca|kadar|süresince)\s+.*(?:otomatik\s*(?:yazdır|yazdir|bas)\b|kuyruğa\s+gelen|gelen\s+(?:tüm\s+)?işleri))"
+        r"|(?:otomatik\s*(?:olarak\s*)?(?:yazdır|yazdir|bas|çıkar|cikar)\b)"
+        r"|(?:(?:saat|dakika|dk)\s+boyunca\s+.*(?:yazdır|yazdir|bas)\b)",
+        text,
+    ):
+        action = "start_autopilot"
+        # Extract duration
+        duration = 60
+        if re.search(r"\b(?:yarım|yarim|buçuk|bucuk)\s+saat\b", text):
+            duration = 30
+        else:
+            m_match = re.search(r"\b(\d+)\s*(?:dakika|dk)\b", text)
+            if m_match:
+                duration = int(m_match.group(1))
+            else:
+                h_match = re.search(r"\b(\d+)\s*(?:saat|st)\b", text)
+                if h_match:
+                    duration = int(h_match.group(1)) * 60
+                else:
+                    hour_words = {
+                        "bir": 1,
+                        "iki": 2,
+                        "üç": 3,
+                        "uc": 3,
+                        "dört": 4,
+                        "dort": 4,
+                        "beş": 5,
+                        "bes": 5,
+                    }
+                    for hw, hv in hour_words.items():
+                        if re.search(rf"\b{hw}\s+saat\b", text):
+                            duration = hv * 60
+                            break
+                    else:
+                        min_words = {
+                            "on": 10,
+                            "on beş": 15,
+                            "onbes": 15,
+                            "yirmi": 20,
+                            "otuz": 30,
+                            "kırk": 40,
+                            "kirk": 40,
+                            "kırk beş": 45,
+                            "elli": 50,
+                        }
+                        for mw, mv in min_words.items():
+                            if re.search(rf"\b{mw}\s+(?:dakika|dk)\b", text):
+                                duration = mv
+                                break
+        duration_minutes = max(1, min(720, duration))
+
+    # --- C. DETECT QUEUE PRINT ACTIONS ---
+    else:
+        # 1. Print all queue
+        all_match = re.search(
+            r"\b(?:tüm\s+kuyruğu|tum\s+kuyrugu|bütün\s+kuyruğu|butun\s+kuyrugu|tüm\s+kuyruk|tum\s+kuyruk"
+            r"|bekleyen\s+(?:tüm|tum|bütün|butun)\s+işleri|bekleyen\s+(?:tüm|tum|bütün|butun)\s+isleri"
+            r"|kuyruktaki\s+(?:tüm|tum|bütün|butun|her)\s+(?:işleri|isleri|şeyi|seyi)"
+            r"|tüm\s+işleri|tum\s+isleri|bütün\s+işleri|butun\s+isleri"
+            r"|tümünü|tumunu|hepsini)\s*(?:yazdır|yazdir|bas|çıkar|cikar)\b"
+            r"|\b(?:yazdır|yazdir|bas|çıkar|cikar)\s+(?:tüm\s+kuyruğu|tum\s+kuyrugu|bütün\s+kuyruğu|tüm\s+işleri|hepsini|tümünü)\b",
+            text,
+        )
+        if all_match:
+            action = "print_job"
+            target = "all"
+        else:
+            # 2. Print next / first queue job (ensure not a page range like 'ilk 5 sayfa')
+            is_page_spec = bool(
+                re.search(
+                    r"\b(?:ilk|baştan|bastan)\s+(?:\d+|bir|iki|üç|uc|dört|dort|beş|bes|altı|alti|yedi|sekiz|dokuz|on|yirmi)?\s*sayfa\w*\b",
+                    text,
+                )
+            )
+            next_match = re.search(
+                r"\b(?:kuyruktaki\s+ilk\s+(?:işi|isi|belgeyi|dokümanı|dokumani)?|sıradaki\s+(?:işi|isi|belgeyi|dokümanı|dokumani)?|sıradakini|siradakini|siradaki\s+(?:işi|isi)?|ilk\s+(?:işi|isi|belgeyi|dokümanı|dokumani))\s*(?:yazdır|yazdir|bas|çıkar|cikar)\b"
+                r"|\b(?:yazdır|yazdir|bas|çıkar|cikar)\s+(?:kuyruktaki\s+ilk\s+(?:işi|isi)?|sıradaki\s+(?:işi|isi)?|sıradakini|siradakini|ilk\s+(?:işi|isi))\b"
+                r"|^(?:kuyruktaki\s+)?ilk\s+(?:işi|isi)\s*(?:yazdır|yazdir|bas|çıkar|cikar)$",
+                text,
+            )
+            if next_match and not is_page_spec:
+                action = "print_job"
+                target = "next"
+            else:
+                # 3. Print specific job ID or index
+                tag_match = re.search(
+                    r"#([a-zA-Z0-9]+)\s*(?:nolu|numaralı|numarali)?\s*(?:işi|isi)?\s*(?:yazdır|yazdir|bas|çıkar|cikar)",
+                    text,
+                )
+                if tag_match:
+                    action = "print_job"
+                    target = f"#{tag_match.group(1).upper()}"
+                else:
+                    index_match = re.search(
+                        r"\b(\d+)\s*\.\s*(?:sıradaki\s+)?(?:işi|isi)\s*(?:yazdır|yazdir|bas|çıkar|cikar)",
+                        text,
+                    )
+                    if index_match:
+                        action = "print_job"
+                        target = index_match.group(1)
+                    else:
+                        named_match = re.search(
+                            r"\b([a-zA-Z0-9_-]{2,})\s+(?:nolu|numaralı|numarali)\s+işi\s*(?:yazdır|yazdir|bas|çıkar|cikar)",
+                            text,
+                        )
+                        if named_match:
+                            action = "print_job"
+                            target = named_match.group(1).upper()
 
     # --- 1. COPIES ---
     # Check numeric before unit: "2 kopya", "3 adet", "5 tane", "2'şer kopya", "4 nüsha", "2 çıktı"
@@ -460,6 +655,9 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
                             page_range = str(p_num)
 
     return {
+        "action": action,
+        "target": target,
+        "duration_minutes": duration_minutes,
         "copies": copies,
         "color": color,
         "duplex": duplex,

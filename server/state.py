@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.accounting import AccountingStore, get_accounting_store
+from core.autopilot import AutoPilotManager
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
 from core.supplies import SuppliesTracker, get_supplies_tracker, reset_supplies_tracker
@@ -67,6 +68,7 @@ class AppState:
     public_base_url: str | None = field(default_factory=_default_public_base_url)
     accounting: AccountingStore = field(default_factory=get_accounting_store)
     supplies: SuppliesTracker = field(default_factory=get_supplies_tracker)
+    autopilot: AutoPilotManager = field(default_factory=AutoPilotManager)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
