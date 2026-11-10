@@ -6,28 +6,60 @@
     <title>ZeroPrint — Müşteri Belge Gönderim İstasyonu</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-base: #0A0B0D;
-            --bg-surface: #111317;
-            --bg-card: #161920;
-            --bg-elevated: #1C2029;
-            --border: #242832;
-            --border-strong: #323846;
-            --accent-orange: #FF5500;
-            --accent-orange-hover: #F97316;
-            --accent-orange-dim: rgba(255, 85, 0, 0.12);
-            --accent-green: #10B981;
-            --accent-green-dim: rgba(16, 185, 129, 0.12);
-            --accent-red: #EF4444;
-            --accent-amber: #F59E0B;
-            --paper-white: #F4F4F0;
-            --paper-ink: #0A0B0D;
-            --paper-muted: #525866;
-            --text-main: #F4F4F0;
-            --text-muted: #8E95A5;
-            --text-dim: #5A6070;
+            --bg-base: #131518;
+            --bg-panel: #1a1d21;
+            --bg-surface: #22262c;
+            --bg-surface-hover: #2a2f37;
+            --bg-input: #16181d;
+            --border-grid: #282d36;
+            --border-subtle: #2e333d;
+
+            --accent-primary: #2563eb;
+            --accent-primary-hover: #1d4ed8;
+            --accent-primary-dim: rgba(37, 99, 235, 0.14);
+
+            --accent-vip: #d97706;
+            --accent-vip-dim: rgba(217, 119, 6, 0.14);
+
+            --color-success: #10b981;
+            --color-success-dim: rgba(16, 185, 129, 0.14);
+
+            --color-warning: #f59e0b;
+            --color-warning-dim: rgba(245, 158, 11, 0.14);
+
+            --color-danger: #ef4444;
+            --color-danger-dim: rgba(239, 68, 68, 0.14);
+
+            --paper-white: #f3f4f6;
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --text-muted: #6b7280;
+
+            /* Backward compatibility aliases */
+            --bg-card: var(--bg-surface);
+            --bg-elevated: var(--bg-surface-hover);
+            --border: var(--border-grid);
+            --border-strong: var(--border-subtle);
+            --accent-orange: var(--accent-primary);
+            --accent-orange-hover: var(--accent-primary-hover);
+            --accent-orange-dim: var(--accent-primary-dim);
+            --accent-green: var(--color-success);
+            --accent-green-dim: var(--color-success-dim);
+            --accent-red: var(--color-danger);
+            --accent-amber: var(--color-warning);
+            --paper-ink: #111827;
+            --paper-muted: #6b7280;
+            --text-main: var(--text-primary);
+            --text-dim: var(--text-muted);
+
+            --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --radius-sm: 4px;
+            --radius-md: 8px;
+            --radius-lg: 12px;
         }
 
         * {
@@ -38,24 +70,22 @@
         }
 
         body {
-            font-family: 'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: var(--font-sans);
             background-color: var(--bg-base);
-            background-image:
-                linear-gradient(to right, rgba(36, 40, 50, 0.25) 1px, transparent 1px),
-                linear-gradient(to bottom, rgba(36, 40, 50, 0.25) 1px, transparent 1px);
-            background-size: 32px 32px;
-            color: var(--text-main);
+            color: var(--text-primary);
             min-height: 100vh;
             display: flex;
             flex-direction: column;
             overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
         }
 
-        /* Top Industrial System Bar */
+        /* Top Clean System Bar */
         header {
-            background-color: var(--bg-surface);
-            border-bottom: 1px solid var(--border);
-            padding: 0.85rem 2rem;
+            background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-grid);
+            padding: 0.9rem 2rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -71,17 +101,16 @@
         .brand-mark {
             width: 38px;
             height: 38px;
-            border: 1px solid var(--accent-orange);
-            background-color: var(--bg-card);
+            background-color: var(--accent-primary);
+            color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.95rem;
-            font-weight: 800;
-            color: var(--accent-orange);
+            font-family: var(--font-mono);
+            font-size: 1rem;
+            font-weight: 700;
             letter-spacing: -0.5px;
-            border-radius: 2px;
+            border-radius: var(--radius-md);
             flex-shrink: 0;
         }
 
@@ -92,23 +121,22 @@
         }
 
         .brand-eyebrow {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            color: var(--accent-orange);
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
+            font-size: 0.72rem;
+            color: var(--accent-primary);
+            font-weight: 600;
+            letter-spacing: 0.5px;
         }
 
         .brand-title {
             font-size: 1.15rem;
             font-weight: 700;
-            letter-spacing: -0.3px;
-            color: var(--text-main);
+            letter-spacing: -0.2px;
+            color: var(--text-primary);
         }
 
         .brand-subtitle {
-            font-size: 0.78rem;
-            color: var(--text-muted);
+            font-size: 0.8rem;
+            color: var(--text-secondary);
         }
 
         .header-telemetry {
@@ -119,34 +147,33 @@
         }
 
         .tech-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 600;
-            padding: 0.35rem 0.65rem;
-            border-radius: 2px;
-            background: var(--bg-card);
-            color: var(--text-main);
-            border: 1px solid var(--border);
+            font-size: 0.75rem;
+            font-weight: 500;
+            padding: 0.35rem 0.75rem;
+            border-radius: var(--radius-sm);
+            background: var(--bg-surface);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-grid);
             display: inline-flex;
             align-items: center;
             gap: 0.45rem;
-            letter-spacing: 0.4px;
         }
 
         .tech-tag.status-online {
-            border-color: rgba(16, 185, 129, 0.4);
-            color: var(--accent-green);
-            background: var(--accent-green-dim);
+            border-color: rgba(16, 185, 129, 0.3);
+            color: var(--color-success);
+            background: var(--color-success-dim);
         }
 
         .led-dot {
-            width: 7px;
-            height: 7px;
-            background-color: var(--accent-green);
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--color-success);
             display: inline-block;
         }
 
-        /* 2-Column Modular Terminal Grid */
+        /* 2-Column Responsive Workspace Grid */
         main {
             flex: 1;
             display: grid;
@@ -171,24 +198,25 @@
         }
 
         .module-panel {
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 2px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
             display: flex;
             flex-direction: column;
             position: relative;
             min-width: 0;
             max-width: 100%;
             overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
         }
 
         .module-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.9rem 1.4rem;
-            border-bottom: 1px solid var(--border);
-            background-color: var(--bg-card);
+            padding: 1rem 1.4rem;
+            border-bottom: 1px solid var(--border-grid);
+            background-color: var(--bg-panel);
         }
 
         .module-title-group {
@@ -198,33 +226,29 @@
         }
 
         .module-code {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            font-weight: 700;
-            color: var(--accent-orange);
-            letter-spacing: 1.2px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--accent-primary);
         }
 
         .module-title {
-            font-size: 1.02rem;
-            font-weight: 700;
-            color: var(--text-main);
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: var(--text-primary);
             display: flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.6rem;
             letter-spacing: -0.2px;
         }
 
         .module-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            font-weight: 600;
-            padding: 0.25rem 0.55rem;
-            border-radius: 2px;
+            font-size: 0.72rem;
+            font-weight: 500;
+            padding: 0.3rem 0.65rem;
+            border-radius: var(--radius-sm);
             background: var(--bg-surface);
-            color: var(--text-muted);
-            border: 1px solid var(--border);
-            letter-spacing: 0.5px;
+            color: var(--text-secondary);
+            border: 1px solid var(--border-subtle);
         }
 
         .module-body {
@@ -234,23 +258,25 @@
             flex: 1;
             min-width: 0;
             max-width: 100%;
+            gap: 1.25rem;
         }
 
-        /* Left Column: Optical QR Gateway */
+        /* Left Column: QR Station Body */
         .qr-station-body {
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: space-between;
             flex: 1;
-            gap: 1.25rem;
+            gap: 1.5rem;
         }
 
         .qr-reticle-stage {
             position: relative;
-            padding: 1.25rem;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
+            padding: 1.5rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -258,104 +284,94 @@
         }
 
         .qr-corner {
-            position: absolute;
-            width: 12px;
-            height: 12px;
-            border-color: var(--accent-orange);
-            border-style: solid;
-            pointer-events: none;
+            display: none;
         }
-        .qr-corner.tl { top: 6px; left: 6px; border-width: 2px 0 0 2px; }
-        .qr-corner.tr { top: 6px; right: 6px; border-width: 2px 2px 0 0; }
-        .qr-corner.bl { bottom: 6px; left: 6px; border-width: 0 0 2px 2px; }
-        .qr-corner.br { bottom: 6px; right: 6px; border-width: 0 2px 2px 0; }
 
         .qr-frame {
-            background: #FFFFFF;
-            padding: 0.85rem;
-            border: 2px solid var(--paper-white);
-            border-radius: 2px;
+            background: #ffffff;
+            padding: 1rem;
+            border-radius: var(--radius-lg);
             width: 288px;
             height: 288px;
             display: flex;
             align-items: center;
             justify-content: center;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
         }
 
         .qr-frame img {
-            width: 260px;
-            height: 260px;
+            width: 256px;
+            height: 256px;
             display: block;
-            image-rendering: pixelated;
+            image-rendering: auto;
         }
 
         .qr-timer-wrap {
             width: 100%;
-            margin-top: 1rem;
+            margin-top: 1.25rem;
         }
 
         .qr-timer-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.74rem;
-            color: var(--text-muted);
-            margin-bottom: 0.4rem;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
         }
 
         .qr-timer-val {
-            color: var(--accent-orange);
-            font-weight: 700;
+            color: var(--accent-primary);
+            font-family: var(--font-mono);
+            font-weight: 600;
         }
 
         .qr-timer-bar {
             width: 100%;
             height: 6px;
             background: var(--bg-base);
-            border: 1px solid var(--border);
+            border-radius: 999px;
+            border: 1px solid var(--border-grid);
             overflow: hidden;
         }
 
         .qr-timer-fill {
             height: 100%;
             width: 100%;
-            background: var(--accent-orange);
+            background: var(--accent-primary);
+            border-radius: 999px;
             transition: width 1s linear;
         }
 
         .steps-box {
             width: 100%;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 2px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
             display: flex;
             flex-direction: column;
+            overflow: hidden;
         }
 
         .steps-header {
-            padding: 0.55rem 0.9rem;
-            border-bottom: 1px solid var(--border);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            font-weight: 700;
-            color: var(--text-muted);
-            letter-spacing: 1px;
-            text-transform: uppercase;
-            background: var(--bg-base);
+            padding: 0.75rem 1.1rem;
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            background: var(--bg-panel);
         }
 
         .step-row {
             display: grid;
-            grid-template-columns: 44px 1fr;
+            grid-template-columns: 36px 1fr;
             align-items: center;
-            padding: 0.75rem 0.9rem;
-            border-bottom: 1px solid var(--border);
-            font-size: 0.86rem;
-            color: var(--text-main);
-            line-height: 1.4;
+            padding: 0.85rem 1.1rem;
+            border-bottom: 1px solid var(--border-grid);
+            font-size: 0.88rem;
+            color: var(--text-primary);
+            line-height: 1.45;
+            gap: 0.75rem;
         }
 
         .step-row:last-child {
@@ -363,19 +379,18 @@
         }
 
         .step-num {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.75rem;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
             font-weight: 700;
-            color: var(--accent-orange);
-            background: var(--accent-orange-dim);
-            border: 1px solid rgba(255, 85, 0, 0.35);
-            padding: 0.2rem 0.35rem;
+            color: var(--accent-primary);
+            background: var(--accent-primary-dim);
+            border: 1px solid rgba(37, 99, 235, 0.3);
+            padding: 0.25rem 0.4rem;
             text-align: center;
-            width: 32px;
-            border-radius: 2px;
+            border-radius: var(--radius-sm);
         }
 
-        /* Right Column: Direct Document Ingest */
+        /* Right Column: Direct Ingest */
         .upload-container {
             display: flex;
             flex-direction: column;
@@ -388,13 +403,13 @@
         }
 
         .drop-area {
-            border: 1px dashed var(--border-strong);
-            border-radius: 2px;
-            padding: 1.75rem 1.5rem;
+            border: 1.5px dashed var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 2rem 1.5rem;
             text-align: center;
             cursor: pointer;
-            transition: border-color 0.15s, background-color 0.15s, padding 0.2s;
-            background: var(--bg-card);
+            transition: border-color 0.2s, background-color 0.2s, padding 0.2s;
+            background: var(--bg-surface);
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -405,7 +420,9 @@
 
         .drop-area.has-file {
             min-height: auto;
-            padding: 0.85rem 1.15rem;
+            padding: 1rem 1.25rem;
+            background: var(--bg-surface);
+            border-color: var(--color-success);
         }
 
         .drop-area.has-file .drop-icon-svg,
@@ -415,45 +432,45 @@
         }
 
         .drop-area.has-file .drop-title {
-            font-size: 0.92rem;
-            color: var(--accent-orange);
+            font-size: 0.95rem;
+            color: var(--color-success);
             margin-bottom: 0.2rem;
         }
 
         .drop-area:hover,
         .drop-area.dragover {
-            border-color: var(--accent-orange);
+            border-color: var(--accent-primary);
             border-style: solid;
-            background: rgba(255, 85, 0, 0.05);
+            background: rgba(37, 99, 235, 0.05);
         }
 
         .drop-icon-svg {
-            width: 36px;
-            height: 36px;
-            color: var(--accent-orange);
+            width: 40px;
+            height: 40px;
+            color: var(--accent-primary);
             margin-bottom: 0.75rem;
         }
 
         .drop-spec-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            color: var(--text-muted);
-            border: 1px solid var(--border);
-            background: var(--bg-surface);
-            padding: 0.2rem 0.55rem;
-            margin-bottom: 0.65rem;
-            letter-spacing: 0.8px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            border: 1px solid var(--border-grid);
+            background: var(--bg-panel);
+            padding: 0.25rem 0.65rem;
+            margin-bottom: 0.75rem;
+            border-radius: var(--radius-sm);
         }
 
         .drop-title {
             font-size: 1.05rem;
-            font-weight: 700;
-            color: var(--text-main);
-            margin-bottom: 0.3rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 0.35rem;
         }
 
         .drop-subtitle {
-            font-size: 0.82rem;
+            font-size: 0.85rem;
             color: var(--text-muted);
         }
 
@@ -463,20 +480,256 @@
 
         .file-selected-badge {
             display: none;
-            margin-top: 0.9rem;
-            background: var(--bg-base);
-            border: 1px solid var(--accent-green);
-            padding: 0.55rem 0.9rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: var(--accent-green);
+            margin-top: 0.85rem;
+            background: var(--color-success-dim);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            padding: 0.6rem 1rem;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--color-success);
             word-break: break-all;
             width: 100%;
             text-align: left;
         }
 
+        /* CamScanner & Image Filter Panel */
+        .camscanner-box {
+            margin-top: 0.85rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-left: 3px solid var(--accent-primary);
+            border-radius: var(--radius-md);
+            padding: 1rem;
+            position: relative;
+        }
+
+        .camscanner-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 0.65rem;
+            border-bottom: 1px solid var(--border-grid);
+            margin-bottom: 0.75rem;
+        }
+
+        .camscanner-badge {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .camscanner-status {
+            font-size: 0.72rem;
+            font-weight: 500;
+            padding: 0.25rem 0.55rem;
+            background: var(--accent-primary-dim);
+            color: var(--accent-primary);
+            border: 1px solid rgba(37, 99, 235, 0.3);
+            border-radius: var(--radius-sm);
+        }
+
+        .camscanner-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.65rem;
+            margin-top: 0.75rem;
+        }
+
+        .camscanner-action-btn {
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-primary);
+            padding: 0.65rem 0.85rem;
+            border-radius: var(--radius-md);
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            transition: all 0.15s ease;
+        }
+
+        .camscanner-action-btn:hover {
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
+            background: var(--bg-surface-hover);
+        }
+
+        .angle-badge, .crop-badge {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            padding: 0.15rem 0.45rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-grid);
+            color: var(--accent-primary);
+            border-radius: var(--radius-sm);
+        }
+
+        /* NLP Print Terminal */
+        .nlp-terminal-box {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-left: 3px solid var(--accent-primary);
+            border-radius: var(--radius-md);
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            width: 100%;
+        }
+
+        .nlp-terminal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .nlp-terminal-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .nlp-engine-tag {
+            font-size: 0.72rem;
+            font-weight: 500;
+            padding: 0.2rem 0.55rem;
+            background: var(--bg-panel);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-sm);
+        }
+
+        .nlp-input-row {
+            display: flex;
+            align-items: stretch;
+            gap: 0.65rem;
+            width: 100%;
+        }
+
+        .nlp-input-wrap {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
+            padding: 0 0.85rem;
+            min-width: 0;
+            transition: border-color 0.15s ease;
+        }
+
+        .nlp-input-wrap:focus-within {
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 0 2px var(--accent-primary-dim);
+        }
+
+        .nlp-prompt-prefix {
+            font-size: 0.95rem;
+            color: var(--accent-primary);
+            margin-right: 0.65rem;
+            user-select: none;
+            flex-shrink: 0;
+        }
+
+        .nlp-command-input {
+            width: 100%;
+            height: 38px;
+            background: transparent;
+            border: none;
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            font-size: 0.85rem;
+            outline: none;
+            min-width: 0;
+        }
+
+        .nlp-command-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-nlp-apply {
+            background: var(--accent-primary);
+            color: #ffffff;
+            border: 1px solid var(--accent-primary);
+            border-radius: var(--radius-md);
+            padding: 0 1.15rem;
+            font-family: var(--font-sans);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color 0.15s ease;
+            flex-shrink: 0;
+        }
+
+        .btn-nlp-apply:hover:not(:disabled) {
+            background: var(--accent-primary-hover);
+            border-color: var(--accent-primary-hover);
+        }
+
+        .btn-nlp-apply:disabled {
+            opacity: 0.5;
+            cursor: wait;
+        }
+
+        .nlp-chips-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+        }
+
+        .nlp-chips-label {
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .nlp-chip {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.25rem 0.6rem;
+            border-radius: var(--radius-sm);
+            font-family: var(--font-sans);
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .nlp-chip:hover {
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
+            background: var(--accent-primary-dim);
+        }
+
+        .nlp-status-badge {
+            font-size: 0.8rem;
+            font-weight: 500;
+            padding: 0.5rem 0.85rem;
+            border-radius: var(--radius-sm);
+            background: var(--color-success-dim);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: var(--color-success);
+            word-break: break-word;
+        }
+
+        .nlp-status-badge.error {
+            background: var(--color-danger-dim);
+            border-color: rgba(239, 68, 68, 0.4);
+            color: var(--color-danger);
+        }
+
+        /* Options Grid & Form Groups */
         .options-grid {
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -492,73 +745,76 @@
         }
 
         .form-group {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            padding: 0.85rem 1rem;
-            border-radius: 2px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            padding: 0.9rem 1.1rem;
+            border-radius: var(--radius-md);
             display: flex;
             flex-direction: column;
-            gap: 0.55rem;
+            gap: 0.65rem;
             min-width: 0;
         }
 
         .form-label {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.8px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-secondary);
             display: flex;
             align-items: center;
             justify-content: space-between;
+        }
+
+        .label-hint {
+            font-size: 0.72rem;
+            font-weight: 400;
+            color: var(--text-muted);
         }
 
         .stepper-wrap {
             display: grid;
             grid-template-columns: 42px 1fr 42px;
             align-items: center;
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            border-radius: 2px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
             height: 40px;
             min-width: 0;
+            overflow: hidden;
         }
 
         .btn-stepper {
             height: 100%;
             background: var(--bg-surface);
             border: none;
-            color: var(--text-main);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 1.15rem;
-            font-weight: 700;
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            font-weight: 600;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.15s, color 0.15s;
+            transition: background-color 0.15s, color 0.15s;
         }
 
         .btn-stepper:first-child {
-            border-right: 1px solid var(--border);
+            border-right: 1px solid var(--border-grid);
         }
 
         .btn-stepper:last-child {
-            border-left: 1px solid var(--border);
+            border-left: 1px solid var(--border-grid);
         }
 
         .btn-stepper:hover {
-            background: var(--accent-orange);
-            color: #000;
+            background: var(--accent-primary);
+            color: #ffffff;
         }
 
         .stepper-val {
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--font-mono);
             font-size: 1.1rem;
-            font-weight: 700;
+            font-weight: 600;
             text-align: center;
-            color: var(--text-main);
+            color: var(--text-primary);
             min-width: 0;
         }
 
@@ -575,18 +831,17 @@
         }
 
         .toggle-btn {
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            color: var(--text-muted);
-            padding: 0.65rem 0.35rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.76rem;
-            font-weight: 600;
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.65rem 0.5rem;
+            border-radius: var(--radius-md);
+            font-family: var(--font-sans);
+            font-size: 0.8rem;
+            font-weight: 500;
             cursor: pointer;
             text-align: center;
-            transition: all 0.15s;
-            letter-spacing: 0.2px;
+            transition: all 0.15s ease;
             min-width: 0;
             white-space: nowrap;
             overflow: hidden;
@@ -594,556 +849,110 @@
         }
 
         .toggle-btn:hover {
-            border-color: var(--border-strong);
-            color: var(--text-main);
+            border-color: var(--border-subtle);
+            color: var(--text-primary);
+            background: var(--bg-surface-hover);
         }
 
         .toggle-btn.active {
-            background: var(--accent-orange-dim);
-            border-color: var(--accent-orange);
-            color: var(--accent-orange);
-            font-weight: 700;
+            background: var(--accent-primary-dim);
+            border-color: var(--accent-primary);
+            color: #93c5fd;
+            font-weight: 600;
         }
 
         .input-text {
             width: 100%;
             height: 40px;
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            border-radius: 2px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
             padding: 0 0.85rem;
-            color: var(--text-main);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.9rem;
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            font-size: 0.88rem;
             outline: none;
+            transition: border-color 0.15s ease;
         }
 
         .input-text:focus {
-            border-color: var(--accent-orange);
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 0 2px var(--accent-primary-dim);
         }
 
         .input-text.input-invalid {
-            border-color: var(--accent-red);
-            color: var(--accent-red);
+            border-color: var(--color-danger);
+            color: var(--color-danger);
         }
 
         .page-range-quick-bar {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 0.35rem;
+            gap: 0.4rem;
             margin-top: 0.25rem;
         }
 
         .btn-range-preset {
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            color: var(--text-muted);
-            padding: 0.28rem 0.35rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            font-weight: 600;
+            background: var(--bg-input);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.35rem 0.5rem;
+            border-radius: var(--radius-sm);
+            font-family: var(--font-sans);
+            font-size: 0.72rem;
+            font-weight: 500;
             cursor: pointer;
             text-align: center;
-            transition: all 0.15s;
+            transition: all 0.15s ease;
         }
 
         .btn-range-preset:hover,
         .btn-range-preset.active {
-            border-color: var(--accent-orange);
-            color: var(--accent-orange);
-            background: var(--accent-orange-dim);
+            border-color: var(--accent-primary);
+            color: #93c5fd;
+            background: var(--accent-primary-dim);
         }
 
-        /* NLP Print Terminal (Industrial Command Console) */
-        .nlp-terminal-box {
-            background: #111317;
-            border: 1px solid var(--border);
-            border-left: 3px solid var(--accent-orange);
-            border-radius: 2px;
-            padding: 0.9rem 1rem;
-            display: flex;
-            flex-direction: column;
-            gap: 0.65rem;
-            width: 100%;
-        }
-
-        .nlp-terminal-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-
-        .nlp-terminal-title {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.74rem;
-            font-weight: 700;
-            color: var(--accent-orange);
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-        }
-
-        .nlp-engine-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.66rem;
-            font-weight: 600;
-            padding: 0.15rem 0.45rem;
-            background: #181B20;
-            color: var(--text-muted);
-            border: 1px solid var(--border);
-            border-radius: 2px;
-            letter-spacing: 0.5px;
-        }
-
-        .nlp-input-row {
-            display: flex;
-            align-items: stretch;
-            gap: 0.5rem;
-            width: 100%;
-        }
-
-        .nlp-input-wrap {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            border-radius: 2px;
-            padding: 0 0.75rem;
-            min-width: 0;
-            transition: border-color 0.15s;
-        }
-
-        .nlp-input-wrap:focus-within {
-            border-color: var(--accent-orange);
-        }
-
-        .nlp-prompt-prefix {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.85rem;
-            font-weight: 800;
-            color: var(--accent-orange);
-            margin-right: 0.55rem;
-            user-select: none;
-            flex-shrink: 0;
-        }
-
-        .nlp-command-input {
-            width: 100%;
-            height: 38px;
-            background: transparent;
-            border: none;
-            color: var(--text-main);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.82rem;
-            outline: none;
-            min-width: 0;
-        }
-
-        .nlp-command-input::placeholder {
-            color: var(--text-dim);
-        }
-
-        .btn-nlp-apply {
-            background: var(--accent-orange);
-            color: #0A0B0D;
-            border: 1px solid var(--accent-orange);
-            border-radius: 2px;
-            padding: 0 0.95rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.76rem;
-            font-weight: 800;
-            letter-spacing: 0.6px;
-            text-transform: uppercase;
-            cursor: pointer;
-            white-space: nowrap;
-            transition: background 0.15s;
-            flex-shrink: 0;
-        }
-
-        .btn-nlp-apply:hover:not(:disabled) {
-            background: var(--accent-orange-hover);
-        }
-
-        .btn-nlp-apply:disabled {
-            opacity: 0.5;
-            cursor: wait;
-        }
-
-        .nlp-chips-bar {
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-            flex-wrap: wrap;
-        }
-
-        .nlp-chips-label {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.66rem;
-            font-weight: 700;
-            color: var(--text-dim);
-            letter-spacing: 0.5px;
-        }
-
-        .nlp-chip {
-            background: #181B20;
-            border: 1px solid var(--border);
-            color: var(--text-muted);
-            padding: 0.22rem 0.5rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            cursor: pointer;
-            transition: border-color 0.15s, color 0.15s;
-        }
-
-        .nlp-chip:hover {
-            border-color: var(--accent-orange);
-            color: var(--text-main);
-        }
-
-        .nlp-status-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-variant-numeric: tabular-nums;
-            font-size: 0.74rem;
-            font-weight: 700;
-            padding: 0.45rem 0.7rem;
-            border-radius: 2px;
-            background: var(--accent-green-dim);
-            border: 1px solid var(--accent-green);
-            color: var(--accent-green);
-            letter-spacing: 0.4px;
-            word-break: break-word;
-        }
-
-        .nlp-status-badge.error {
-            background: rgba(239, 68, 68, 0.12);
-            border-color: var(--accent-red);
-            color: var(--accent-red);
-        }
-
-        /* CamScanner Panel & Toolbar */
-        .camscanner-box {
-            margin-top: 0.85rem;
-            background: var(--bg-card);
-            border: 1px solid var(--accent-orange);
-            border-radius: 2px;
-            padding: 0.85rem;
-            position: relative;
-        }
-
-        .camscanner-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding-bottom: 0.5rem;
-            border-bottom: 1px solid var(--border);
-            margin-bottom: 0.65rem;
-        }
-
-        .camscanner-badge {
-            display: flex;
-            align-items: center;
-            gap: 0.45rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            color: var(--accent-orange);
-            letter-spacing: 0.6px;
-        }
-
-        .camscanner-status {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.65rem;
-            font-weight: 600;
-            padding: 0.2rem 0.45rem;
-            background: var(--accent-orange-dim);
-            color: var(--accent-orange);
-            border: 1px solid rgba(255, 85, 0, 0.3);
-            border-radius: 2px;
-        }
-
-        .camscanner-actions {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.5rem;
-            margin-top: 0.65rem;
-        }
-
-        .camscanner-action-btn {
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            padding: 0.65rem 0.6rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.76rem;
-            font-weight: 600;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.4rem;
-            transition: all 0.15s;
-        }
-
-        .camscanner-action-btn:hover {
-            border-color: var(--accent-orange);
-            color: var(--accent-orange);
-        }
-
-        .angle-badge, .crop-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            padding: 0.15rem 0.4rem;
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            color: var(--accent-orange);
-            border-radius: 2px;
-        }
-
-        /* Crop Modal */
-        .crop-modal {
-            position: fixed;
-            inset: 0;
-            background: rgba(10, 11, 13, 0.92);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10001;
-            padding: 0.75rem;
-        }
-
-        .crop-modal-content {
-            background: var(--bg-surface);
-            border: 1px solid var(--accent-orange);
-            border-radius: 2px;
-            width: 100%;
-            max-width: 520px;
-            max-height: 94vh;
-            overflow-y: auto;
-            padding: 1rem;
-            display: flex;
-            flex-direction: column;
-            gap: 0.75rem;
-        }
-
-        .crop-modal-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 0.5rem;
-        }
-
-        .crop-title-wrap {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .crop-code {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.65rem;
-            color: var(--accent-orange);
-            letter-spacing: 1px;
-        }
-
-        .crop-title {
-            font-size: 0.95rem;
-            font-weight: 700;
-            color: var(--text-main);
-        }
-
-        .crop-close-btn {
-            background: transparent;
-            border: none;
-            color: var(--text-muted);
-            font-size: 1.4rem;
-            cursor: pointer;
-            line-height: 1;
-        }
-
-        .crop-close-btn:hover {
-            color: var(--accent-orange);
-        }
-
-        .crop-presets-bar {
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-            flex-wrap: wrap;
-        }
-
-        .crop-presets-label {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            color: var(--text-muted);
-        }
-
-        .crop-preset-btn {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            padding: 0.25rem 0.55rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            cursor: pointer;
-        }
-
-        .crop-preset-btn.active, .crop-preset-btn:hover {
-            border-color: var(--accent-orange);
-            color: var(--accent-orange);
-            background: var(--accent-orange-dim);
-        }
-
-        .crop-stage {
-            position: relative;
-            background: #000;
-            border: 1px solid var(--border);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 230px;
-            max-height: 340px;
-            overflow: hidden;
-            padding: 0.5rem;
-        }
-
-        .crop-img-wrap {
-            position: relative;
-            display: inline-block;
-            max-width: 100%;
-            max-height: 310px;
-        }
-
-        .crop-img-wrap img {
-            display: block;
-            max-width: 100%;
-            max-height: 310px;
-            object-fit: contain;
-        }
-
-        .crop-overlay-box {
-            position: absolute;
-            inset: 0%;
-            border: 2px dashed var(--accent-orange);
-            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
-            pointer-events: none;
-        }
-
-        .crop-handle {
-            position: absolute;
-            width: 10px;
-            height: 10px;
-            background: var(--accent-orange);
-        }
-
-        .crop-handle.tl { top: -2px; left: -2px; }
-        .crop-handle.tr { top: -2px; right: -2px; }
-        .crop-handle.bl { bottom: -2px; left: -2px; }
-        .crop-handle.br { bottom: -2px; right: -2px; }
-
-        .crop-sliders-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.65rem;
-            background: var(--bg-card);
-            padding: 0.65rem;
-            border: 1px solid var(--border);
-            border-radius: 2px;
-        }
-
-        .crop-slider-cell {
-            display: flex;
-            flex-direction: column;
-            gap: 0.25rem;
-        }
-
-        .crop-slider-cell label {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            color: var(--text-muted);
-            font-weight: 600;
-        }
-
-        .crop-slider-cell input[type="range"] {
-            width: 100%;
-            accent-color: var(--accent-orange);
-        }
-
-        .crop-footer {
-            display: flex;
-            gap: 0.5rem;
-            margin-top: 0.25rem;
-        }
-
-        .btn-crop-reset {
-            flex: 1;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            color: var(--text-muted);
-            padding: 0.75rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
-            font-weight: 700;
-            cursor: pointer;
-            border-radius: 2px;
-        }
-
-        .btn-crop-apply {
-            flex: 2;
-            background: var(--accent-orange);
-            border: 1px solid var(--accent-orange);
-            color: #000;
-            padding: 0.75rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
-            font-weight: 800;
-            cursor: pointer;
-            border-radius: 2px;
-        }
-
+        /* Submit Button */
         .btn-submit {
             width: 100%;
-            background: var(--accent-orange);
-            color: #0A0B0D;
-            border: 1px solid var(--accent-orange);
-            padding: 1.05rem 1.25rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.98rem;
-            font-weight: 800;
-            letter-spacing: 1px;
-            text-transform: uppercase;
+            background: var(--accent-primary);
+            color: #ffffff;
+            border: 1px solid var(--accent-primary);
+            padding: 1rem 1.25rem;
+            border-radius: var(--radius-md);
+            font-family: var(--font-sans);
+            font-size: 1rem;
+            font-weight: 600;
             cursor: pointer;
-            transition: background 0.15s;
+            transition: background-color 0.15s ease, transform 0.1s ease;
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 0.65rem;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
         }
 
         .btn-submit:hover:not(:disabled) {
-            background: var(--accent-orange-hover);
+            background: var(--accent-primary-hover);
+            border-color: var(--accent-primary-hover);
         }
 
         .btn-submit:disabled {
-            background: var(--bg-card);
-            border-color: var(--border);
-            color: var(--text-dim);
+            background: var(--bg-surface);
+            border-color: var(--border-grid);
+            color: var(--text-muted);
             cursor: not-allowed;
+            box-shadow: none;
         }
 
         /* Live Visual Preview Section */
         #preview-section {
             display: none;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 2px;
-            padding: 0.95rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 1.1rem;
             margin-top: 1.15rem;
             width: 100%;
             max-width: 100%;
@@ -1158,9 +967,9 @@
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 0.6rem;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 0.6rem;
-            margin-bottom: 0.85rem;
+            border-bottom: 1px solid var(--border-grid);
+            padding-bottom: 0.75rem;
+            margin-bottom: 1rem;
             min-width: 0;
             width: 100%;
         }
@@ -1168,59 +977,55 @@
         .preview-title-wrap {
             display: flex;
             align-items: center;
-            gap: 0.65rem;
+            gap: 0.75rem;
             flex-wrap: wrap;
             min-width: 0;
             max-width: 100%;
         }
 
         .preview-title {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.76rem;
-            font-weight: 700;
-            color: var(--text-main);
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
             white-space: nowrap;
         }
 
         .preview-summary-badge {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            font-weight: 700;
-            padding: 0.2rem 0.55rem;
-            background: var(--accent-orange-dim);
-            color: var(--accent-orange);
-            border: 1px solid rgba(255, 85, 0, 0.35);
-            border-radius: 2px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            padding: 0.25rem 0.65rem;
+            background: var(--accent-primary-dim);
+            color: #93c5fd;
+            border: 1px solid rgba(37, 99, 235, 0.3);
+            border-radius: var(--radius-sm);
             word-break: break-word;
         }
 
         .btn-refresh-preview {
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
-            color: var(--text-muted);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 600;
-            padding: 0.3rem 0.65rem;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 0.75rem;
+            font-weight: 500;
+            padding: 0.35rem 0.75rem;
             cursor: pointer;
-            border-radius: 2px;
-            transition: all 0.15s;
+            border-radius: var(--radius-sm);
+            transition: all 0.15s ease;
             flex-shrink: 0;
         }
 
         .btn-refresh-preview:hover {
-            border-color: var(--accent-orange);
-            color: var(--accent-orange);
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
         }
 
         .preview-gallery {
             display: flex;
-            gap: 0.85rem;
+            gap: 1rem;
             overflow-x: auto;
             overflow-y: hidden;
-            padding-bottom: 0.6rem;
+            padding-bottom: 0.75rem;
             scrollbar-width: thin;
             width: 100%;
             max-width: 100%;
@@ -1234,12 +1039,12 @@
         }
 
         .preview-gallery::-webkit-scrollbar-thumb {
-            background: var(--border-strong);
-            border-radius: 2px;
+            background: var(--border-subtle);
+            border-radius: 999px;
         }
 
         .preview-gallery::-webkit-scrollbar-thumb:hover {
-            background: var(--accent-orange);
+            background: var(--accent-primary);
         }
 
         .preview-card {
@@ -1247,18 +1052,19 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            background: var(--bg-base);
-            border: 1px solid var(--border);
-            border-radius: 2px;
-            padding: 0.45rem;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
+            padding: 0.5rem;
             cursor: pointer;
-            transition: border-color 0.15s, transform 0.15s;
+            transition: all 0.15s ease;
             box-sizing: border-box;
         }
 
         .preview-card:hover {
-            border-color: var(--accent-orange);
+            border-color: var(--accent-primary);
             transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
         }
 
         .preview-card img {
@@ -1266,20 +1072,209 @@
             max-width: 190px;
             width: auto;
             object-fit: contain;
-            background: #fff;
-            border: 1px solid #dcdcdc;
-            border-radius: 1px;
+            background: #ffffff;
+            border: 1px solid #e5e7eb;
+            border-radius: var(--radius-sm);
             display: block;
         }
 
         .preview-card-label {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            font-weight: 600;
-            color: var(--text-muted);
-            margin-top: 0.4rem;
-            letter-spacing: 0.5px;
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-top: 0.45rem;
             white-space: nowrap;
+        }
+
+        /* Result View: Thermal Queue Ticket */
+        #result-view {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            flex: 1;
+            padding: 1rem 0;
+        }
+
+        .thermal-ticket {
+            background: #ffffff;
+            color: #111827;
+            width: 100%;
+            max-width: 420px;
+            border-radius: var(--radius-lg);
+            border: 1px solid #e5e7eb;
+            border-top: 6px solid var(--accent-primary);
+            padding: 1.75rem 2rem;
+            position: relative;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .ticket-top-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.78rem;
+            color: #6b7280;
+            border-bottom: 1px dashed #d1d5db;
+            padding-bottom: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .ticket-brand {
+            font-weight: 700;
+            letter-spacing: -0.2px;
+        }
+
+        .ticket-status-line {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #047857;
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(5, 150, 105, 0.3);
+            border-radius: var(--radius-sm);
+            padding: 0.3rem 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .ticket-label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #6b7280;
+        }
+
+        .ticket-code {
+            font-family: var(--font-mono);
+            font-size: 4.5rem;
+            font-weight: 800;
+            color: #111827;
+            letter-spacing: 2px;
+            line-height: 1.05;
+            margin: 0.4rem 0 1rem 0;
+        }
+
+        .ticket-instruction {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #374151;
+            border-top: 1px dashed #d1d5db;
+            padding-top: 1rem;
+            line-height: 1.5;
+        }
+
+        .auto-reset-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 420px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            padding: 0.75rem 1.25rem;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+            border-radius: var(--radius-md);
+        }
+
+        .auto-reset-bar strong {
+            color: var(--accent-primary);
+            font-family: var(--font-mono);
+        }
+
+        .btn-reset {
+            width: 100%;
+            max-width: 420px;
+            background: var(--bg-surface);
+            border: 1px solid var(--accent-primary);
+            color: #93c5fd;
+            padding: 0.95rem 1.25rem;
+            border-radius: var(--radius-md);
+            font-family: var(--font-sans);
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .btn-reset:hover {
+            background: var(--accent-primary);
+            color: #ffffff;
+        }
+
+        /* Progress Modal */
+        #progress-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(19, 21, 24, 0.88);
+            backdrop-filter: blur(4px);
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 1rem;
+        }
+
+        .modal-content {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            text-align: left;
+            max-width: 400px;
+            width: 100%;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+        }
+
+        .modal-header-tag {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--accent-primary);
+            margin-bottom: 0.75rem;
+            display: block;
+        }
+
+        .spinner-bar {
+            width: 100%;
+            height: 4px;
+            background: var(--bg-panel);
+            border-radius: 999px;
+            overflow: hidden;
+            margin-bottom: 1.25rem;
+            position: relative;
+        }
+
+        .spinner-bar::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: -40%;
+            width: 40%;
+            height: 100%;
+            background: var(--accent-primary);
+            border-radius: 999px;
+            animation: slideBar 1.2s ease-in-out infinite;
+        }
+
+        @keyframes slideBar {
+            0% { left: -40%; width: 30%; }
+            50% { width: 50%; }
+            100% { left: 100%; width: 30%; }
+        }
+
+        .modal-status {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 0.35rem;
+        }
+
+        .modal-sub {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
         }
 
         /* Preview Zoom Modal */
@@ -1287,12 +1282,12 @@
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(10, 11, 13, 0.92);
+            background: rgba(19, 21, 24, 0.92);
+            backdrop-filter: blur(4px);
             align-items: center;
             justify-content: center;
             z-index: 10000;
             padding: 1.5rem;
-            backdrop-filter: blur(4px);
         }
 
         .zoom-content {
@@ -1308,219 +1303,258 @@
             max-width: 100%;
             max-height: 82vh;
             object-fit: contain;
-            background: #fff;
-            box-shadow: 0 10px 40px rgba(0,0,0,0.75);
-            border: 1px solid var(--border);
+            background: #ffffff;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-sm);
         }
 
         .zoom-caption {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: var(--paper-white, #FAF9F6);
-            margin-top: 0.6rem;
-            letter-spacing: 0.8px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-top: 0.75rem;
         }
 
         .zoom-close {
             position: absolute;
-            top: -38px;
+            top: -42px;
             right: 0;
-            background: var(--accent-orange);
-            color: #000;
-            border: none;
-            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+            font-family: var(--font-sans);
             font-size: 0.82rem;
-            font-weight: 800;
-            padding: 0.3rem 0.75rem;
+            font-weight: 500;
+            padding: 0.4rem 0.85rem;
             cursor: pointer;
-            border-radius: 2px;
+            border-radius: var(--radius-sm);
+            transition: all 0.15s ease;
         }
 
-        /* Result View: Industrial Thermal Queue Ticket */
-        #result-view {
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            flex: 1;
-            padding: 0.5rem 0;
+        .zoom-close:hover {
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
         }
 
-        .thermal-ticket {
-            background: var(--paper-white);
-            color: var(--paper-ink);
-            width: 100%;
-            max-width: 420px;
-            border-radius: 2px;
-            border: 1px solid #D0D0C8;
-            border-top: 6px solid var(--accent-orange);
-            padding: 1.5rem 1.75rem;
-            font-family: 'JetBrains Mono', monospace;
-            position: relative;
-            margin-bottom: 1.25rem;
-        }
-
-        .ticket-top-meta {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 0.72rem;
-            color: var(--paper-muted);
-            border-bottom: 1px dashed #B8BDC8;
-            padding-bottom: 0.65rem;
-            margin-bottom: 1rem;
-        }
-
-        .ticket-status-line {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.4rem;
-            font-size: 0.75rem;
-            font-weight: 700;
-            color: #047857;
-            background: rgba(16, 185, 129, 0.15);
-            border: 1px solid #059669;
-            padding: 0.2rem 0.55rem;
-            margin-bottom: 0.9rem;
-        }
-
-        .ticket-label {
-            font-size: 0.76rem;
-            font-weight: 700;
-            color: var(--paper-muted);
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-        }
-
-        .ticket-code {
-            font-size: 4.5rem;
-            font-weight: 800;
-            color: var(--paper-ink);
-            letter-spacing: 2px;
-            line-height: 1.05;
-            margin: 0.35rem 0 0.85rem 0;
-        }
-
-        .ticket-instruction {
-            font-family: 'IBM Plex Sans', sans-serif;
-            font-size: 0.86rem;
-            font-weight: 600;
-            color: var(--paper-ink);
-            border-top: 1px dashed #B8BDC8;
-            padding-top: 0.85rem;
-            line-height: 1.45;
-        }
-
-        .auto-reset-bar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            width: 100%;
-            max-width: 420px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            padding: 0.6rem 1rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
-            color: var(--text-muted);
-            margin-bottom: 0.85rem;
-            border-radius: 2px;
-        }
-
-        .auto-reset-bar strong {
-            color: var(--accent-orange);
-        }
-
-        .btn-reset {
-            width: 100%;
-            max-width: 420px;
-            background: var(--bg-card);
-            border: 1px solid var(--accent-orange);
-            color: var(--accent-orange);
-            padding: 0.85rem 1.25rem;
-            border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.85rem;
-            font-weight: 700;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-            cursor: pointer;
-            transition: all 0.15s;
-        }
-
-        .btn-reset:hover {
-            background: var(--accent-orange);
-            color: #0A0B0D;
-        }
-
-        /* Progress Modal */
-        #progress-modal {
-            display: none;
+        /* Crop Modal */
+        .crop-modal {
             position: fixed;
             inset: 0;
-            background: rgba(10, 11, 13, 0.88);
+            background: rgba(19, 21, 24, 0.92);
+            backdrop-filter: blur(4px);
+            display: flex;
             align-items: center;
             justify-content: center;
-            z-index: 9999;
-            padding: 1rem;
+            z-index: 10001;
+            padding: 0.75rem;
         }
 
-        .modal-content {
-            background: var(--bg-surface);
-            border: 1px solid var(--accent-orange);
-            border-radius: 2px;
-            padding: 2rem;
-            text-align: left;
-            max-width: 400px;
+        .crop-modal-content {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
             width: 100%;
+            max-width: 540px;
+            max-height: 94vh;
+            overflow-y: auto;
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
         }
 
-        .modal-header-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            color: var(--accent-orange);
-            letter-spacing: 1.2px;
-            margin-bottom: 0.75rem;
-            display: block;
+        .crop-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-grid);
+            padding-bottom: 0.75rem;
         }
 
-        .spinner-bar {
-            width: 100%;
-            height: 4px;
-            background: var(--bg-card);
-            overflow: hidden;
-            margin-bottom: 1.1rem;
-            position: relative;
+        .crop-title-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
         }
 
-        .spinner-bar::after {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: -40%;
-            width: 40%;
-            height: 100%;
-            background: var(--accent-orange);
-            animation: slideBar 1s linear infinite;
+        .crop-code {
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--accent-primary);
         }
 
-        @keyframes slideBar {
-            to { left: 100%; }
+        .crop-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
         }
 
-        .modal-status {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.95rem;
-            font-weight: 700;
-            color: var(--text-main);
-            margin-bottom: 0.35rem;
-        }
-
-        .modal-sub {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
+        .crop-close-btn {
+            background: transparent;
+            border: none;
             color: var(--text-muted);
+            font-size: 1.5rem;
+            cursor: pointer;
+            line-height: 1;
+            transition: color 0.15s;
+        }
+
+        .crop-close-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .crop-presets-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .crop-presets-label {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+
+        .crop-preset-btn {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.35rem 0.65rem;
+            border-radius: var(--radius-sm);
+            font-family: var(--font-sans);
+            font-size: 0.75rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .crop-preset-btn.active, .crop-preset-btn:hover {
+            border-color: var(--accent-primary);
+            color: #93c5fd;
+            background: var(--accent-primary-dim);
+        }
+
+        .crop-stage {
+            position: relative;
+            background: #0f1114;
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 230px;
+            max-height: 340px;
+            overflow: hidden;
+            padding: 0.75rem;
+        }
+
+        .crop-img-wrap {
+            position: relative;
+            display: inline-block;
+            max-width: 100%;
+            max-height: 310px;
+        }
+
+        .crop-img-wrap img {
+            display: block;
+            max-width: 100%;
+            max-height: 310px;
+            object-fit: contain;
+            border-radius: var(--radius-sm);
+        }
+
+        .crop-overlay-box {
+            position: absolute;
+            inset: 0%;
+            border: 2px dashed var(--accent-primary);
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+            pointer-events: none;
+        }
+
+        .crop-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: var(--accent-primary);
+            border-radius: 2px;
+        }
+
+        .crop-handle.tl { top: -2px; left: -2px; }
+        .crop-handle.tr { top: -2px; right: -2px; }
+        .crop-handle.bl { bottom: -2px; left: -2px; }
+        .crop-handle.br { bottom: -2px; right: -2px; }
+
+        .crop-sliders-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+            background: var(--bg-surface);
+            padding: 0.85rem;
+            border: 1px solid var(--border-grid);
+            border-radius: var(--radius-md);
+        }
+
+        .crop-slider-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+
+        .crop-slider-cell label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .crop-slider-cell input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent-primary);
+        }
+
+        .crop-footer {
+            display: flex;
+            gap: 0.65rem;
+            margin-top: 0.25rem;
+        }
+
+        .btn-crop-reset {
+            flex: 1;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.75rem;
+            font-family: var(--font-sans);
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            border-radius: var(--radius-md);
+            transition: all 0.15s ease;
+        }
+
+        .btn-crop-reset:hover {
+            color: var(--text-primary);
+            border-color: var(--border-subtle);
+        }
+
+        .btn-crop-apply {
+            flex: 2;
+            background: var(--accent-primary);
+            border: 1px solid var(--accent-primary);
+            color: #ffffff;
+            padding: 0.75rem;
+            font-family: var(--font-sans);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: var(--radius-md);
+            transition: background-color 0.15s ease;
+        }
+
+        .btn-crop-apply:hover {
+            background: var(--accent-primary-hover);
         }
     </style>
 </head>
@@ -1529,7 +1563,7 @@
         <div class="brand-container">
             <div class="brand-mark">ZP</div>
             <div class="brand-meta">
-                <span class="brand-eyebrow">MÜŞTERİ TERMİNALİ</span>
+                <span class="brand-eyebrow">Müşteri İstasyonu</span>
                 <h1 class="brand-title">ZeroPrint — Müşteri Belge Gönderim İstasyonu</h1>
                 <div class="brand-subtitle">Kişisel hesap açmadan, dosyalarınız diske kaydedilmeden güvenle baskı alın</div>
             </div>
@@ -1537,19 +1571,19 @@
         <div class="header-telemetry">
             <span class="tech-tag status-online">
                 <span class="led-dot"></span>
-                ÇEVRİMİÇİ
+                Çevrimiçi
             </span>
-            <span class="tech-tag">GÜVENLİ AKTARIM</span>
-            <span class="tech-tag">OTOMATİK SİLME</span>
+            <span class="tech-tag">Güvenli Aktarım</span>
+            <span class="tech-tag">Otomatik Silme</span>
         </div>
     </header>
 
     <main>
-        <!-- SOL MODÜL: KOLAY MOBİL AKTARIM -->
+        <!-- SOL MODÜL: MOBİL AKTARIM & DİNAMİK QR -->
         <section class="module-panel">
             <div class="module-header">
                 <div class="module-title-group">
-                    <span class="module-code">KOLAY MOBİL AKTARIM</span>
+                    <span class="module-code">Mobil Aktarım</span>
                     <h2 class="module-title">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                             <rect x="3" y="3" width="7" height="7"/>
@@ -1560,7 +1594,7 @@
                         Mobil Cihazdan Kablosuz Aktarım
                     </h2>
                 </div>
-                <span class="module-badge">DİNAMİK QR</span>
+                <span class="module-badge">Dinamik QR</span>
             </div>
 
             <div class="module-body qr-station-body">
@@ -1571,12 +1605,12 @@
                     <span class="qr-corner br"></span>
 
                     <div class="qr-frame">
-                        <img id="qr-img" src="" alt="QR TOKEN LOADING">
+                        <img id="qr-img" src="" alt="QR Kod Yükleniyor">
                     </div>
 
                     <div class="qr-timer-wrap">
                         <div class="qr-timer-header">
-                            <span>KOD YENİLENME SÜRESİ</span>
+                            <span>Kalan Geçerlilik Süresi</span>
                             <span class="qr-timer-val"><span id="qr-timer-sec">--</span> sn</span>
                         </div>
                         <div class="qr-timer-bar">
@@ -1586,7 +1620,7 @@
                 </div>
 
                 <div class="steps-box">
-                    <div class="steps-header">NASIL KULLANILIR? (3 ADIMDA BASKI)</div>
+                    <div class="steps-header">Nasıl Kullanılır? (3 Adımda Baskı)</div>
                     <div class="step-row">
                         <span class="step-num">01</span>
                         <span>Telefonunuzun kamerasıyla yukarıdaki <strong>QR Kodu</strong> taratın.</span>
@@ -1597,7 +1631,7 @@
                     </div>
                     <div class="step-row">
                         <span class="step-num">03</span>
-                        <span>Ekrana gelen <strong>#SIRA KODUNU</strong> kasadaki görevliye bildirin.</span>
+                        <span>Ekrana gelen <strong>Sıra Kodunu</strong> kasadaki görevliye bildirin.</span>
                     </div>
                 </div>
             </div>
@@ -1607,7 +1641,7 @@
         <section class="module-panel">
             <div class="module-header">
                 <div class="module-title-group">
-                    <span class="module-code">BU BİLGİSAYARDAN GÖNDER</span>
+                    <span class="module-code">Doğrudan Gönderim</span>
                     <h2 class="module-title">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -1618,7 +1652,7 @@
                         Bu Bilgisayardan / E-Devlet'ten Gönder
                     </h2>
                 </div>
-                <span class="module-badge">E-DEVLET &amp; DOSYA</span>
+                <span class="module-badge">Belge &amp; E-Devlet</span>
             </div>
 
             <div class="module-body">
@@ -1630,7 +1664,7 @@
                             <polyline points="17 8 12 3 7 8"/>
                             <line x1="12" y1="3" x2="12" y2="15"/>
                         </svg>
-                        <span class="drop-spec-tag">PDF / DOCX / PPTX / JPG / PNG (MAKS. 30 MB)</span>
+                        <span class="drop-spec-tag">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB)</span>
                         <div class="drop-title">E-Devlet Belgesini veya Dosyayı Buraya Bırakın</div>
                         <div class="drop-subtitle">veya dosya gezgininden seçmek için bu alana tıklayın</div>
                         <input type="file" id="file-input" multiple accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
@@ -1643,14 +1677,14 @@
                             <div class="camscanner-badge">
                                 <span>📸 Belge Filtresi &amp; Netleştirme</span>
                             </div>
-                            <span class="camscanner-status">FOTOĞRAF BELGESİ ALGILANDI</span>
+                            <span class="camscanner-status">Fotoğraf Belgesi Algılandı</span>
                         </div>
 
                         <!-- Filtre Seçenekleri -->
                         <div class="form-group" style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
                             <label class="form-label">
-                                <span>BELGE FİLTRESİ</span>
-                                <span style="color: var(--accent-orange);">ÖNERİLEN: S/B</span>
+                                <span>Belge Filtresi</span>
+                                <span style="color: var(--accent-primary);">Önerilen: S/B</span>
                             </label>
                             <div class="toggle-group" id="filter-toggle-group">
                                 <button type="button" class="toggle-btn active" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge Tarama</button>
@@ -1663,12 +1697,12 @@
                         <!-- Döndürme & Kırpma Araç Çubuğu -->
                         <div class="camscanner-actions">
                             <button type="button" id="btn-rotate-img" class="camscanner-action-btn">
-                                <span>[DÖNDÜR] 90°</span>
+                                <span>90° Döndür</span>
                                 <strong id="rotate-angle-badge" class="angle-badge">0°</strong>
                             </button>
                             <button type="button" id="btn-crop-open" class="camscanner-action-btn">
-                                <span>[KIRP] Köşe Kırpma</span>
-                                <strong id="crop-status-badge" class="crop-badge">TAM</strong>
+                                <span>Köşe Kırpma</span>
+                                <strong id="crop-status-badge" class="crop-badge">Tam</strong>
                             </button>
                         </div>
                     </div>
@@ -1681,13 +1715,13 @@
                         </div>
                         <div class="nlp-input-row">
                             <div class="nlp-input-wrap">
-                                <span class="nlp-prompt-prefix">💬 </span>
+                                <span class="nlp-prompt-prefix">💬</span>
                                 <input type="text" id="nlp-command-input" class="nlp-command-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
                             </div>
-                            <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">UYGULA [ENTER]</button>
+                            <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">Uygula</button>
                         </div>
                         <div class="nlp-chips-bar">
-                            <span class="nlp-chips-label">HIZLI KOMUT:</span>
+                            <span class="nlp-chips-label">Hızlı Komutlar:</span>
                             <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
                             <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz yatay</button>
                             <button type="button" class="nlp-chip" data-prompt="Çift sayfaları siyah-beyaz arkalı önlü dikey al">Çift sayfalar S/B çift yüz dikey</button>
@@ -1699,8 +1733,8 @@
                     <div class="options-grid">
                         <div class="form-group">
                             <label class="form-label">
-                                <span>KOPYA ADEDİ</span>
-                                <span>[1-99]</span>
+                                <span>Kopya Adedi</span>
+                                <span class="label-hint">1-99</span>
                             </label>
                             <div class="stepper-wrap">
                                 <button type="button" class="btn-stepper" id="btn-minus">-</button>
@@ -1711,20 +1745,20 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>SAYFA SEÇİMİ (Tümü, Tek, Çift veya Özel)</span>
-                                <span>[all / odd / even / 1-5]</span>
+                                <span>Sayfa Seçimi</span>
+                                <span class="label-hint">Tümü, Tek, Çift...</span>
                             </label>
                             <input type="text" id="page-range-input" class="input-text" value="all" placeholder="Örn: 1-5 veya 3, 7-10">
                             <div class="page-range-quick-bar">
                                 <button type="button" class="btn-range-preset active" data-range="all">Tüm Sayfalar</button>
-                                <button type="button" class="btn-range-preset" data-range="odd">Tek Sayfalar (1, 3, 5...)</button>
-                                <button type="button" class="btn-range-preset" data-range="even">Çift Sayfalar (2, 4, 6...)</button>
+                                <button type="button" class="btn-range-preset" data-range="odd">Tek Sayfalar</button>
+                                <button type="button" class="btn-range-preset" data-range="even">Çift Sayfalar</button>
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>RENK SEÇENEĞİ</span>
+                                <span>Renk Seçeneği</span>
                             </label>
                             <div class="toggle-group">
                                 <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah / Beyaz</button>
@@ -1734,7 +1768,7 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>KAĞIT YÖNÜ</span>
+                                <span>Baskı Yüzü</span>
                             </label>
                             <div class="toggle-group">
                                 <button type="button" class="toggle-btn" id="btn-duplex-single">Tek Yüz</button>
@@ -1744,7 +1778,7 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>KAĞIT BOYUTU</span>
+                                <span>Kağıt Boyutu</span>
                             </label>
                             <div class="toggle-group">
                                 <button type="button" class="toggle-btn active" id="btn-paper-a4">A4</button>
@@ -1754,7 +1788,7 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>YÖNLENDİRME</span>
+                                <span>Yönlendirme</span>
                             </label>
                             <div class="toggle-group cols-3">
                                 <button type="button" class="toggle-btn active" id="btn-orient-auto">Otomatik</button>
@@ -1765,7 +1799,7 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>Sayfa Birleştirme (Slayt / Not Modu)</span>
+                                <span>Sayfa Birleştirme (N-Up)</span>
                             </label>
                             <div class="toggle-group cols-3">
                                 <button type="button" class="toggle-btn active" id="btn-nup-1">1 Sayfa</button>
@@ -1780,9 +1814,9 @@
                         <div class="preview-header">
                             <div class="preview-title-wrap">
                                 <span class="preview-title">Baskı Önizleme ve Sayfa Sayısı</span>
-                                <span id="preview-summary-badge" class="preview-summary-badge">ANALİZ EDİLİYOR...</span>
+                                <span id="preview-summary-badge" class="preview-summary-badge">Analiz Ediliyor...</span>
                             </div>
-                            <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">[YENİLE]</button>
+                            <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">Yenile</button>
                         </div>
                         <div id="preview-gallery" class="preview-gallery"></div>
                     </div>
@@ -1792,34 +1826,34 @@
                             <line x1="22" y1="2" x2="11" y2="13"/>
                             <polygon points="22 2 15 22 11 13 2 9 22 2"/>
                         </svg>
-                        KASAYA GÖNDER
+                        Kasaya Gönder
                     </button>
                 </div>
 
-                <!-- Başarılı Gönderim / Endüstriyel Termal Sıra Fişi -->
+                <!-- Başarılı Gönderim / Müşteri Dijital Sıra Fişi -->
                 <div id="result-view" data-overlay="stationSuccessOverlay">
                     <div class="thermal-ticket">
                         <div class="ticket-top-meta">
-                            <span>ZEROPRINT</span>
-                            <span>DİJİTAL SIRA FİŞİ</span>
+                            <span class="ticket-brand">ZeroPrint</span>
+                            <span class="ticket-type">Dijital Sıra Fişi</span>
                         </div>
                         <div class="ticket-status-line">
-                            BELGE SIRAYA ALINDI
+                            Belgeniz Sıraya Alındı
                         </div>
-                        <div class="ticket-label">SIRA KODUNUZ</div>
+                        <div class="ticket-label">Sıra Kodunuz</div>
                         <div id="tag-number" class="ticket-code" data-role="successTagCode">#---</div>
                         <div class="ticket-instruction">
-                            Belgeniz sıraya alındı. Lütfen bu sıra kodunu kasadaki görevliye bildirin.
+                            Belgeniz sıraya alındı. Lütfen bu sıra kodunu kasadaki görevliye ileterek baskınızı teslim alın.
                         </div>
                     </div>
 
                     <div class="auto-reset-bar">
-                        <span>EKRAN SIFIRLANIYOR</span>
-                        <strong><span id="reset-countdown">15</span>s</strong>
+                        <span>Yeni işlem için sıfırlanıyor:</span>
+                        <strong><span id="reset-countdown">15</span> sn</strong>
                     </div>
 
                     <button type="button" id="btn-reset" class="btn-reset">
-                        + YENİ BELGE GÖNDER
+                        + Yeni Belge Gönder
                     </button>
                 </div>
             </div>
@@ -1829,7 +1863,7 @@
     <!-- Progress Modal -->
     <div id="progress-modal">
         <div class="modal-content">
-            <span class="modal-header-tag">GÜVENLİ AKTARIM</span>
+            <span class="modal-header-tag">Güvenli Aktarım</span>
             <div class="spinner-bar"></div>
             <div id="modal-status" class="modal-status">Belgeniz Hazırlanıyor...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
@@ -1839,9 +1873,9 @@
     <!-- Preview Zoom Modal -->
     <div id="preview-zoom-modal">
         <div class="zoom-content">
-            <button type="button" id="btn-close-zoom" class="zoom-close">&times; KAPAT</button>
+            <button type="button" id="btn-close-zoom" class="zoom-close">&times; Kapat</button>
             <img id="zoom-img" src="" alt="Baskı Önizleme">
-            <div id="zoom-caption" class="zoom-caption">YAPRAK 1</div>
+            <div id="zoom-caption" class="zoom-caption">Yaprak 1</div>
         </div>
     </div>
 
@@ -1857,7 +1891,7 @@
             </div>
 
             <div class="crop-presets-bar">
-                <span class="crop-presets-label">HAZIR:</span>
+                <span class="crop-presets-label">Hazır Seçenekler:</span>
                 <button type="button" class="crop-preset-btn active" id="btn-preset-full" data-preset="full">Tam Belge</button>
                 <button type="button" class="crop-preset-btn" id="btn-preset-m5" data-preset="m5">%5 Kenar Sil</button>
                 <button type="button" class="crop-preset-btn" id="btn-preset-m10" data-preset="m10">%10 Kenar Sil</button>
@@ -1878,26 +1912,26 @@
             <!-- Kenar Ayar Kaydırıcıları -->
             <div class="crop-sliders-grid">
                 <div class="crop-slider-cell">
-                    <label>SOL (%<span id="crop-val-l">0</span>)</label>
+                    <label>Sol (%<span id="crop-val-l">0</span>)</label>
                     <input type="range" id="crop-slider-l" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>ÜST (%<span id="crop-val-t">0</span>)</label>
+                    <label>Üst (%<span id="crop-val-t">0</span>)</label>
                     <input type="range" id="crop-slider-t" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>SAĞ (%<span id="crop-val-r">0</span>)</label>
+                    <label>Sağ (%<span id="crop-val-r">0</span>)</label>
                     <input type="range" id="crop-slider-r" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>ALT (%<span id="crop-val-b">0</span>)</label>
+                    <label>Alt (%<span id="crop-val-b">0</span>)</label>
                     <input type="range" id="crop-slider-b" min="0" max="45" value="0" step="1">
                 </div>
             </div>
 
             <div class="crop-footer">
-                <button type="button" id="btn-crop-reset" class="btn-crop-reset">SIFIRLA</button>
-                <button type="button" id="btn-crop-apply" class="btn-crop-apply">UYGULA &amp; ÖNİZLE</button>
+                <button type="button" id="btn-crop-reset" class="btn-crop-reset">Sıfırla</button>
+                <button type="button" id="btn-crop-apply" class="btn-crop-apply">Uygula &amp; Önizle</button>
             </div>
         </div>
     </div>
@@ -1923,8 +1957,8 @@
             words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
             words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
             for (i = 0; i < ascii.length; i++) { words[i >> 2] |= ascii.charCodeAt(i) << (24 - ((i % 4) * 8)); }
-            const w = new Array(64);
             for (i = 0; i < words.length; i += 16) {
+                const w = new Array(64);
                 let a = hash[0], b = hash[1], c = hash[2], d = hash[3];
                 let e = hash[4], f = hash[5], g = hash[6], h = hash[7];
                 for (j = 0; j < 64; j++) {
@@ -1936,9 +1970,11 @@
                     }
                     const ch = (e & f) ^ (~e & g);
                     const maj = (a & b) ^ (a & c) ^ (b & c);
+                    const s0 = rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22);
                     const temp1 = (h + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ch + k[j] + w[j]) | 0;
-                    const temp2 = ((rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + maj) | 0;
-                    h = g; g = f; f = e; e = (d + temp1) | 0; d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+                    const temp2 = (s0 + maj) | 0;
+                    h = g; g = f; f = e; e = (d + temp1) | 0;
+                    d = c; c = b; b = a; a = (temp1 + temp2) | 0;
                 }
                 hash[0] = (hash[0] + a) | 0; hash[1] = (hash[1] + b) | 0; hash[2] = (hash[2] + c) | 0; hash[3] = (hash[3] + d) | 0;
                 hash[4] = (hash[4] + e) | 0; hash[5] = (hash[5] + f) | 0; hash[6] = (hash[6] + g) | 0; hash[7] = (hash[7] + h) | 0;
@@ -1947,13 +1983,17 @@
         }
 
         function countLeadingZeroBits(words) {
-            let count = 0;
+            let total = 0;
             for (let i = 0; i < words.length; i++) {
                 const val = words[i] >>> 0;
-                if (val === 0) { count += 32; }
-                else { count += Math.clz32(val); break; }
+                if (val === 0) {
+                    total += 32;
+                } else {
+                    total += Math.clz32(val);
+                    break;
+                }
             }
-            return count;
+            return total;
         }
 
         async function solvePoWAsync(challenge, targetDifficulty) {
@@ -2031,7 +2071,7 @@
         const modalStatus = document.getElementById("modal-status");
         const modalSub = document.getElementById("modal-sub");
 
-        // CamScanner Elements
+        // CamScanner & Belge Filtresi Elements
         const camscannerPanel = document.getElementById("camscanner-panel");
         const filterButtons = document.querySelectorAll("#filter-toggle-group .toggle-btn");
         const btnRotateImg = document.getElementById("btn-rotate-img");
@@ -2058,7 +2098,7 @@
         const btnPresetM5 = document.getElementById("btn-preset-m5");
         const btnPresetM10 = document.getElementById("btn-preset-m10");
 
-        // Preview Elements
+        // Live Visual Preview Elements
         let previewDebounceTimer = null;
         let previewAbortController = null;
         const previewSection = document.getElementById("preview-section");
@@ -2104,7 +2144,7 @@
             const currentSignal = previewAbortController.signal;
 
             if (previewSection) previewSection.style.display = "block";
-            if (previewSummaryBadge) previewSummaryBadge.textContent = "ÖNİZLEME HAZIRLANIYOR...";
+            if (previewSummaryBadge) previewSummaryBadge.textContent = "Önizleme hazırlanıyor...";
 
             try {
                 if (!currentToken) {
@@ -2155,26 +2195,26 @@
 
                 let breakdown = "";
                 if (colP > 0 && bwP > 0) {
-                    breakdown = ` (${colP} RENKLİ + ${bwP} S/B)`;
+                    breakdown = ` (${colP} Renkli + ${bwP} S/B)`;
                 } else if (colP > 0) {
-                    breakdown = " (TÜMÜ RENKLİ)";
+                    breakdown = " (Tümü Renkli)";
                 } else {
-                    breakdown = " (TÜMÜ S/B)";
+                    breakdown = " (Tümü S/B)";
                 }
 
-                const summaryText = `${totalDocPages} SYF → ${totalSheets} YAPRAK${isDuplex ? ` (${totalFaces} YÜZ)` : ""}${breakdown}`;
+                const summaryText = `${totalDocPages} Sayfa → ${totalSheets} Yaprak${isDuplex ? ` (${totalFaces} Yüz)` : ""}${breakdown}`;
                 if (previewSummaryBadge) previewSummaryBadge.textContent = summaryText;
 
                 if (previewGallery) {
                     previewGallery.innerHTML = "";
                     const previews = data.previews || [];
                     if (previews.length === 0) {
-                        previewGallery.innerHTML = `<div style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--text-muted);padding:0.5rem;">Önizleme bulunamadı.</div>`;
+                        previewGallery.innerHTML = `<div style="font-family:var(--font-sans);font-size:0.85rem;color:var(--text-secondary);padding:0.75rem;">Önizleme bulunamadı.</div>`;
                     } else {
                         previews.forEach((p) => {
                             const card = document.createElement("div");
                             card.className = "preview-card";
-                            const faceLabel = isDuplex ? `YÜZ ${p.sheet_number} / ${totalFaces}` : `YAPRAK ${p.sheet_number} / ${totalSheets}`;
+                            const faceLabel = isDuplex ? `Yüz ${p.sheet_number} / ${totalFaces}` : `Yaprak ${p.sheet_number} / ${totalSheets}`;
                             card.title = `Büyütmek için tıklayın: ${faceLabel}`;
                             card.innerHTML = `
                                 <img src="data:image/png;base64,${p.image_base64}" alt="${faceLabel}">
@@ -2190,7 +2230,7 @@
             } catch (err) {
                 if (err.name === "AbortError") return;
                 console.warn("Preview error:", err);
-                if (previewSummaryBadge) previewSummaryBadge.textContent = "ÖNİZLEME ALINAMADI";
+                if (previewSummaryBadge) previewSummaryBadge.textContent = "Önizleme Alınamadı";
             }
         }
 
@@ -2198,13 +2238,14 @@
             if (previewDebounceTimer) clearTimeout(previewDebounceTimer);
             if (previewAbortController) {
                 previewAbortController.abort();
-                previewAbortController = null;
             }
-            if (previewAbortController) {
-                previewAbortController.abort();
-                previewAbortController = null;
-            }
-            previewDebounceTimer = setTimeout(fetchPreview, 350);
+            previewDebounceTimer = setTimeout(() => {
+                fetchPreview();
+            }, 300);
+        }
+
+        function updatePreview() {
+            schedulePreview();
         }
 
         if (btnRefreshPreview) {
@@ -2279,6 +2320,7 @@
         ["dragenter", "dragover"].forEach(name => {
             dropArea.addEventListener(name, (e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 dropArea.classList.add("dragover");
             });
         });
@@ -2286,13 +2328,15 @@
         ["dragleave", "drop"].forEach(name => {
             dropArea.addEventListener(name, (e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 dropArea.classList.remove("dragover");
             });
         });
 
         dropArea.addEventListener("drop", (e) => {
-            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                handleFiles(e.dataTransfer.files);
+            const dt = e.dataTransfer;
+            if (dt && dt.files && dt.files.length > 0) {
+                handleFiles(dt.files);
             }
         });
 
@@ -2301,24 +2345,28 @@
             if (selectedFiles.length === 0) return;
             selectedFile = selectedFiles[0];
 
-            const totalBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
-            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+            let totalBytes = 0;
+            let containsImage = false;
+            selectedFiles.forEach((f) => {
+                totalBytes += f.size;
+                const lowerName = f.name.toLowerCase();
+                if (f.type.startsWith("image/") || lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) {
+                    containsImage = true;
+                }
+            });
+            const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
 
-            // Görsel tespiti (Fotoğraf, kamera çekimi, taranmış resim)
-            isImageFile = Boolean(selectedFile && (
-                (selectedFile.type && selectedFile.type.startsWith("image/")) ||
-                /\.(jpe?g|png|webp|bmp|tiff?)$/i.test(selectedFile.name)
-            ));
-
+            isImageFile = (selectedFiles.length === 1 && containsImage);
             if (isImageFile) {
                 if (camscannerPanel) camscannerPanel.style.display = "block";
+                selectedImageFilter = "bw_binarize";
             } else {
                 if (camscannerPanel) camscannerPanel.style.display = "none";
                 selectedImageFilter = "original";
             }
 
             if (selectedFiles.length > 1) {
-                fileBadge.textContent = `${selectedFiles.length} DOSYA SEÇİLDİ (TOPLAM: ${totalMb} MB)`;
+                fileBadge.textContent = `${selectedFiles.length} dosya seçildi (Toplam: ${totalMb} MB)`;
             } else {
                 const singleMb = (selectedFiles[0].size / (1024 * 1024)).toFixed(2);
                 fileBadge.textContent = `${selectedFiles[0].name} (${singleMb} MB)`;
@@ -2359,17 +2407,16 @@
         btnDuplexSingle.addEventListener("click", () => {
             isDuplex = false;
             btnDuplexSingle.classList.add("active");
-            btnDuplexDouble.classList.remove("active");            
-            if (typeof schedulePreview === "function") schedulePreview();
+            btnDuplexDouble.classList.remove("active");
+            schedulePreview();
         });
         btnDuplexDouble.addEventListener("click", () => {
             isDuplex = true;
             btnDuplexDouble.classList.add("active");
             btnDuplexSingle.classList.remove("active");
-            if (typeof schedulePreview === "function") schedulePreview();
+            schedulePreview();
         });
 
-        // Kağıt Boyutu toggles
         btnPaperA4.addEventListener("click", () => {
             selectedPaperSize = "A4";
             btnPaperA4.classList.add("active");
@@ -2383,7 +2430,6 @@
             schedulePreview();
         });
 
-        // Yönlendirme toggles
         btnOrientAuto.addEventListener("click", () => {
             selectedOrientation = "auto";
             btnOrientAuto.classList.add("active");
@@ -2406,7 +2452,6 @@
             schedulePreview();
         });
 
-        // Handout N-up toggles
         btnNup1.addEventListener("click", () => {
             selectedNup = 1;
             btnNup1.classList.add("active");
@@ -2429,49 +2474,43 @@
             schedulePreview();
         });
 
-        pageRangeInput.addEventListener("input", () => {
-            syncPageRangeQuickBar();
-            schedulePreview();
-        });
-
-        const updatePreview = schedulePreview;
-        window.updatePreview = schedulePreview;
-
-        // =========================================================================
-        // Sayfa Aralığı Doğrulama (all, odd, even ve sayısal aralıklar)
-        // =========================================================================
-        const rangePresetBtns = document.querySelectorAll(".btn-range-preset");
-
-        function isValidPageRange(val) {
-            const clean = String(val || "").trim().toLowerCase();
-            if (!clean || clean === "all" || clean === "odd" || clean === "even") return true;
-            return /^\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*$/.test(clean);
+        function validatePageRange(val) {
+            if (!val || val.trim().toLowerCase() === "all" || val.trim().toLowerCase() === "odd" || val.trim().toLowerCase() === "even") {
+                return true;
+            }
+            const clean = val.replace(/\s+/g, "");
+            return /^(\d+(-\d+)?)(,\d+(-\d+)?)*$/.test(clean);
         }
 
         function syncPageRangeQuickBar() {
-            const val = (pageRangeInput.value || "").trim().toLowerCase() || "all";
-            if (isValidPageRange(val)) {
+            const val = (pageRangeInput.value || "").trim().toLowerCase();
+            const valid = validatePageRange(val);
+            if (valid) {
                 pageRangeInput.classList.remove("input-invalid");
             } else {
                 pageRangeInput.classList.add("input-invalid");
             }
-            rangePresetBtns.forEach(btn => {
+            document.querySelectorAll(".btn-range-preset").forEach(btn => {
                 if (btn.dataset.range === val) btn.classList.add("active");
                 else btn.classList.remove("active");
             });
         }
 
-        rangePresetBtns.forEach(btn => {
+        pageRangeInput.addEventListener("input", () => {
+            syncPageRangeQuickBar();
+            schedulePreview();
+        });
+
+        document.querySelectorAll(".btn-range-preset").forEach(btn => {
             btn.addEventListener("click", () => {
-                const targetRange = btn.dataset.range || "all";
-                pageRangeInput.value = targetRange;
+                pageRangeInput.value = btn.dataset.range;
                 syncPageRangeQuickBar();
                 schedulePreview();
             });
         });
 
         // =========================================================================
-        // Doğal Dil Baskı Terminali (NLP Print Console -> POST /api/smart/nlp-parse)
+        // NLP Akıllı Asistan Console (Natural Language Print Parser)
         // =========================================================================
         const nlpCommandInput = document.getElementById("nlp-command-input");
         const btnNlpApply = document.getElementById("btn-nlp-apply");
@@ -2530,17 +2569,17 @@
             }
 
             // Build status badge feedback
-            const colorLabel = isColor ? "RENKLİ" : "S/B";
-            const duplexLabel = isDuplex ? "ÇİFT YÜZ" : "TEK YÜZ";
+            const colorLabel = isColor ? "Renkli" : "S/B";
+            const duplexLabel = isDuplex ? "Çift Yüz" : "Tek Yüz";
             const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
-            let rangeLabel = rangeVal.toUpperCase();
-            if (rangeVal === "all") rangeLabel = "TÜMÜ (ALL)";
-            else if (rangeVal === "odd") rangeLabel = "TEK (ODD)";
-            else if (rangeVal === "even") rangeLabel = "ÇİFT (EVEN)";
+            let rangeLabel = rangeVal;
+            if (rangeVal === "all") rangeLabel = "Tümü";
+            else if (rangeVal === "odd") rangeLabel = "Tek Sayfalar";
+            else if (rangeVal === "even") rangeLabel = "Çift Sayfalar";
 
-            let orientLabel = "OTOMATİK";
-            if (selectedOrientation === "portrait") orientLabel = "DİKEY";
-            else if (selectedOrientation === "landscape") orientLabel = "YATAY";
+            let orientLabel = "Otomatik";
+            if (selectedOrientation === "portrait") orientLabel = "Dikey";
+            else if (selectedOrientation === "landscape") orientLabel = "Yatay";
 
             const src = String(data.source || "fallback").toLowerCase();
             if (nlpEngineBadge) {
@@ -2549,7 +2588,7 @@
 
             if (nlpStatusBadge) {
                 nlpStatusBadge.classList.remove("error");
-                nlpStatusBadge.textContent = `${copies} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel}`;
+                nlpStatusBadge.textContent = `${copies} kopya • ${colorLabel} • ${duplexLabel} • Sayfa: ${rangeLabel} • ${orientLabel}`;
                 nlpStatusBadge.style.display = "block";
             }
 
@@ -2561,7 +2600,7 @@
             if (!promptText) {
                 if (nlpStatusBadge) {
                     nlpStatusBadge.classList.add("error");
-                    nlpStatusBadge.textContent = "HATA: LÜTFEN BİR BASKI KOMUTU YAZIN";
+                    nlpStatusBadge.textContent = "Lütfen bir baskı komutu yazın.";
                     nlpStatusBadge.style.display = "block";
                 }
                 return;
@@ -2569,7 +2608,7 @@
 
             if (btnNlpApply) {
                 btnNlpApply.disabled = true;
-                btnNlpApply.textContent = "İŞLENİYOR...";
+                btnNlpApply.textContent = "İşleniyor...";
             }
 
             try {
@@ -2589,13 +2628,13 @@
             } catch (err) {
                 if (nlpStatusBadge) {
                     nlpStatusBadge.classList.add("error");
-                    nlpStatusBadge.textContent = `KOMUT HATASI: ${err.message}`;
+                    nlpStatusBadge.textContent = `Komut Hatası: ${err.message}`;
                     nlpStatusBadge.style.display = "block";
                 }
             } finally {
                 if (btnNlpApply) {
                     btnNlpApply.disabled = false;
-                    btnNlpApply.textContent = "UYGULA [ENTER]";
+                    btnNlpApply.textContent = "Uygula";
                 }
             }
         }
@@ -2674,7 +2713,7 @@
             selectedRotation = 0;
             selectedCropBox = null;
             if (rotateAngleBadge) rotateAngleBadge.textContent = "0°";
-            if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+            if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
             if (camscannerPanel) camscannerPanel.style.display = "none";
             if (filterButtons) {
                 filterButtons.forEach(b => {
@@ -2796,7 +2835,7 @@
                 if (cropSliderB) cropSliderB.value = 0;
                 updateCropOverlayUI();
                 selectedCropBox = null;
-                if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+                if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
                 if (cropModal) cropModal.style.display = "none";
                 schedulePreview();
             });
@@ -2811,22 +2850,22 @@
 
                 if (l === 0 && t === 0 && r === 1.0 && b === 1.0) {
                     selectedCropBox = null;
-                    if (cropStatusBadge) cropStatusBadge.textContent = "TAM";
+                    if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
                 } else {
                     selectedCropBox = [l, t, r, b];
-                    if (cropStatusBadge) cropStatusBadge.textContent = "KIRPILDI";
+                    if (cropStatusBadge) cropStatusBadge.textContent = "Kırpıldı";
                 }
                 if (cropModal) cropModal.style.display = "none";
                 schedulePreview();
             });
         }
 
-        // Gönderim Akışı (Otomatik Token + PoW + Upload)
+        // Kasaya Gönder (Belge Kuyruğuna İlet)
         btnSubmit.addEventListener("click", async () => {
             if (!selectedFiles || selectedFiles.length === 0) return;
 
             progressModal.style.display = "flex";
-            modalStatus.textContent = "BAĞLANTI KURULUYOR...";
+            modalStatus.textContent = "Bağlantı kuruluyor...";
             modalSub.textContent = "Güvenlik kontrolü yapılıyor, lütfen bekleyin...";
 
             try {
@@ -2846,7 +2885,7 @@
                 const nonce = await solvePoWAsync(chalData.challenge, chalData.difficulty || 16);
 
                 // 3. Belgeyi kuyruğa yükle
-                modalStatus.textContent = "BELGE GÖNDERİLİYOR...";
+                modalStatus.textContent = "Belge gönderiliyor...";
                 modalSub.textContent = selectedFiles.length > 1
                     ? `${selectedFiles.length} dosya güvenli aktarılıyor`
                     : "Güvenli aktarım yapılıyor";
