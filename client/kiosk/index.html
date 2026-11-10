@@ -8,6 +8,23 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* Spool Table Grid Alignment and Anti-Overlap Protection */
+        .spool-table-header,
+        .spool-row {
+            grid-template-columns: 52px 84px 1fr 95px 120px 540px;
+            gap: 0.75rem;
+            min-width: 980px;
+        }
+        .spool-price-cell {
+            white-space: nowrap;
+            min-width: 0;
+        }
+        .spool-actions-cell {
+            min-width: 0;
+            flex-wrap: nowrap;
+        }
+    </style>
 </head>
 <body>
     <!-- TOP TELEMETRY BAR -->
