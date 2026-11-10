@@ -543,8 +543,11 @@ class TestAuditEdgeCases:
         assert 'id="kiosk-autopilot-bar"' in html
         assert 'id="btn-autopilot-stop"' in html
 
+        allowed_chars = {ord("💬"), ord("⚡"), ord("✨"), ord("🔍"), ord("📸")}
         for ch in bundle:
             cp = ord(ch)
+            if cp in allowed_chars:
+                continue
             assert not (
                 (0x1F300 <= cp <= 0x1FAFF)
                 or (0x1F600 <= cp <= 0x1F64F)

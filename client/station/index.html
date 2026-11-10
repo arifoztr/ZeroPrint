@@ -1641,7 +1641,7 @@
                     <div id="camscanner-panel" class="camscanner-box" style="display: none;">
                         <div class="camscanner-header">
                             <div class="camscanner-badge">
-                                <span>[OPTİK] CAMSCANNER &amp; BELGE FİLTRESİ</span>
+                                <span>📸 Belge Filtresi &amp; Netleştirme</span>
                             </div>
                             <span class="camscanner-status">FOTOĞRAF BELGESİ ALGILANDI</span>
                         </div>
@@ -1676,12 +1676,12 @@
                     <!-- Doğal Dil Baskı Terminali (NLP Print Console) -->
                     <div id="nlp-terminal-panel" class="nlp-terminal-box">
                         <div class="nlp-terminal-header">
-                            <span class="nlp-terminal-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
-                            <span id="nlp-engine-badge" class="nlp-engine-tag">[AI // KURAL MOTORU]</span>
+                            <span class="nlp-terminal-title">💬 Akıllı Baskı Asistanı (Yazıyla Ayarla)</span>
+                            <span id="nlp-engine-badge" class="nlp-engine-tag">✨ Akıllı Asistan</span>
                         </div>
                         <div class="nlp-input-row">
                             <div class="nlp-input-wrap">
-                                <span class="nlp-prompt-prefix">&gt;_</span>
+                                <span class="nlp-prompt-prefix">💬 </span>
                                 <input type="text" id="nlp-command-input" class="nlp-command-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
                             </div>
                             <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">UYGULA [ENTER]</button>
@@ -1711,14 +1711,14 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>SAYFA ARALIĞI</span>
+                                <span>SAYFA SEÇİMİ (Tümü, Tek, Çift veya Özel)</span>
                                 <span>[all / odd / even / 1-5]</span>
                             </label>
-                            <input type="text" id="page-range-input" class="input-text" value="all" placeholder="all, odd, even veya 1-5">
+                            <input type="text" id="page-range-input" class="input-text" value="all" placeholder="Örn: 1-5 veya 3, 7-10">
                             <div class="page-range-quick-bar">
-                                <button type="button" class="btn-range-preset active" data-range="all">TÜMÜ [all]</button>
-                                <button type="button" class="btn-range-preset" data-range="odd">TEK [odd]</button>
-                                <button type="button" class="btn-range-preset" data-range="even">ÇİFT [even]</button>
+                                <button type="button" class="btn-range-preset active" data-range="all">Tüm Sayfalar</button>
+                                <button type="button" class="btn-range-preset" data-range="odd">Tek Sayfalar (1, 3, 5...)</button>
+                                <button type="button" class="btn-range-preset" data-range="even">Çift Sayfalar (2, 4, 6...)</button>
                             </div>
                         </div>
 
@@ -1765,7 +1765,7 @@
 
                         <div class="form-group">
                             <label class="form-label">
-                                <span>1 KAĞIDA SAYFA (HANDOUT)</span>
+                                <span>Sayfa Birleştirme (Slayt / Not Modu)</span>
                             </label>
                             <div class="toggle-group cols-3">
                                 <button type="button" class="toggle-btn active" id="btn-nup-1">1 Sayfa</button>
@@ -1779,7 +1779,7 @@
                     <div id="preview-section" class="preview-section">
                         <div class="preview-header">
                             <div class="preview-title-wrap">
-                                <span class="preview-title">BASKI ÖNİZLEME &amp; YAPRAK ANALİZİ</span>
+                                <span class="preview-title">Baskı Önizleme ve Sayfa Sayısı</span>
                                 <span id="preview-summary-badge" class="preview-summary-badge">ANALİZ EDİLİYOR...</span>
                             </div>
                             <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">[YENİLE]</button>
@@ -1831,7 +1831,7 @@
         <div class="modal-content">
             <span class="modal-header-tag">GÜVENLİ AKTARIM</span>
             <div class="spinner-bar"></div>
-            <div id="modal-status" class="modal-status">GÜVENLİK DOĞRULAMASI...</div>
+            <div id="modal-status" class="modal-status">Belgeniz Hazırlanıyor...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
         </div>
     </div>
@@ -1850,7 +1850,7 @@
         <div class="crop-modal-content">
             <div class="crop-modal-header">
                 <div class="crop-title-wrap">
-                    <span class="crop-code">CAMSCANNER // CROP ENGINE</span>
+                    <span class="crop-code">Belge Kenar &amp; Kırpma Aracı</span>
                     <h3 class="crop-title">Belge Kenar &amp; Köşe Kırpma</h3>
                 </div>
                 <button type="button" id="btn-crop-close" class="crop-close-btn">&times;</button>
@@ -2543,14 +2543,13 @@
             else if (selectedOrientation === "landscape") orientLabel = "YATAY";
 
             const src = String(data.source || "fallback").toLowerCase();
-            const engineLabel = src === "ollama" ? "OLLAMA AI" : "YEREL MOTOR";
             if (nlpEngineBadge) {
-                nlpEngineBadge.textContent = `[${engineLabel}]`;
+                nlpEngineBadge.textContent = "✨ Akıllı Asistan";
             }
 
             if (nlpStatusBadge) {
                 nlpStatusBadge.classList.remove("error");
-                nlpStatusBadge.textContent = `${copies} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel} [${engineLabel}]`;
+                nlpStatusBadge.textContent = `${copies} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel}`;
                 nlpStatusBadge.style.display = "block";
             }
 
@@ -2666,7 +2665,7 @@
                 nlpStatusBadge.textContent = "";
                 nlpStatusBadge.classList.remove("error");
             }
-            if (nlpEngineBadge) nlpEngineBadge.textContent = "[AI // KURAL MOTORU]";
+            if (nlpEngineBadge) nlpEngineBadge.textContent = "✨ Akıllı Asistan";
             btnSubmit.disabled = true;
 
             // CamScanner Sıfırla

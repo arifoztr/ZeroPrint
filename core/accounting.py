@@ -227,7 +227,7 @@ class AccountingStore:
                     "-" * 40,
                     f"TOPLAM CİRO             : {total_revenue:.2f} TL",
                     "=" * 40,
-                    "[SIFIR-İZ GÜVENLİK ONAYLI - RAM-ONLY]",
+                    "[GÜVENLİ VE SIFIR-İZLİ BASKI SİSTEMİ]",
                     "=" * 40,
                 ]
             )

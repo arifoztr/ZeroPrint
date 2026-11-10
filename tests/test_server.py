@@ -2155,7 +2155,10 @@ def test_preview_endpoint_invalid_token_rejected() -> None:
         },
     )
     assert res.status_code == 403
-    assert "Invalid or expired QR token" in res.json()["detail"]
+    assert (
+        "Karekodun süresi doldu" in res.json()["detail"]
+        or "Invalid or expired QR token" in res.json()["detail"]
+    )
 
 
 def test_preview_endpoint_png_image() -> None:

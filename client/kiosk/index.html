@@ -69,18 +69,18 @@
             </div>
 
             <!-- Sarf Malzeme & Telemetri Göstergesi -->
-            <div class="telemetry-cell" id="suppliesTelemetryCell" title="Sarf Malzeme &amp; Telemetri (Tıklayarak İkmal Modalı Aç)">
-                <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Spooler Alarmları">
-                    <span class="supplies-widget-title">[SARF]</span>
+            <div class="telemetry-cell" id="suppliesTelemetryCell" title="Kâğıt/Toner Durumu">
+                <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Yazıcı Uyarıları">
+                    <span class="supplies-widget-title">[Kâğıt &amp; Toner]</span>
                     <span class="supply-item-chip" id="hdrSupplyPaper" title="Kâğıt Kaseti">KAĞIT <span id="hdrSupplyPaperPct">--%</span></span>
                     <span class="supply-item-chip" id="hdrSupplyMono" title="Siyah/Beyaz Toner">S/B <span id="hdrSupplyMonoPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">CMY <span id="hdrSupplyColorPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">RENK <span id="hdrSupplyColorPct">--%</span></span>
                     <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">[!] DİKKAT</span>
                 </button>
             </div>
 
             <!-- Unit Price Matrix -->
-            <div class="telemetry-cell" title="Sayfa başı birim fiyat matrisi (Otomatik kaydedilir)">
+            <div class="telemetry-cell" title="Sayfa Başı Birim Fiyatlar (Otomatik kaydedilir)">
                 <div class="price-matrix">
                     <div class="price-field">
                         <label for="priceBwInput">S/B ₺</label>
@@ -206,7 +206,7 @@
                         <span id="statPrinted" class="counter-value printed">0</span>
                     </div>
                     <div class="counter-module">
-                        <span class="counter-label">SİLİNEN / TAMAMLANAN</span>
+                        <span class="counter-label">Tamamlanan İşler</span>
                         <span id="statWiped" class="counter-value wiped">0</span>
                     </div>
                 </div>
@@ -265,19 +265,19 @@
                 <!-- Operatör Doğal Dil Baskı Terminali (Operator NLP Command Bar) -->
                 <div id="nlp-terminal-panel" class="kiosk-nlp-console">
                     <div class="kiosk-nlp-top">
-                        <span class="kiosk-nlp-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
+                        <span class="kiosk-nlp-title">💬 Akıllı Baskı Asistanı (Yazıyla Ayarla)</span>
                         <div class="kiosk-nlp-controls-right">
                             <label for="nlp-target-job-select" class="printer-label">HEDEF İŞ:</label>
                             <select id="nlp-target-job-select" class="hw-select kiosk-nlp-target-select">
                                 <option value="AUTO">AKTİF İŞ (KUYRUK BAŞI)</option>
                             </select>
-                            <span id="nlp-engine-badge" class="tech-spec-tag">[AI // KURAL MOTORU]</span>
+                            <span id="nlp-engine-badge" class="tech-spec-tag">✨ Akıllı Asistan</span>
                         </div>
                     </div>
                     <div class="kiosk-nlp-input-row">
                         <div class="kiosk-nlp-input-wrap">
-                            <span class="kiosk-nlp-prefix">&gt;_</span>
-                            <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır // 1 saat otopilot aç // İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
+                            <span class="kiosk-nlp-prefix">💬 </span>
+                            <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır // ⚡ 1 Saat Seri Baskı Aç // İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
                         </div>
                         <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">UYGULA [ENTER]</button>
                     </div>
@@ -286,8 +286,8 @@
                             <span class="kiosk-nlp-chips-label">HIZLI KOMUT:</span>
                             <button type="button" class="nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
                             <button type="button" class="nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
-                            <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat otopilot aç</button>
-                            <button type="button" class="nlp-chip" data-prompt="Otopilotu durdur" data-nlp-cmd="Otopilotu durdur">Otopilotu durdur</button>
+                            <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">⚡ 1 Saat Seri Baskı Aç</button>
+                            <button type="button" class="nlp-chip" data-prompt="Otopilotu durdur" data-nlp-cmd="Otopilotu durdur">Seri Baskıyı Durdur</button>
                             <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" data-nlp-cmd="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
                         </div>
                         <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
@@ -299,11 +299,11 @@
                     <div class="autopilot-left-group">
                         <span id="autopilot-status-badge" class="autopilot-status-badge">
                             <span class="led-indicator" style="width:6px;height:6px;"></span>
-                            <span id="autopilot-status-text">[OTOPİLOT: AKTİF // KALAN: 60:00 // OTOMATİK BASKI DEVREDE]</span>
+                            <span id="autopilot-status-text">[SERİ BASKI MODU AKTİF // KALAN: 60:00 // OTOMATİK BASKI DEVREDE]</span>
                         </span>
                         <span id="autopilot-printed-badge" class="autopilot-count-badge">[YAZDIRILAN: <span id="autopilot-printed-count">0</span> İŞ]</span>
                     </div>
-                    <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">[OTOPİLOTU DURDUR]</button>
+                    <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">[SERİ BASKIYI DURDUR]</button>
                 </div>
 
                 <!-- Industrial Data Table Column Header -->
@@ -433,7 +433,7 @@
             <div>
                 <div class="z-section-title">
                     <span>TERMAL YAZICI FİŞ DÖKÜMÜ ÖNİZLEMESİ</span>
-                    <span style="font-size: 0.65rem; color: var(--text-muted);">ESC/POS // 40 KOLON</span>
+                    <span style="font-size: 0.65rem; color: var(--text-muted);">Termal Fiş Formatı</span>
                 </div>
                 <div class="z-receipt-box">
                     <pre id="zReceiptText" class="z-receipt-pre">Z-Raporu yükleniyor...</pre>
@@ -446,7 +446,7 @@
                     [YAZDIR] Z-RAPORU
                 </button>
                 <button type="button" id="btnExportCsv" class="btn-z-action btn-z-csv">
-                    [CSV] İNDİR
+                    [Excel / Tablo İndir]
                 </button>
                 <button type="button" id="btnZReportCancel" class="btn-z-action btn-z-close">
                     [X] KAPAT
@@ -465,8 +465,8 @@
         <div class="z-modal-card supplies-modal-card">
             <div class="z-modal-header">
                 <div class="z-header-left">
-                    <span class="z-header-code">ZEROPRINT SPOOLER // SARF MALZEME &amp; TELEMETRİ</span>
-                    <h2 class="z-header-title">SARF MALZEME İKMAL &amp; TELEMETRİ</h2>
+                    <span class="z-header-code">ZEROPRINT // KÂĞIT &amp; TONER DURUMU</span>
+                    <h2 class="z-header-title">KÂĞIT &amp; TONER DURUMU</h2>
                     <span id="suppliesHeaderTime" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted);">Son Güncelleme: --:--:--</span>
                 </div>
                 <div class="z-header-right">
@@ -483,7 +483,7 @@
                 <!-- 1. Kâğıt Kaseti -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyPaper">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">[KAĞIT] KÂĞIT KASETİ (A4/A3)</span>
+                        <span class="z-stat-label">[Kâğıt] Kaset (A4/A3)</span>
                         <span id="modalPaperStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalPaperPctVal">%100.0</div>
@@ -501,7 +501,7 @@
                 <!-- 2. S/B Toner Kartuşu -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyMono">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">[MONO] S/B TONER KARTUŞU</span>
+                        <span class="z-stat-label">[Siyah Toner]</span>
                         <span id="modalMonoStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalMonoPctVal">%100.0</div>
@@ -519,7 +519,7 @@
                 <!-- 3. Renkli Toner Kartuşu -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyColor">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">[CMY] RENKLİ TONER (CMY)</span>
+                        <span class="z-stat-label">[Renkli Toner]</span>
                         <span id="modalColorStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalColorPctVal" style="color: var(--signal-orange);">%100.0</div>
@@ -538,7 +538,7 @@
             <!-- Varsa Donanım Uyarıları (Windows Spooler) -->
             <div>
                 <div class="z-section-title">
-                    <span>WINDOWS SPOOLER DONANIM VE ALARM TELEMETRİSİ</span>
+                    <span>YAZICI DONANIM VE UYARI DURUMU</span>
                     <span id="hardwareAlertsCount" style="font-size: 0.65rem; color: var(--text-muted);">0 ALARM</span>
                 </div>
                 <div id="hardwareAlertsList" class="hardware-alerts-container">
@@ -549,7 +549,7 @@
             <!-- Alt Aksiyon Çubuğu -->
             <div class="z-actions-bar">
                 <button type="button" id="btnRefillAll" class="btn-z-action" style="background-color: var(--signal-orange); border-color: var(--signal-orange); color: #000; font-weight: 700;">
-                    [İKMAL] TÜMÜNÜ YENİLE (FULL İKMAL)
+                    [Doldur] Tümünü Sıfırla (%100)
                 </button>
                 <button type="button" id="btnSuppliesCancel" class="btn-z-action btn-z-close">
                     [X] KAPAT
