@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 
 from .routes import router
 from .state import get_state
+from .tunnel import TunnelManager
 from .websocket import KioskConnectionManager
 
 logger = logging.getLogger(__name__)
@@ -52,9 +53,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 logger.error("Periodic TTL cleanup failed: %s", exc)
 
     cleanup_task = asyncio.create_task(periodic_cleanup())
+    tunnel_mgr = TunnelManager(port=8000)
+    tunnel_mgr.start(state=get_state())
+    app.state.tunnel_manager = tunnel_mgr
+
     try:
         yield
     finally:
+        tunnel_mgr.stop(state=get_state())
         stop_event.set()
         cleanup_task.cancel()
         try:

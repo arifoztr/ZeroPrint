@@ -309,11 +309,6 @@ def main() -> None:
             launch_app_browser(target_url)
         return
 
-    # Otomatik Cloudflare Tunnel yönetimini arka plan thread'i olarak başlat
-    threading.Thread(
-        target=start_cloudflare_tunnel, kwargs={"port": PORT}, daemon=True
-    ).start()
-
     # 2. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
     if silent_mode:
         run_server()

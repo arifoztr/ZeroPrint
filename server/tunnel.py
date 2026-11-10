@@ -1,0 +1,220 @@
+"""Cloudflare Quick Tunnel lifecycle manager for ZeroPrint.
+
+Provides automatic zero-configuration public HTTPS tunneling for mobile QR
+access over cellular (4.5G/5G) or isolated guest/university Wi-Fi networks.
+"""
+
+from __future__ import annotations
+
+import atexit
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from server.state import AppState
+
+logger = logging.getLogger(__name__)
+
+
+def get_base_dir() -> Path:
+    """Resolve project base directory (handles PyInstaller frozen bundles)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def find_cloudflared() -> str | None:
+    """Locate the cloudflared executable in project directories or PATH."""
+    base_dir = get_base_dir()
+    candidates = [
+        base_dir / "tools" / "cloudflared.exe",
+        base_dir / "tools" / "cloudflared",
+        base_dir / "cloudflared.exe",
+        base_dir / "cloudflared",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return str(p)
+
+    which_bin = shutil.which("cloudflared")
+    if which_bin:
+        return which_bin
+    if sys.platform == "win32":
+        which_exe = shutil.which("cloudflared.exe")
+        if which_exe:
+            return which_exe
+    return None
+
+
+def extract_trycloudflare_url(log_text: str) -> str | None:
+    """Extract trycloudflare.com HTTPS URL from cloudflared log output."""
+    if not log_text:
+        return None
+    matches = re.findall(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", log_text)
+    if matches:
+        return matches[-1]  # Return the most recent URL match
+    return None
+
+
+class TunnelManager:
+    """Manages cloudflared tunnel lifecycle and updates server state."""
+
+    def __init__(self, port: int = 8000) -> None:
+        self.port = port
+        self._proc: subprocess.Popen | None = None
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._public_url: str | None = None
+
+    @property
+    def public_url(self) -> str | None:
+        return self._public_url
+
+    def is_running(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def start(self, state: AppState | None = None) -> None:
+        """Start the tunnel manager watchdog in a daemon thread."""
+        if (
+            "pytest" in sys.modules
+            or os.environ.get("PYTEST_CURRENT_TEST")
+            or os.environ.get("ZEROPRINT_NO_TUNNEL", "").strip().lower()
+            in ("1", "true", "yes")
+        ):
+            logger.info(
+                "Tunnel skipped during automated tests or via environment variable."
+            )
+            return
+
+        bin_path = find_cloudflared()
+        if not bin_path:
+            logger.info(
+                "cloudflared executable not found. Running in local Wi-Fi mode."
+            )
+            return
+
+        if self._thread and self._thread.is_alive():
+            return
+
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._watchdog_loop,
+            args=(bin_path, state),
+            daemon=True,
+            name="CloudflareTunnelWatchdog",
+        )
+        self._thread.start()
+        atexit.register(self.stop, state=state)
+
+    def stop(self, state: AppState | None = None) -> None:
+        """Stop the cloudflared process and clear public URL."""
+        self._stop_event.set()
+        if state is not None:
+            state.public_base_url = None
+        self._public_url = None
+
+        if self._proc is not None:
+            try:
+                if self._proc.poll() is None:
+                    self._proc.terminate()
+                    try:
+                        self._proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        self._proc.kill()
+            except Exception:
+                pass
+            self._proc = None
+
+    def _watchdog_loop(self, bin_path: str, state: AppState | None) -> None:
+        """Continuously maintain the cloudflared tunnel process."""
+        tools_dir = get_base_dir() / "tools"
+        tools_dir.mkdir(parents=True, exist_ok=True)
+        log_path = tools_dir / "tunnel.log"
+
+        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+        while not self._stop_event.is_set():
+            try:
+                with open(log_path, "w", encoding="utf-8") as f:
+                    f.truncate(0)
+            except OSError:
+                pass
+
+            cmd = [
+                bin_path,
+                "tunnel",
+                "--url",
+                f"http://127.0.0.1:{self.port}",
+                "--logfile",
+                str(log_path),
+            ]
+
+            try:
+                self._proc = subprocess.Popen(cmd, creationflags=creationflags)
+                logger.info("cloudflared process started (PID: %d)", self._proc.pid)
+            except Exception as exc:
+                logger.error("Failed to start cloudflared: %s", exc)
+                time.sleep(5.0)
+                continue
+
+            # Wait for trycloudflare URL to appear in logs
+            url_found: str | None = None
+            deadline = time.monotonic() + 30.0
+            while time.monotonic() < deadline and not self._stop_event.is_set():
+                if self._proc.poll() is not None:
+                    break
+                if log_path.is_file():
+                    try:
+                        with open(
+                            log_path, "r", encoding="utf-8", errors="ignore"
+                        ) as f:
+                            content = f.read()
+                        url_found = extract_trycloudflare_url(content)
+                        if url_found:
+                            break
+                    except OSError:
+                        pass
+                time.sleep(0.4)
+
+            if url_found and not self._stop_event.is_set():
+                self._public_url = url_found
+                if state is not None:
+                    state.public_base_url = url_found
+                logger.info(
+                    "Cloudflare Tunnel active (4.5G/5G mobile QR): %s", url_found
+                )
+                print(f"  * Cloudflare Tunnel aktif: {url_found}", flush=True)
+
+                # Monitor running tunnel process
+                while not self._stop_event.is_set():
+                    if self._proc.poll() is not None:
+                        logger.warning(
+                            "cloudflared process exited unexpectedly. Restarting..."
+                        )
+                        break
+                    time.sleep(3.0)
+            else:
+                logger.warning("cloudflared tunnel URL not acquired within timeout.")
+
+            # Tunnel died or failed to acquire URL, clear stale state
+            self._public_url = None
+            if state is not None:
+                state.public_base_url = None
+
+            if self._proc and self._proc.poll() is None:
+                try:
+                    self._proc.terminate()
+                    self._proc.wait(timeout=2.0)
+                except Exception:
+                    pass
+
+            if not self._stop_event.is_set():
+                time.sleep(3.0)
