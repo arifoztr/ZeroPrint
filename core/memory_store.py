@@ -184,6 +184,66 @@ class EphemeralMemoryStore:
                     return job
             return None
 
+    def update_job_settings(
+        self,
+        job_id: str,
+        *,
+        copies: int | None = None,
+        color: bool | None = None,
+        duplex: bool | None = None,
+        page_range: str | None = None,
+        orientation: str | None = None,
+        paper_size: str | None = None,
+        nup: int | None = None,
+        color_pages: int | None = None,
+        bw_pages: int | None = None,
+        total_faces: int | None = None,
+    ) -> PrintJob | None:
+        """
+        Updates print settings of an active queued job in volatile RAM.
+
+        Args:
+            job_id: Unique identifier of the target job.
+            copies: Updated copy count (1..99).
+            color: Updated color print flag.
+            duplex: Updated double-sided print flag.
+            page_range: Updated page range specification ('all', 'odd', 'even', '1-5', etc.).
+            orientation: Updated page orientation ('auto', 'portrait', 'landscape').
+            paper_size: Updated paper size ('A4', 'A3').
+            nup: Updated handout pages per sheet (1, 2, 4).
+            color_pages: Recalculated color sheet count.
+            bw_pages: Recalculated black & white sheet count.
+            total_faces: Recalculated total faces count.
+
+        Returns:
+            The updated PrintJob instance if found, or None if not found.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return None
+            if copies is not None:
+                job.copies = max(1, min(99, int(copies)))
+            if color is not None:
+                job.color = bool(color)
+            if duplex is not None:
+                job.duplex = bool(duplex)
+            if page_range is not None:
+                job.page_range = str(page_range).strip() or "all"
+            if orientation is not None:
+                job.orientation = str(orientation).strip().lower() or "auto"
+            if paper_size is not None:
+                job.paper_size = str(paper_size).strip().upper() or "A4"
+            if nup is not None:
+                job.nup = int(nup)
+            if color_pages is not None:
+                job.color_pages = int(color_pages)
+            if bw_pages is not None:
+                job.bw_pages = int(bw_pages)
+            if total_faces is not None:
+                job.total_faces = int(total_faces)
+            return job
+
     def set_job_vip(self, job_id: str, is_vip: bool = True) -> bool:
         """
         Marks or unmarks a job as VIP, prioritizing VIP jobs at the top of the queue.

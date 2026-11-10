@@ -719,6 +719,211 @@
             letter-spacing: 0.05em;
         }
 
+        /* Operator NLP Command Terminal Bar (Kiosk Spooler Console) */
+        .kiosk-nlp-console {
+            background-color: #111317;
+            border-bottom: 1px solid var(--border-grid);
+            border-left: 3px solid var(--signal-orange);
+            padding: 0.75rem 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+
+        .kiosk-nlp-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .kiosk-nlp-title {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--signal-orange);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .kiosk-nlp-controls-right {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .kiosk-nlp-target-select {
+            min-width: 210px;
+            max-width: 300px;
+            height: 28px;
+            border-color: var(--signal-orange);
+            color: var(--paper-white);
+            font-weight: 600;
+        }
+
+        .kiosk-nlp-input-row {
+            display: flex;
+            align-items: stretch;
+            gap: 0.5rem;
+            width: 100%;
+        }
+
+        .kiosk-nlp-input-wrap {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            background-color: var(--bg-base);
+            border: 1px solid var(--border-grid);
+            padding: 0 0.75rem;
+            min-width: 0;
+            transition: border-color 0.15s;
+        }
+
+        .kiosk-nlp-input-wrap:focus-within {
+            border-color: var(--signal-orange);
+        }
+
+        .kiosk-nlp-prefix {
+            font-family: var(--font-mono);
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--signal-orange);
+            margin-right: 0.55rem;
+            user-select: none;
+            flex-shrink: 0;
+        }
+
+        .kiosk-nlp-input {
+            width: 100%;
+            height: 36px;
+            background: transparent;
+            border: none;
+            color: var(--paper-white);
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            outline: none;
+            min-width: 0;
+        }
+
+        .kiosk-nlp-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-kiosk-nlp-apply {
+            height: 38px;
+            padding: 0 1.1rem;
+            background-color: var(--signal-orange);
+            color: #000000;
+            border: 1px solid var(--signal-orange);
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .btn-kiosk-nlp-apply:hover:not(:disabled) {
+            background-color: #FF7733;
+        }
+
+        .btn-kiosk-nlp-apply:disabled {
+            opacity: 0.5;
+            cursor: wait;
+        }
+
+        .kiosk-nlp-bottom {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .kiosk-nlp-chips {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            flex-wrap: wrap;
+        }
+
+        .kiosk-nlp-chips-label {
+            font-family: var(--font-mono);
+            font-size: 0.64rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .nlp-chip {
+            background-color: #181B20;
+            border: 1px solid var(--border-grid);
+            color: var(--text-secondary);
+            padding: 0.18rem 0.45rem;
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            cursor: pointer;
+            transition: border-color 0.15s, color 0.15s;
+        }
+
+        .nlp-chip:hover {
+            border-color: var(--signal-orange);
+            color: var(--paper-white);
+        }
+
+        .kiosk-nlp-status {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 0.35rem 0.65rem;
+            background-color: var(--phosphor-green-dim);
+            border: 1px solid var(--phosphor-green);
+            color: var(--phosphor-green);
+            letter-spacing: 0.04em;
+        }
+
+        .kiosk-nlp-status.visible {
+            display: block !important;
+        }
+
+        .kiosk-nlp-status.error {
+            background-color: var(--signal-red-dim);
+            border-color: var(--signal-red);
+            color: var(--signal-red);
+        }
+
+        .spool-row.nlp-target-selected {
+            border-left: 3px solid var(--signal-orange);
+            background-color: rgba(255, 85, 0, 0.05);
+        }
+
+        .btn-nlp-target {
+            height: 36px;
+            padding: 0 0.55rem;
+            background-color: var(--bg-input);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-grid);
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .btn-nlp-target:hover,
+        .btn-nlp-target.active {
+            border-color: var(--signal-orange);
+            color: var(--signal-orange);
+            background-color: var(--signal-orange-dim);
+        }
+
         /* Spooler Column Headers */
         .spool-table-header {
             display: grid;
@@ -1787,7 +1992,7 @@
             <!-- Kasa & Z-Raporu Butonu -->
             <div class="telemetry-cell">
                 <button type="button" id="btnZReport" class="hw-btn" style="background: var(--signal-orange-dim); border-color: var(--signal-orange); color: var(--signal-orange); font-weight:700;" title="Gün sonu Z-Raporu, ciro ve detaylı fiş çıktısı">
-                    📊 Z-RAPORU
+                    [Z-RAPORU]
                 </button>
             </div>
 
@@ -1795,10 +2000,10 @@
             <div class="telemetry-cell" id="suppliesTelemetryCell" title="Sarf Malzeme &amp; Telemetri (Tıklayarak İkmal Modalı Aç)">
                 <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Spooler Alarmları">
                     <span class="supplies-widget-title">[SARF]</span>
-                    <span class="supply-item-chip" id="hdrSupplyPaper" title="Kâğıt Kaseti">📄 <span id="hdrSupplyPaperPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyMono" title="Siyah/Beyaz Toner">🔲 <span id="hdrSupplyMonoPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">🎨 <span id="hdrSupplyColorPct">--%</span></span>
-                    <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">⚠️ DİKKAT</span>
+                    <span class="supply-item-chip" id="hdrSupplyPaper" title="Kâğıt Kaseti">KAĞIT <span id="hdrSupplyPaperPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyMono" title="Siyah/Beyaz Toner">S/B <span id="hdrSupplyMonoPct">--%</span></span>
+                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">CMY <span id="hdrSupplyColorPct">--%</span></span>
+                    <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">[!] DİKKAT</span>
                 </button>
             </div>
 
@@ -1977,6 +2182,37 @@
                 </div>
             </div>
 
+            <!-- Operatör Doğal Dil Baskı Terminali (Operator NLP Command Bar) -->
+            <div id="nlp-terminal-panel" class="kiosk-nlp-console">
+                <div class="kiosk-nlp-top">
+                    <span class="kiosk-nlp-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
+                    <div class="kiosk-nlp-controls-right">
+                        <label for="nlp-target-job-select" class="printer-label">HEDEF İŞ:</label>
+                        <select id="nlp-target-job-select" class="hw-select kiosk-nlp-target-select">
+                            <option value="AUTO">AKTİF İŞ (KUYRUK BAŞI)</option>
+                        </select>
+                        <span id="nlp-engine-badge" class="tech-spec-tag">[AI // KURAL MOTORU]</span>
+                    </div>
+                </div>
+                <div class="kiosk-nlp-input-row">
+                    <div class="kiosk-nlp-input-wrap">
+                        <span class="kiosk-nlp-prefix">&gt;_</span>
+                        <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
+                    </div>
+                    <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">UYGULA [ENTER]</button>
+                </div>
+                <div class="kiosk-nlp-bottom">
+                    <div class="kiosk-nlp-chips">
+                        <span class="kiosk-nlp-chips-label">HIZLI KOMUT:</span>
+                        <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
+                        <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz yatay</button>
+                        <button type="button" class="nlp-chip" data-prompt="Çift sayfaları siyah-beyaz arkalı önlü dikey al">Çift sayfalar S/B çift yüz dikey</button>
+                        <button type="button" class="nlp-chip" data-prompt="Tümünü siyah-beyaz tek yüz 1 kopya al">Tümü S/B tek yüz 1 kopya</button>
+                    </div>
+                    <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
+                </div>
+            </div>
+
             <!-- Industrial Data Table Column Header -->
             <div class="spool-table-header">
                 <div class="col-center">SIRA</div>
@@ -2091,13 +2327,13 @@
             <!-- Alt Aksiyon Butonları -->
             <div class="z-actions-bar">
                 <button type="button" id="btnPrintZReport" class="btn-z-action btn-z-print">
-                    🖨️ Z-RAPORU YAZDIR
+                    [YAZDIR] Z-RAPORU
                 </button>
                 <button type="button" id="btnExportCsv" class="btn-z-action btn-z-csv">
-                    📥 CSV İNDİR
+                    [CSV] İNDİR
                 </button>
                 <button type="button" id="btnZReportCancel" class="btn-z-action btn-z-close">
-                    ✖️ KAPAT
+                    [X] KAPAT
                 </button>
             </div>
         </div>
@@ -2131,7 +2367,7 @@
                 <!-- 1. Kâğıt Kaseti -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyPaper">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">📄 KÂĞIT KASETİ (A4/A3)</span>
+                        <span class="z-stat-label">[KAĞIT] KÂĞIT KASETİ (A4/A3)</span>
                         <span id="modalPaperStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalPaperPctVal">%100.0</div>
@@ -2141,7 +2377,7 @@
                     </div>
                     <div style="margin-top: 0.85rem;">
                         <button type="button" id="btnRefillPaper" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            📄 KÂĞIT EKLE (+500)
+                            [+] KÂĞIT EKLE (+500)
                         </button>
                     </div>
                 </div>
@@ -2149,7 +2385,7 @@
                 <!-- 2. S/B Toner Kartuşu -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyMono">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">🔲 S/B TONER KARTUŞU</span>
+                        <span class="z-stat-label">[MONO] S/B TONER KARTUŞU</span>
                         <span id="modalMonoStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalMonoPctVal">%100.0</div>
@@ -2159,7 +2395,7 @@
                     </div>
                     <div style="margin-top: 0.85rem;">
                         <button type="button" id="btnRefillMono" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            🔲 S/B TONER YENİLENDİ
+                            [+] S/B TONER YENİLENDİ
                         </button>
                     </div>
                 </div>
@@ -2167,7 +2403,7 @@
                 <!-- 3. Renkli Toner Kartuşu -->
                 <div class="z-stat-card supply-gauge-card" id="cardSupplyColor">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">🎨 RENKLİ TONER (CMY)</span>
+                        <span class="z-stat-label">[CMY] RENKLİ TONER (CMY)</span>
                         <span id="modalColorStatusBadge" class="tech-spec-tag status-ok">NORMAL</span>
                     </div>
                     <div class="z-stat-val" id="modalColorPctVal" style="color: var(--signal-orange);">%100.0</div>
@@ -2177,7 +2413,7 @@
                     </div>
                     <div style="margin-top: 0.85rem;">
                         <button type="button" id="btnRefillColor" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            🎨 RENKLİ TONER YENİLENDİ
+                            [+] RENKLİ TONER YENİLENDİ
                         </button>
                     </div>
                 </div>
@@ -2197,10 +2433,10 @@
             <!-- Alt Aksiyon Çubuğu -->
             <div class="z-actions-bar">
                 <button type="button" id="btnRefillAll" class="btn-z-action" style="background-color: var(--signal-orange); border-color: var(--signal-orange); color: #000; font-weight: 700;">
-                    🔄 TÜMÜNÜ YENİLE (FULL İKMAL)
+                    [İKMAL] TÜMÜNÜ YENİLE (FULL İKMAL)
                 </button>
                 <button type="button" id="btnSuppliesCancel" class="btn-z-action btn-z-close">
-                    ✖️ KAPAT
+                    [X] KAPAT
                 </button>
             </div>
         </div>
@@ -2283,6 +2519,15 @@
         const btnRefillColor = document.getElementById("btnRefillColor");
         const btnRefillAll = document.getElementById("btnRefillAll");
 
+        // Operator NLP Command Console Elements
+        const nlpTargetJobSelect = document.getElementById("nlp-target-job-select");
+        const nlpCommandInput = document.getElementById("nlp-command-input");
+        const btnNlpApply = document.getElementById("btn-nlp-apply");
+        const nlpStatusBadge = document.getElementById("nlp-status-badge");
+        const nlpEngineBadge = document.getElementById("nlp-engine-badge");
+        const nlpChips = document.querySelectorAll("#nlp-terminal-panel .nlp-chip");
+
+        let selectedNlpJobId = "AUTO";
         let draggedJobId = null;
 
         // =========================================================================
@@ -2643,10 +2888,58 @@
             }
         }
 
+        function syncNlpTargetSelector(jobsList) {
+            if (!nlpTargetJobSelect) return;
+            const currentVal = selectedNlpJobId || nlpTargetJobSelect.value || "AUTO";
+            nlpTargetJobSelect.innerHTML = "";
+
+            const autoOpt = document.createElement("option");
+            autoOpt.value = "AUTO";
+            if (Array.isArray(jobsList) && jobsList.length > 0) {
+                const topJob = jobsList[0];
+                autoOpt.textContent = `OTOMATİK (SIRADAKİ: ${topJob.tag || "#---"} — ${topJob.filename || "belge.pdf"})`;
+            } else {
+                autoOpt.textContent = "OTOMATİK (SIRADAKİ AKTİF İŞ)";
+            }
+            nlpTargetJobSelect.appendChild(autoOpt);
+
+            if (Array.isArray(jobsList)) {
+                jobsList.forEach(j => {
+                    const opt = document.createElement("option");
+                    opt.value = j.job_id;
+                    const pagesInfo = j.pages ? ` [${j.pages} SYF]` : "";
+                    opt.textContent = `${j.tag || "#---"} — ${j.filename || "belge.pdf"}${pagesInfo}`;
+                    nlpTargetJobSelect.appendChild(opt);
+                });
+            }
+
+            const exists = currentVal !== "AUTO" && Array.isArray(jobsList) && jobsList.some(j => String(j.job_id) === String(currentVal));
+            selectedNlpJobId = exists ? currentVal : "AUTO";
+            nlpTargetJobSelect.value = selectedNlpJobId;
+        }
+
+        function selectNlpTargetJob(jobId, focusInput = true) {
+            selectedNlpJobId = jobId || "AUTO";
+            if (nlpTargetJobSelect) {
+                nlpTargetJobSelect.value = selectedNlpJobId;
+            }
+            document.querySelectorAll(".spool-row").forEach(r => {
+                const rId = r.getAttribute("data-job-id");
+                const isSelected = selectedNlpJobId !== "AUTO" && String(rId) === String(selectedNlpJobId);
+                r.classList.toggle("nlp-target-selected", isSelected);
+                const btn = r.querySelector(".btn-nlp-target");
+                if (btn) btn.classList.toggle("active", isSelected);
+            });
+            if (focusInput && nlpCommandInput) {
+                nlpCommandInput.focus();
+            }
+        }
+
         function renderQueue(jobs) {
             cachedJobs = Array.isArray(jobs) ? jobs : [];
             queueCountBadge.textContent = `${cachedJobs.length} İŞ`;
             if (queueBadge) queueBadge.textContent = `${cachedJobs.length} İş`;
+            syncNlpTargetSelector(cachedJobs);
 
             if (cachedJobs.length === 0) {
                 emptyState.style.display = "flex";
@@ -2662,8 +2955,9 @@
             const idlePrinterName = findIdlePrinter(availablePrinters);
 
             cachedJobs.forEach(job => {
+                const isNlpTargeted = selectedNlpJobId !== "AUTO" && String(selectedNlpJobId) === String(job.job_id);
                 const row = document.createElement("div");
-                row.className = `spool-row ${job.is_vip ? "vip-row" : ""}`;
+                row.className = `spool-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
                 row.id = `job-${escapeHtml(job.job_id)}`;
                 row.setAttribute("data-job-id", job.job_id);
                 row.setAttribute("draggable", "true");
@@ -2772,7 +3066,7 @@
                     <div class="spool-doc-cell">
                         <div class="spool-title-line">
                             <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
-                            ${job.is_vip ? '<span class="vip-badge">[ ⭐ VIP ÖNCELİKLİ ]</span>' : ''}
+                            ${job.is_vip ? '<span class="vip-badge">[ * VIP ÖNCELİKLİ ]</span>' : ''}
                         </div>
                         <div class="spool-specs-bar">
                             <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
@@ -2793,8 +3087,11 @@
                         <span class="pos-formula">${formulaHtml}</span>
                     </div>
                     <div class="spool-actions-cell">
+                        <button type="button" class="btn-nlp-target ${isNlpTargeted ? 'active' : ''}" data-job-id="${safeJobId}" title="Bu işi Doğal Dil Komut Terminali için hedef seç">
+                            [&gt;_ KOMUT]
+                        </button>
                         <button type="button" class="btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'VIP Önceliğini Kaldır' : 'VIP Öncelikli Sıraya Al'}">
-                            ${job.is_vip ? '★ VIP AKTİF' : '⭐ VIP'}
+                            ${job.is_vip ? '[* VIP AKTİF]' : '[+ VIP]'}
                         </button>
                         <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin (Varsayılan: Otomatik Boş Yazıcı)">
                             <option value="AUTO">OTO: ${escapeHtml(idlePrinterName || "BOŞ YAZICI")}</option>
@@ -2821,6 +3118,7 @@
                 const printBtn = row.querySelector(".btn-print");
                 const cancelBtn = row.querySelector(".btn-cancel");
                 const btnVip = row.querySelector(".btn-vip");
+                const btnNlpTarget = row.querySelector(".btn-nlp-target");
                 const btnMoveUp = row.querySelector(".btn-move-up");
                 const btnMoveDown = row.querySelector(".btn-move-down");
 
@@ -2829,6 +3127,15 @@
                     printJob(job.job_id, job.tag, chosen);
                 });
                 cancelBtn.addEventListener("click", () => cancelJob(job.job_id));
+
+                if (btnNlpTarget) {
+                    btnNlpTarget.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        const nextId = (selectedNlpJobId === job.job_id) ? "AUTO" : job.job_id;
+                        selectNlpTargetJob(nextId, true);
+                        showToast(nextId === "AUTO" ? "Komut hedefi: Otomatik (Sıradaki İş)" : `Komut hedefi seçildi: ${job.tag}`, "info");
+                    });
+                }
 
                 if (btnVip) {
                     btnVip.addEventListener("click", (e) => {
@@ -2915,7 +3222,7 @@
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || "VIP durumu güncellenemedi");
                 }
-                showToast(nextVip ? "İş VIP önceliğe alındı ⭐" : "VIP önceliği kaldırıldı", "info");
+                showToast(nextVip ? "İş VIP önceliğe alındı [*]" : "VIP önceliği kaldırıldı", "info");
                 await fetchJobs();
             } catch (err) {
                 showToast("VIP hatası: " + err.message, "error");
@@ -2956,6 +3263,166 @@
                 showToast("Sıralama hatası: " + err.message, "error");
                 await fetchJobs();
             }
+        }
+
+        // =========================================================================
+        // OPERATOR NLP PRINT TERMINAL (POST /api/smart/nlp-parse -> PATCH /api/kiosk/jobs/{job_id}/settings)
+        // =========================================================================
+        function formatKioskNlpSummary(parsed, targetTag) {
+            const copiesNum = Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1);
+            const colorLabel = parsed.color ? "RENKLİ" : "S/B";
+            const duplexLabel = parsed.duplex ? "ÇİFT YÜZ" : "TEK YÜZ";
+            const rawRange = String(parsed.page_range || "all").trim().toLowerCase();
+            let rangeLabel = "TÜMÜ";
+            if (rawRange === "odd") rangeLabel = "TEK SAYFALAR";
+            else if (rawRange === "even") rangeLabel = "ÇİFT SAYFALAR";
+            else if (rawRange && rawRange !== "all") rangeLabel = rawRange.toUpperCase();
+
+            const rawOrient = String(parsed.orientation || "portrait").toLowerCase();
+            let orientLabel = "DİKEY";
+            if (rawOrient === "landscape") orientLabel = "YATAY";
+            else if (rawOrient === "auto") orientLabel = "OTOMATİK";
+
+            const srcLabel = parsed.source === "ollama" ? "OLLAMA LLM" : "YEREL MOTOR";
+            const tagPrefix = targetTag ? `[HEDEF: ${targetTag}] ` : "";
+            return `${tagPrefix}${copiesNum} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel} [${srcLabel}]`;
+        }
+
+        async function submitKioskNlpCommand(rawPrompt) {
+            const promptText = String(rawPrompt ?? (nlpCommandInput ? nlpCommandInput.value : "")).trim();
+            if (!promptText) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = "[!] LÜTFEN DOĞAL DİL BASKI KOMUTU GİRİN.";
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                if (nlpCommandInput) nlpCommandInput.focus();
+                return;
+            }
+
+            let targetJob = null;
+            if (selectedNlpJobId && selectedNlpJobId !== "AUTO") {
+                targetJob = cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId));
+            }
+            if (!targetJob && cachedJobs.length > 0) {
+                targetJob = cachedJobs[0];
+            }
+
+            if (btnNlpApply) {
+                btnNlpApply.disabled = true;
+                btnNlpApply.textContent = "İŞLENİYOR...";
+            }
+
+            try {
+                // Step 1: Parse Turkish natural language prompt via POST /api/smart/nlp-parse
+                const parseRes = await fetch("/api/smart/nlp-parse", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ prompt: promptText })
+                });
+
+                if (!parseRes.ok) {
+                    const errData = await parseRes.json().catch(() => ({}));
+                    throw new Error(errData.detail || `NLP ayrıştırma hatası (${parseRes.status})`);
+                }
+
+                const parsed = await parseRes.json();
+
+                if (nlpEngineBadge) {
+                    nlpEngineBadge.textContent = parsed.source === "ollama" ? "[OLLAMA AI]" : "[YEREL MOTOR]";
+                }
+
+                if (!targetJob) {
+                    const previewSummary = formatKioskNlpSummary(parsed, "KUYRUK BOŞ");
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = `[OK] AYRIŞTIRILDI: ${previewSummary} — KUYRUKTA AKTİF İŞ YOK`;
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast("Komut ayrıştırıldı ancak kuyrukta uygulanacak iş yok", "info");
+                    return;
+                }
+
+                // Step 2: Apply parsed settings to target job via PATCH /api/kiosk/jobs/{job_id}/settings
+                const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+                const patchPayload = {
+                    copies: Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1),
+                    color: Boolean(parsed.color),
+                    duplex: Boolean(parsed.duplex),
+                    page_range: String(parsed.page_range || "all").trim(),
+                    orientation: String(parsed.orientation || "portrait").toLowerCase()
+                };
+
+                const patchRes = await fetch(`/api/kiosk/jobs/${encodeURIComponent(targetJob.job_id)}/settings`, {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Kiosk-Token": kioskToken
+                    },
+                    body: JSON.stringify(patchPayload)
+                });
+
+                if (!patchRes.ok) {
+                    const errPatch = await patchRes.json().catch(() => ({}));
+                    throw new Error(errPatch.detail || `İş ayarları güncellenemedi (${patchRes.status})`);
+                }
+
+                const summaryText = formatKioskNlpSummary(parsed, targetJob.tag || "#---");
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = `[OK] UYGULANDI: ${summaryText}`;
+                    nlpStatusBadge.className = "kiosk-nlp-status visible";
+                    nlpStatusBadge.style.display = "block";
+                }
+
+                showToast(`${targetJob.tag || "İş"} ayarları güncellendi: ${summaryText}`, "success");
+                await fetchJobs();
+                await fetchAccountingReport();
+            } catch (err) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = `[ERR] KOMUT HATASI: ${err.message || "Bilinmeyen hata"}`;
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast(`NLP Komut Hatası: ${err.message}`, "error");
+            } finally {
+                if (btnNlpApply) {
+                    btnNlpApply.disabled = false;
+                    btnNlpApply.textContent = "UYGULA [ENTER]";
+                }
+            }
+        }
+
+        if (nlpTargetJobSelect) {
+            nlpTargetJobSelect.addEventListener("change", (e) => {
+                selectNlpTargetJob(e.target.value, false);
+            });
+        }
+
+        if (btnNlpApply) {
+            btnNlpApply.addEventListener("click", () => {
+                submitKioskNlpCommand();
+            });
+        }
+
+        if (nlpCommandInput) {
+            nlpCommandInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitKioskNlpCommand();
+                }
+            });
+        }
+
+        if (nlpChips && nlpChips.length > 0) {
+            nlpChips.forEach(chip => {
+                chip.addEventListener("click", () => {
+                    const cmd = chip.getAttribute("data-prompt") || chip.getAttribute("data-nlp-cmd") || "";
+                    if (nlpCommandInput) {
+                        nlpCommandInput.value = cmd;
+                    }
+                    submitKioskNlpCommand(cmd);
+                });
+            });
         }
 
         // =========================================================================
@@ -3177,8 +3644,9 @@
                         fetchJobs();
                         fetchAccountingReport();
                         fetchSupplies();
-                    } else if (data.event === "job_reordered") {
+                    } else if (data.event === "job_reordered" || data.event === "job_updated" || data.event === "job_settings_updated") {
                         fetchJobs();
+                        fetchAccountingReport();
                         fetchSupplies();
                     }
                 } catch (e) {
@@ -3427,23 +3895,23 @@
             let isCriticalAlarm = false;
 
             if (paper.status === "critical") {
-                activeAlarmMsg = `⚠️ DİKKAT: ${paper.message || "KÂĞIT BİTTİ"}`;
+                activeAlarmMsg = `[!] DİKKAT: ${paper.message || "KÂĞIT BİTTİ"}`;
                 isCriticalAlarm = true;
             } else if (mono.status === "critical") {
-                activeAlarmMsg = `⚠️ DİKKAT: ${mono.message || "TONER BİTTİ"}`;
+                activeAlarmMsg = `[!] DİKKAT: ${mono.message || "TONER BİTTİ"}`;
                 isCriticalAlarm = true;
             } else if (color.status === "critical") {
-                activeAlarmMsg = `⚠️ DİKKAT: ${color.message || "RENKLİ TONER BİTTİ"}`;
+                activeAlarmMsg = `[!] DİKKAT: ${color.message || "RENKLİ TONER BİTTİ"}`;
                 isCriticalAlarm = true;
             } else if (alerts.length > 0) {
-                activeAlarmMsg = `⚠️ ALARM: ${alerts[0]}`;
+                activeAlarmMsg = `[!] ALARM: ${alerts[0]}`;
                 isCriticalAlarm = true;
             } else if (paper.status === "warning") {
-                activeAlarmMsg = `⚠️ UYARI: ${paper.message || "KÂĞIT AZALIYOR"}`;
+                activeAlarmMsg = `[!] UYARI: ${paper.message || "KÂĞIT AZALIYOR"}`;
             } else if (mono.status === "warning") {
-                activeAlarmMsg = `⚠️ UYARI: ${mono.message || "TONER AZALIYOR"}`;
+                activeAlarmMsg = `[!] UYARI: ${mono.message || "TONER AZALIYOR"}`;
             } else if (color.status === "warning") {
-                activeAlarmMsg = `⚠️ UYARI: ${color.message || "RENKLİ TONER AZALIYOR"}`;
+                activeAlarmMsg = `[!] UYARI: ${color.message || "RENKLİ TONER AZALIYOR"}`;
             }
 
             if (hdrSupplyAlarm) {
@@ -3510,7 +3978,7 @@
                 } else {
                     hardwareAlertsList.innerHTML = alerts.map(alt => `
                         <div class="alert-item-row">
-                            <span class="alert-item-icon">⚠️</span>
+                            <span class="alert-item-icon">[!]</span>
                             <span class="alert-item-text">${escapeHtml(alt)}</span>
                         </div>
                     `).join("");

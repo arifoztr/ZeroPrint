@@ -20,6 +20,9 @@ class PdfPolicyError(Exception):
     """Raised when a PDF violates security policy, formatting, or limits."""
 
 
+PDFValidationError = PdfPolicyError
+
+
 # Compatibility shim for callers/tests using writer.add_js (deprecated/removed in pypdf 7.0.0)
 try:
     from pypdf.actions import JavaScript as _PypdfJavaScript
@@ -237,7 +240,7 @@ def parse_page_range(spec: str, total: int) -> list[int]:
     Parse a page range specification into a sorted, unique list of 0-based page indices.
 
     Args:
-        spec: Page spec string, e.g. "all", "", "1-5, 8", " 1 - 3 , 5 ".
+        spec: Page spec string, e.g. "all", "odd", "even", "", "1-5, 8", " 1 - 3 , 5 ".
         total: Total number of pages in the PDF (must be >= 1).
 
     Returns:
@@ -245,13 +248,26 @@ def parse_page_range(spec: str, total: int) -> list[int]:
 
     Raises:
         PdfPolicyError: For malformed specs, zero/negative page numbers,
-            reversed ranges, or pages exceeding total.
+            reversed ranges, empty even selection on 1-page PDFs, or pages exceeding total.
     """
     if total < 1:
         raise PdfPolicyError(f"Total page count must be positive (got {total})")
 
-    if spec is None or not spec.strip() or spec.strip().lower() == "all":
+    if spec is None or not spec.strip():
         return list(range(total))
+
+    norm_spec = spec.strip().lower()
+    if norm_spec == "all":
+        return list(range(total))
+    if norm_spec == "odd":
+        return list(range(0, total, 2))
+    if norm_spec == "even":
+        even_indices = list(range(1, total, 2))
+        if not even_indices:
+            raise PdfPolicyError(
+                f"Belgede çift numaralı sayfa bulunmuyor (toplam {total} sayfa) — No even pages in document"
+            )
+        return even_indices
 
     tokens = spec.split(",")
     selected: set[int] = set()

@@ -48,6 +48,22 @@ class JobReorderRequest(BaseModel):
     job_ids: list[str]
 
 
+class NlpParseRequest(BaseModel):
+    prompt: str
+    job_id: str | None = None
+
+
+class JobSettingsUpdateRequest(BaseModel):
+    copies: int | None = None
+    color: bool | None = None
+    duplex: bool | None = None
+    page_range: str | None = None
+    orientation: str | None = None
+    paper_size: str | None = None
+    nup: int | None = None
+    prompt: str | None = None
+
+
 @router.get("/health")
 async def health_check() -> dict[str, Any]:
     """Health check endpoint indicating server and zero-trace operational status."""
@@ -1303,3 +1319,216 @@ async def reorder_jobs_route(body: JobReorderRequest) -> dict[str, Any]:
         "status": "ok",
         "queue": [j.job_id for j in state.store.list_jobs()],
     }
+
+
+@router.post("/smart/nlp-parse")
+async def parse_nlp_print_command_route(body: NlpParseRequest) -> dict[str, Any]:
+    """Parse a natural language Turkish print instruction into structured print settings."""
+    from core.nlp_parser import parse_print_command_async
+
+    clean_prompt = (body.prompt or "").strip()
+    if not clean_prompt:
+        raise HTTPException(
+            status_code=400,
+            detail="Komut metni (prompt) boş olamaz / Prompt cannot be empty.",
+        )
+    if len(clean_prompt) > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Komut metni çok uzun (maksimum 500 karakter) / Prompt exceeds 500 characters.",
+        )
+
+    parsed = await parse_print_command_async(clean_prompt)
+    return {
+        "copies": parsed["copies"],
+        "color": parsed["color"],
+        "duplex": parsed["duplex"],
+        "page_range": parsed["page_range"],
+        "orientation": parsed["orientation"],
+        "source": parsed.get("source", "fallback"),
+    }
+
+
+@router.patch("/kiosk/jobs/{job_id}/settings")
+@router.post("/kiosk/jobs/{job_id}/settings")
+async def update_kiosk_job_settings_route(
+    job_id: str,
+    body: JobSettingsUpdateRequest,
+) -> dict[str, Any]:
+    """Update print settings for a queued job in RAM (optionally via NLP prompt) and broadcast to kiosks."""
+    state = get_state()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    # If a natural language prompt is included, parse it as base settings
+    nlp_parsed: dict[str, Any] = {}
+    if body.prompt is not None and body.prompt.strip():
+        from core.nlp_parser import parse_print_command_async
+
+        clean_prompt = body.prompt.strip()
+        if len(clean_prompt) > 500:
+            raise HTTPException(
+                status_code=400,
+                detail="Komut metni çok uzun (maksimum 500 karakter).",
+            )
+        nlp_parsed = await parse_print_command_async(clean_prompt)
+
+    new_copies = (
+        body.copies if body.copies is not None else nlp_parsed.get("copies", job.copies)
+    )
+    if new_copies < 1 or new_copies > 99:
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    new_color = (
+        body.color if body.color is not None else nlp_parsed.get("color", job.color)
+    )
+    new_duplex = (
+        body.duplex
+        if body.duplex is not None
+        else nlp_parsed.get("duplex", getattr(job, "duplex", False))
+    )
+    new_page_range = (
+        body.page_range
+        if body.page_range is not None
+        else nlp_parsed.get("page_range", getattr(job, "page_range", "all"))
+    )
+    new_page_range = (new_page_range or "all").strip()
+
+    raw_orientation = (
+        body.orientation
+        if body.orientation is not None
+        else nlp_parsed.get("orientation", getattr(job, "orientation", "auto"))
+    )
+    new_orientation = (raw_orientation or "auto").strip().lower()
+    if new_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported orientation: {raw_orientation}",
+        )
+
+    raw_paper_size = (
+        body.paper_size
+        if body.paper_size is not None
+        else getattr(job, "paper_size", "A4")
+    )
+    new_paper_size = (raw_paper_size or "A4").strip().upper()
+    if new_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported paper_size: {raw_paper_size}",
+        )
+
+    raw_nup = body.nup if body.nup is not None else getattr(job, "nup", 1)
+    try:
+        new_nup = int(raw_nup)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+    if new_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {new_nup}")
+
+    pages = getattr(job, "pages", None) or state.job_pages.get(job.job_id) or 1
+    file_type = getattr(job, "file_type", "")
+    payload_bytes = bytes(job.payload)
+
+    # Validate page_range and recalculate color/bw sheets
+    from core.pdf_engine import (
+        PdfPolicyError,
+        analyze_pdf_color_pages,
+        is_image_color,
+        parse_page_range,
+    )
+
+    try:
+        selected_indices = parse_page_range(new_page_range, pages)
+    except PdfPolicyError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"PDF validation error: {exc}",
+        ) from exc
+
+    sides_per_sheet = 2 if new_duplex else 1
+    sheet_capacity = new_nup * sides_per_sheet
+    total_faces = (len(selected_indices) + new_nup - 1) // new_nup
+    color_pages = 0
+    bw_pages = 0
+
+    if file_type == "pdf" or payload_bytes.startswith(b"%PDF-"):
+        if not new_color:
+            page_is_color = [False] * len(selected_indices)
+        else:
+            analysis = analyze_pdf_color_pages(
+                payload_bytes, page_indices=selected_indices
+            )
+            page_is_color = analysis.get(
+                "page_is_color", [True] * len(selected_indices)
+            )
+        for c_idx in range(0, len(page_is_color), sheet_capacity):
+            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
+            if new_color and any(chunk):
+                color_pages += 1
+            else:
+                bw_pages += 1
+    elif file_type in ("png", "jpg", "jpeg", "webp"):
+        total_faces = 1
+        if not new_color:
+            color_pages = 0
+            bw_pages = 1
+        else:
+            is_col = is_image_color(payload_bytes)
+            color_pages = 1 if is_col else 0
+            bw_pages = 0 if is_col else 1
+    else:
+        total_sheets = (len(selected_indices) + sheet_capacity - 1) // sheet_capacity
+        if not new_color:
+            color_pages = 0
+            bw_pages = total_sheets
+        else:
+            color_pages = total_sheets
+            bw_pages = 0
+
+    updated_job = state.store.update_job_settings(
+        job_id,
+        copies=new_copies,
+        color=new_color,
+        duplex=new_duplex,
+        page_range=new_page_range,
+        orientation=new_orientation,
+        paper_size=new_paper_size,
+        nup=new_nup,
+        color_pages=color_pages,
+        bw_pages=bw_pages,
+        total_faces=total_faces,
+    )
+    if updated_job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    result_payload = {
+        "status": "ok",
+        "job_id": updated_job.job_id,
+        "tag": updated_job.tag,
+        "filename": updated_job.filename,
+        "pages": pages,
+        "copies": updated_job.copies,
+        "color": updated_job.color,
+        "duplex": updated_job.duplex,
+        "page_range": updated_job.page_range,
+        "paper_size": updated_job.paper_size,
+        "orientation": updated_job.orientation,
+        "nup": updated_job.nup,
+        "color_pages": updated_job.color_pages,
+        "bw_pages": updated_job.bw_pages,
+        "total_faces": updated_job.total_faces,
+        "total_sheets": updated_job.color_pages + updated_job.bw_pages,
+        "is_vip": getattr(updated_job, "is_vip", False),
+        "order_index": getattr(updated_job, "order_index", 0),
+    }
+
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_updated",
+            **result_payload,
+        }
+    )
+
+    return result_payload
