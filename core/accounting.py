@@ -249,6 +249,53 @@ class AccountingStore:
                 "receipt_text": receipt_text,
             }
 
+    def get_history(self, limit: int = 100) -> list[dict[str, Any]]:
+        """
+        Return recent completed print transactions from volatile memory.
+
+        Adheres strictly to the Zero-Trace rule:
+        Only anonymous operational metadata (job tag, price, color mode, timestamps) is returned.
+
+        Args:
+            limit: Maximum number of recent transactions to return.
+
+        Returns:
+            List of transaction dicts sorted newest first.
+        """
+        with self._lock:
+            lim = max(1, min(limit, 500))
+            records = list(reversed(self._records[-lim:])) if self._records else []
+            res: list[dict[str, Any]] = []
+            for r in records:
+                if r.color_sheets > 0 and r.mono_sheets > 0:
+                    color_label = "Renkli + S/B"
+                    is_color = True
+                elif r.color_sheets > 0:
+                    color_label = "Renkli"
+                    is_color = True
+                else:
+                    color_label = "Siyah-Beyaz"
+                    is_color = False
+
+                res.append(
+                    {
+                        "job_id": r.job_id,
+                        "tag": r.tag,
+                        "price": r.price,
+                        "is_color": is_color,
+                        "color_label": color_label,
+                        "mono_sheets": r.mono_sheets,
+                        "color_sheets": r.color_sheets,
+                        "total_sheets": r.total_sheets,
+                        "pages": r.pages,
+                        "payment_method": r.payment_method,
+                        "timestamp": r.timestamp,
+                        "date": r.date_str,
+                        "time": r.time_str,
+                    }
+                )
+            return res
+
     def export_csv(self, date_str: str | None = None) -> str:
         """
         Export transaction records into CSV string format.

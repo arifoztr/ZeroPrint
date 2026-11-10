@@ -1313,6 +1313,14 @@ async def get_accounting_daily_report(date: str | None = None) -> dict[str, Any]
     return state.accounting.get_daily_report(date)
 
 
+@router.get("/kiosk/history")
+@router.get("/jobs/history")
+async def get_print_history(limit: int = 100) -> list[dict[str, Any]]:
+    """Return past completed print jobs metadata strictly within volatile RAM."""
+    state = get_state()
+    return state.accounting.get_history(limit=limit)
+
+
 @router.get("/kiosk/accounting/export")
 async def export_accounting_report(
     format: str = "csv",

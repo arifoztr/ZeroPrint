@@ -720,6 +720,181 @@
             letter-spacing: 0.05em;
         }
 
+        /* Panel Tab Navigation Bar */
+        .panel-tab-nav {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            height: 100%;
+        }
+
+        .panel-tab-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            padding: 0 0.85rem;
+            height: 100%;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+            user-select: none;
+        }
+
+        .panel-tab-btn:hover {
+            color: var(--paper-white);
+            background-color: rgba(255, 255, 255, 0.03);
+        }
+
+        .panel-tab-btn.active {
+            color: var(--signal-orange);
+            border-bottom-color: var(--signal-orange);
+            background-color: rgba(255, 85, 0, 0.04);
+        }
+
+        .panel-tab-btn:not(.active) .spool-count-tag {
+            background-color: rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+            border-color: var(--border-grid);
+        }
+
+        .spool-count-tag.history-tag {
+            border-color: rgba(16, 185, 129, 0.4);
+            color: var(--phosphor-green);
+        }
+
+        .panel-tab-btn.active .spool-count-tag.history-tag {
+            background-color: var(--phosphor-green-dim);
+            color: var(--phosphor-green);
+            border-color: var(--phosphor-green);
+        }
+
+        .spool-view-container {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        /* History Table Styles */
+        .history-table-header {
+            display: grid;
+            grid-template-columns: 110px 170px 180px 1fr 130px;
+            align-items: center;
+            height: 34px;
+            padding: 0 1.25rem;
+            background-color: var(--bg-input);
+            border-bottom: 1px solid var(--border-grid);
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            user-select: none;
+        }
+
+        .history-row {
+            display: grid;
+            grid-template-columns: 110px 170px 180px 1fr 130px;
+            align-items: center;
+            padding: 0.85rem 1.25rem;
+            background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-grid);
+            gap: 0.75rem;
+            transition: background-color 0.15s ease;
+        }
+
+        .history-row:hover {
+            background-color: var(--bg-row-hover);
+        }
+
+        .history-tag-badge {
+            font-family: var(--font-mono);
+            font-size: 0.95rem;
+            font-weight: 800;
+            color: var(--paper-white);
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-strong, #323846);
+            padding: 0.25rem 0.55rem;
+            display: inline-block;
+            text-align: center;
+            letter-spacing: 0.02em;
+            border-radius: 2px;
+        }
+
+        .history-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 0.25rem 0.55rem;
+            border-radius: 2px;
+            letter-spacing: 0.04em;
+        }
+
+        .history-badge-color {
+            background-color: rgba(249, 115, 22, 0.12);
+            color: #FB923C;
+            border: 1px solid rgba(249, 115, 22, 0.35);
+        }
+
+        .history-badge-mono {
+            background-color: rgba(148, 163, 184, 0.12);
+            color: #CBD5E1;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+        }
+
+        .history-badge-mixed {
+            background-color: rgba(168, 85, 247, 0.12);
+            color: #C084FC;
+            border: 1px solid rgba(168, 85, 247, 0.35);
+        }
+
+        .history-sheets-info {
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            color: var(--paper-white);
+        }
+
+        .history-sheets-info small {
+            color: var(--text-muted);
+            margin-left: 0.25rem;
+        }
+
+        .history-time-cell {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .history-clock {
+            color: var(--paper-white);
+            font-weight: 600;
+        }
+
+        .history-price-cell {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--signal-orange);
+            text-align: right;
+            letter-spacing: 0.02em;
+        }
+
         /* Operator NLP Command Terminal Bar (Kiosk Spooler Console) */
         .kiosk-nlp-console {
             background-color: #111317;
@@ -2238,12 +2413,18 @@
             </div>
         </aside>
 
-        <!-- RIGHT PANEL: BASKI KUYRUĞU -->
+        <!-- RIGHT PANEL: BASKI KUYRUĞU & GEÇMİŞ İŞLER -->
         <section class="console-panel spool-panel">
             <div class="panel-header-bar">
-                <div style="display: flex; align-items: center; gap: 0.85rem;">
-                    <h2 class="panel-code-title">BASKI KUYRUĞU</h2>
-                    <span id="queueCountBadge" class="spool-count-tag">0 İŞ</span>
+                <div class="panel-tab-nav">
+                    <button type="button" id="tab-btn-queue" class="panel-tab-btn active" title="Aktif Baskı Kuyruğu">
+                        <span class="tab-title">BASKI KUYRUĞU</span>
+                        <span id="queueCountBadge" class="spool-count-tag">0 İŞ</span>
+                    </button>
+                    <button type="button" id="tab-btn-history" class="panel-tab-btn" title="Yazdırılan Geçmiş İşler">
+                        <span class="tab-title">GEÇMİŞ İŞLER</span>
+                        <span id="historyCountBadge" class="spool-count-tag history-tag">0 İŞ</span>
+                    </button>
                     <span id="queue-badge" style="display:none;">0 İş</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -2252,78 +2433,103 @@
                             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                             <polyline points="21 3 21 9 15 9" />
                         </svg>
-                        KUYRUĞU YENİLE
+                        <span id="btn-refresh-text">KUYRUĞU YENİLE</span>
                     </button>
                 </div>
             </div>
 
-            <!-- Operatör Doğal Dil Baskı Terminali (Operator NLP Command Bar) -->
-            <div id="nlp-terminal-panel" class="kiosk-nlp-console">
-                <div class="kiosk-nlp-top">
-                    <span class="kiosk-nlp-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
-                    <div class="kiosk-nlp-controls-right">
-                        <label for="nlp-target-job-select" class="printer-label">HEDEF İŞ:</label>
-                        <select id="nlp-target-job-select" class="hw-select kiosk-nlp-target-select">
-                            <option value="AUTO">AKTİF İŞ (KUYRUK BAŞI)</option>
-                        </select>
-                        <span id="nlp-engine-badge" class="tech-spec-tag">[AI // KURAL MOTORU]</span>
+            <!-- VIEW 1: AKTİF BASKI KUYRUĞU -->
+            <div id="view-active-queue" class="spool-view-container">
+                <!-- Operatör Doğal Dil Baskı Terminali (Operator NLP Command Bar) -->
+                <div id="nlp-terminal-panel" class="kiosk-nlp-console">
+                    <div class="kiosk-nlp-top">
+                        <span class="kiosk-nlp-title">&gt;_ KOMUT SATIRI // DOĞAL DİL BASKI TERMİNALİ</span>
+                        <div class="kiosk-nlp-controls-right">
+                            <label for="nlp-target-job-select" class="printer-label">HEDEF İŞ:</label>
+                            <select id="nlp-target-job-select" class="hw-select kiosk-nlp-target-select">
+                                <option value="AUTO">AKTİF İŞ (KUYRUK BAŞI)</option>
+                            </select>
+                            <span id="nlp-engine-badge" class="tech-spec-tag">[AI // KURAL MOTORU]</span>
+                        </div>
+                    </div>
+                    <div class="kiosk-nlp-input-row">
+                        <div class="kiosk-nlp-input-wrap">
+                            <span class="kiosk-nlp-prefix">&gt;_</span>
+                            <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır // 1 saat otopilot aç // İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
+                        </div>
+                        <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">UYGULA [ENTER]</button>
+                    </div>
+                    <div class="kiosk-nlp-bottom">
+                        <div class="kiosk-nlp-chips">
+                            <span class="kiosk-nlp-chips-label">HIZLI KOMUT:</span>
+                            <button type="button" class="nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
+                            <button type="button" class="nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
+                            <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat otopilot aç</button>
+                            <button type="button" class="nlp-chip" data-prompt="Otopilotu durdur" data-nlp-cmd="Otopilotu durdur">Otopilotu durdur</button>
+                            <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" data-nlp-cmd="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
+                        </div>
+                        <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
                     </div>
                 </div>
-                <div class="kiosk-nlp-input-row">
-                    <div class="kiosk-nlp-input-wrap">
-                        <span class="kiosk-nlp-prefix">&gt;_</span>
-                        <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır // 1 saat otopilot aç // İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
+
+                <!-- Auto-Pilot Telemetry Ribbon (#kiosk-autopilot-bar) -->
+                <div id="kiosk-autopilot-bar" class="kiosk-autopilot-bar" style="display: none;">
+                    <div class="autopilot-left-group">
+                        <span id="autopilot-status-badge" class="autopilot-status-badge">
+                            <span class="led-indicator" style="width:6px;height:6px;"></span>
+                            <span id="autopilot-status-text">[OTOPİLOT: AKTİF // KALAN: 60:00 // OTOMATİK BASKI DEVREDE]</span>
+                        </span>
+                        <span id="autopilot-printed-badge" class="autopilot-count-badge">[YAZDIRILAN: <span id="autopilot-printed-count">0</span> İŞ]</span>
                     </div>
-                    <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">UYGULA [ENTER]</button>
+                    <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">[OTOPİLOTU DURDUR]</button>
                 </div>
-                <div class="kiosk-nlp-bottom">
-                    <div class="kiosk-nlp-chips">
-                        <span class="kiosk-nlp-chips-label">HIZLI KOMUT:</span>
-                        <button type="button" class="nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
-                        <button type="button" class="nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
-                        <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat otopilot aç</button>
-                        <button type="button" class="nlp-chip" data-prompt="Otopilotu durdur" data-nlp-cmd="Otopilotu durdur">Otopilotu durdur</button>
-                        <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" data-nlp-cmd="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
+
+                <!-- Industrial Data Table Column Header -->
+                <div class="spool-table-header">
+                    <div class="col-center">SIRA</div>
+                    <div>SIRA KODU</div>
+                    <div>BELGE VE ÖZELLİKLER</div>
+                    <div>KALAN SÜRE</div>
+                    <div class="col-right">TUTAR</div>
+                    <div class="col-right">İŞLEM &amp; ÖNCELİK</div>
+                </div>
+
+                <!-- Empty Queue State -->
+                <div id="emptyState" class="empty-spool-state">
+                    <div id="empty-queue-view" class="empty-spool-box">
+                        <h3 class="empty-spool-title">BEKLEYEN BASKI İŞİ YOK</h3>
+                        <p class="empty-spool-desc">
+                            Henüz bekleyen belge yok. Müşterilerin gönderdiği belgeler anlık olarak burada listelenir.
+                        </p>
                     </div>
-                    <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
                 </div>
+
+                <!-- Active Spooler Rows -->
+                <div id="jobList" class="spool-rows-container" style="display: none;"></div>
+                <div id="jobs-list" style="display: none;"></div>
             </div>
 
-            <!-- Auto-Pilot Telemetry Ribbon (#kiosk-autopilot-bar) -->
-            <div id="kiosk-autopilot-bar" class="kiosk-autopilot-bar" style="display: none;">
-                <div class="autopilot-left-group">
-                    <span id="autopilot-status-badge" class="autopilot-status-badge">
-                        <span class="led-indicator" style="width:6px;height:6px;"></span>
-                        <span id="autopilot-status-text">[OTOPİLOT: AKTİF // KALAN: 60:00 // OTOMATİK BASKI DEVREDE]</span>
-                    </span>
-                    <span id="autopilot-printed-badge" class="autopilot-count-badge">[YAZDIRILAN: <span id="autopilot-printed-count">0</span> İŞ]</span>
+            <!-- VIEW 2: GEÇMİŞ İŞLER (PRINT HISTORY) -->
+            <div id="view-history" class="spool-view-container" style="display: none;">
+                <div class="spool-table-header history-table-header">
+                    <div>SIRA KODU</div>
+                    <div>BASKI TÜRÜ</div>
+                    <div>SAYFA / YAPRAK</div>
+                    <div>İŞLEM ZAMANI</div>
+                    <div class="col-right">TUTAR</div>
                 </div>
-                <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">[OTOPİLOTU DURDUR]</button>
-            </div>
 
-            <!-- Industrial Data Table Column Header -->
-            <div class="spool-table-header">
-                <div class="col-center">SIRA</div>
-                <div>SIRA KODU</div>
-                <div>BELGE VE ÖZELLİKLER</div>
-                <div>KALAN SÜRE</div>
-                <div class="col-right">TUTAR</div>
-                <div class="col-right">İŞLEM &amp; ÖNCELİK</div>
-            </div>
-
-            <!-- Empty Queue State -->
-            <div id="emptyState" class="empty-spool-state">
-                <div id="empty-queue-view" class="empty-spool-box">
-                    <h3 class="empty-spool-title">BEKLEYEN BASKI İŞİ YOK</h3>
-                    <p class="empty-spool-desc">
-                        Henüz bekleyen belge yok. Müşterilerin gönderdiği belgeler anlık olarak burada listelenir.
-                    </p>
+                <div id="emptyHistoryState" class="empty-spool-state">
+                    <div class="empty-spool-box">
+                        <h3 class="empty-spool-title">HENÜZ GEÇMİŞ BASKI İŞİ YOK</h3>
+                        <p class="empty-spool-desc">
+                            Yazdırılan ve tamamlanan işler sıfır-iz güvenlik ilkesiyle anlık olarak burada listelenir.
+                        </p>
+                    </div>
                 </div>
-            </div>
 
-            <!-- Active Spooler Rows -->
-            <div id="jobList" class="spool-rows-container" style="display: none;"></div>
-            <div id="jobs-list" style="display: none;"></div>
+                <div id="historyList" class="spool-rows-container" style="display: none;"></div>
+            </div>
         </section>
     </main>
 
@@ -2594,6 +2800,18 @@
         const jobList = document.getElementById("jobList");
         const btnRefreshQueue = document.getElementById("btn-refresh-queue");
         const toastContainer = document.getElementById("toastContainer");
+
+        // Tab & History Navigation Elements
+        let currentSpoolTab = "queue";
+        let cachedHistory = [];
+        const tabBtnQueue = document.getElementById("tab-btn-queue");
+        const tabBtnHistory = document.getElementById("tab-btn-history");
+        const viewActiveQueue = document.getElementById("view-active-queue");
+        const viewHistory = document.getElementById("view-history");
+        const historyCountBadge = document.getElementById("historyCountBadge");
+        const historyList = document.getElementById("historyList");
+        const emptyHistoryState = document.getElementById("emptyHistoryState");
+        const btnRefreshText = document.getElementById("btn-refresh-text");
 
         // Supplies & Telemetry Modal Elements
         const suppliesModal = document.getElementById("suppliesModal");
@@ -4069,10 +4287,139 @@
             }
         };
 
+        // =========================================================================
+        // TAB & PRINT HISTORY LOGIC (RAM-ONLY EPHEMERAL AUDIT TRAIL)
+        // =========================================================================
+        function switchSpoolTab(tab) {
+            currentSpoolTab = tab;
+            if (tab === "history") {
+                if (tabBtnHistory) tabBtnHistory.classList.add("active");
+                if (tabBtnQueue) tabBtnQueue.classList.remove("active");
+                if (viewActiveQueue) viewActiveQueue.style.display = "none";
+                if (viewHistory) viewHistory.style.display = "flex";
+                if (btnRefreshText) btnRefreshText.textContent = "GEÇMİŞİ YENİLE";
+                fetchHistory(false);
+            } else {
+                if (tabBtnQueue) tabBtnQueue.classList.add("active");
+                if (tabBtnHistory) tabBtnHistory.classList.remove("active");
+                if (viewActiveQueue) viewActiveQueue.style.display = "flex";
+                if (viewHistory) viewHistory.style.display = "none";
+                if (btnRefreshText) btnRefreshText.textContent = "KUYRUĞU YENİLE";
+                fetchJobs();
+            }
+        }
+
+        if (tabBtnQueue) {
+            tabBtnQueue.addEventListener("click", () => switchSpoolTab("queue"));
+        }
+        if (tabBtnHistory) {
+            tabBtnHistory.addEventListener("click", () => switchSpoolTab("history"));
+        }
+
+        async function fetchHistory(showToastFeedback = false) {
+            try {
+                const res = await fetch(`/api/kiosk/history?limit=100&_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Cache-Control": "no-cache" }
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                cachedHistory = Array.isArray(data) ? data : [];
+
+                if (historyCountBadge) {
+                    historyCountBadge.textContent = `${cachedHistory.length} İŞ`;
+                }
+
+                if (currentSpoolTab === "history") {
+                    renderHistory(cachedHistory);
+                }
+
+                if (showToastFeedback) {
+                    showToast("Baskı geçmişi güncellendi", "info");
+                }
+            } catch (err) {
+                console.error("fetchHistory error:", err);
+            }
+        }
+
+        function renderHistory(items) {
+            if (!historyList || !emptyHistoryState) return;
+
+            if (!items || items.length === 0) {
+                emptyHistoryState.style.display = "flex";
+                historyList.style.display = "none";
+                historyList.innerHTML = "";
+                return;
+            }
+
+            emptyHistoryState.style.display = "none";
+            historyList.style.display = "flex";
+            historyList.innerHTML = "";
+
+            items.forEach((item) => {
+                const row = document.createElement("div");
+                row.className = "history-row";
+
+                // 1. Sıra Kodu (İş Numarası: #01, #02 vb.)
+                const colTag = document.createElement("div");
+                const tagBadge = document.createElement("span");
+                tagBadge.className = "history-tag-badge";
+                tagBadge.textContent = item.tag || "#---";
+                colTag.appendChild(tagBadge);
+
+                // 2. Baskı Türü (Renkli / Siyah-Beyaz)
+                const colMode = document.createElement("div");
+                const modeBadge = document.createElement("span");
+                if (item.color_label === "Renkli") {
+                    modeBadge.className = "history-badge history-badge-color";
+                    modeBadge.innerHTML = "● RENKLİ";
+                } else if (item.color_label === "Renkli + S/B") {
+                    modeBadge.className = "history-badge history-badge-mixed";
+                    modeBadge.innerHTML = "◐ RENKLİ + S/B";
+                } else {
+                    modeBadge.className = "history-badge history-badge-mono";
+                    modeBadge.innerHTML = "○ SİYAH-BEYAZ";
+                }
+                colMode.appendChild(modeBadge);
+
+                // 3. Sayfa & Yaprak Bilgisi
+                const colSheets = document.createElement("div");
+                colSheets.className = "history-sheets-info";
+                const totalSheets = item.total_sheets || 1;
+                const pages = item.pages || totalSheets;
+                colSheets.innerHTML = `<strong>${totalSheets}</strong> Yaprak <small>(${pages} Syf)</small>`;
+
+                // 4. İşlem Zamanı (Saat & Tarih)
+                const colTime = document.createElement("div");
+                colTime.className = "history-time-cell";
+                const timeText = item.time || "";
+                const dateText = item.date || "";
+                colTime.innerHTML = `<span>${dateText}</span><span class="history-clock">${timeText}</span>`;
+
+                // 5. Tutar (₺)
+                const colPrice = document.createElement("div");
+                colPrice.className = "history-price-cell";
+                const priceVal = Number(item.price || 0).toFixed(2);
+                colPrice.textContent = `₺${priceVal}`;
+
+                row.appendChild(colTag);
+                row.appendChild(colMode);
+                row.appendChild(colSheets);
+                row.appendChild(colTime);
+                row.appendChild(colPrice);
+
+                historyList.appendChild(row);
+            });
+        }
+
         btnRefreshQueue.addEventListener("click", () => {
-            fetchJobs();
-            fetchSupplies();
-            showToast("Baskı kuyruğu güncellendi", "info");
+            if (currentSpoolTab === "history") {
+                fetchHistory(true);
+            } else {
+                fetchJobs();
+                fetchSupplies();
+                showToast("Baskı kuyruğu güncellendi", "info");
+            }
         });
 
         // =========================================================================
@@ -4099,11 +4446,13 @@
                         showToast(`YENİ İŞ GELDİ: ${data.tag} (${data.filename})`, "success");
                         fetchJobs();
                         fetchAccountingReport();
+                        fetchHistory();
                         fetchSupplies();
                         checkAutopilotStatus();
                     } else if (data.event === "job_done" || data.event === "job_cancelled") {
                         fetchJobs();
                         fetchAccountingReport();
+                        fetchHistory();
                         fetchSupplies();
                         checkAutopilotStatus();
                     } else if (data.event === "job_reordered" || data.event === "job_updated" || data.event === "job_settings_updated") {
@@ -4528,12 +4877,14 @@
             startQRCountdown();
             await fetchJobs();
             await fetchAccountingReport();
+            await fetchHistory();
             await fetchSupplies();
             await checkAutopilotStatus();
             connectWebSocket();
 
             // Resilient queue & accounting & supplies sync
             setInterval(fetchJobs, 2000);
+            setInterval(fetchHistory, 5000);
             setInterval(fetchAccountingReport, 10000);
             setInterval(fetchSupplies, 10000);
             setInterval(checkAutopilotStatus, 5000);
