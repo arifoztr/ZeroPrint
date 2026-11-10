@@ -503,11 +503,15 @@ class TestNlpApiRoutes:
             "client/station/index.html",
             "client/mobile/index.html",
             "client/kiosk/index.html",
+            "client/kiosk/css/style.css",
+            "client/kiosk/js/app.js",
         ):
-            content = (root / rel_path).read_text(encoding="utf-8")
-            assert not emoji_re.search(content), (
-                f"Emoji violation detected in {rel_path}"
-            )
+            path_obj = root / rel_path
+            if path_obj.exists():
+                content = path_obj.read_text(encoding="utf-8")
+                assert not emoji_re.search(content), (
+                    f"Emoji violation detected in {rel_path}"
+                )
 
         for ui_path in (
             "client/station/index.html",
@@ -515,16 +519,26 @@ class TestNlpApiRoutes:
             "client/kiosk/index.html",
         ):
             html = (root / ui_path).read_text(encoding="utf-8")
+            js_file = (root / ui_path).parent / "js" / "app.js"
+            bundle = html + (
+                "\n" + js_file.read_text(encoding="utf-8") if js_file.exists() else ""
+            )
             assert 'id="nlp-terminal-panel"' in html
             assert 'id="nlp-command-input"' in html
             assert 'id="btn-nlp-apply"' in html
             assert 'id="nlp-status-badge"' in html
-            assert "/api/smart/nlp-parse" in html
+            assert "/api/smart/nlp-parse" in bundle
             assert 'data-prompt="' in html
-            assert 'getAttribute("data-prompt")' in html
+            assert 'getAttribute("data-prompt")' in bundle
 
         kiosk_html = (root / "client/kiosk/index.html").read_text(encoding="utf-8")
+        kiosk_js_path = root / "client/kiosk/js/app.js"
+        kiosk_bundle = kiosk_html + (
+            "\n" + kiosk_js_path.read_text(encoding="utf-8")
+            if kiosk_js_path.exists()
+            else ""
+        )
         assert 'id="nlp-target-job-select"' in kiosk_html
-        assert "/api/kiosk/jobs/" in kiosk_html
-        assert "/settings" in kiosk_html
-        assert 'nlpStatusBadge.style.display = "block"' in kiosk_html
+        assert "/api/kiosk/jobs/" in kiosk_bundle
+        assert "/settings" in kiosk_bundle
+        assert 'nlpStatusBadge.style.display = "block"' in kiosk_bundle

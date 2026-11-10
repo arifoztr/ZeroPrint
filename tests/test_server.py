@@ -1582,11 +1582,15 @@ def test_frontend_kiosk_automatic_idle_printer_and_qr_refresh() -> None:
     res_kiosk = client.get("/client/kiosk/index.html")
     assert res_kiosk.status_code == 200
     kiosk_html = res_kiosk.text
+    res_js = client.get("/client/kiosk/js/app.js")
+    kiosk_bundle = kiosk_html + (
+        "\n" + res_js.text if res_js.status_code == 200 else ""
+    )
 
-    assert "findIdlePrinter" in kiosk_html
-    assert "job-printer-select" in kiosk_html
-    assert "qrExpiresAt" in kiosk_html
-    assert 'cache: "no-store"' in kiosk_html
+    assert "findIdlePrinter" in kiosk_bundle
+    assert "job-printer-select" in kiosk_bundle
+    assert "qrExpiresAt" in kiosk_bundle
+    assert 'cache: "no-store"' in kiosk_bundle
 
 
 def test_frontend_station_wall_clock_qr_refresh_and_no_store() -> None:
@@ -2514,13 +2518,17 @@ def test_frontend_duplex_preview_and_kiosk_pricing_elements() -> None:
     res_kiosk = client.get("/client/kiosk/index.html")
     assert res_kiosk.status_code == 200
     kiosk_html = res_kiosk.text
+    res_js = client.get("/client/kiosk/js/app.js")
+    kiosk_bundle = kiosk_html + (
+        "\n" + res_js.text if res_js.status_code == 200 else ""
+    )
     assert (
         "const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2)"
-        " : rawFacesPerCopy;" in kiosk_html
+        " : rawFacesPerCopy;" in kiosk_bundle
     )
-    assert "sheetsPerCopy = colorPages + bwPages;" in kiosk_html
-    assert "printedSheets = sheetsPerCopy * copiesCount;" in kiosk_html
-    assert "totalFaces = facesPerCopy * copiesCount;" in kiosk_html
+    assert "sheetsPerCopy = colorPages + bwPages;" in kiosk_bundle
+    assert "printedSheets = sheetsPerCopy * copiesCount;" in kiosk_bundle
+    assert "totalFaces = facesPerCopy * copiesCount;" in kiosk_bundle
 
 
 def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
@@ -2563,6 +2571,8 @@ def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
     res_kiosk = client.get("/client/kiosk/index.html")
     assert res_kiosk.status_code == 200
     k_html = res_kiosk.text
+    res_k_js = client.get("/client/kiosk/js/app.js")
+    k_bundle = k_html + ("\n" + res_k_js.text if res_k_js.status_code == 200 else "")
     assert 'id="btnZReport"' in k_html
     assert "KASA &amp; Z-RAPORU" in k_html
     assert 'id="zReportModal"' in k_html
@@ -2573,5 +2583,5 @@ def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
     assert 'id="zReceiptText"' in k_html
     assert 'id="btnPrintZReport"' in k_html
     assert 'id="btnExportCsv"' in k_html
-    assert "/api/kiosk/accounting/report" in k_html
-    assert "/api/kiosk/accounting/export?format=csv" in k_html
+    assert "/api/kiosk/accounting/report" in k_bundle
+    assert "/api/kiosk/accounting/export?format=csv" in k_bundle

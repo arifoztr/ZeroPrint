@@ -530,16 +530,20 @@ class TestAuditEdgeCases:
         )
         assert kiosk_path.exists(), "kiosk index.html must exist"
         html = kiosk_path.read_text(encoding="utf-8")
+        js_path = kiosk_path.parent / "js" / "app.js"
+        bundle = html + (
+            "\n" + js_path.read_text(encoding="utf-8") if js_path.exists() else ""
+        )
 
-        assert "/api/kiosk/jobs/print-batch" in html
-        assert "/api/kiosk/autopilot/start" in html
-        assert "/api/kiosk/autopilot/stop" in html
-        assert "/api/kiosk/autopilot/status" in html
-        assert "/api/smart/nlp-parse" in html
+        assert "/api/kiosk/jobs/print-batch" in bundle
+        assert "/api/kiosk/autopilot/start" in bundle
+        assert "/api/kiosk/autopilot/stop" in bundle
+        assert "/api/kiosk/autopilot/status" in bundle
+        assert "/api/smart/nlp-parse" in bundle
         assert 'id="kiosk-autopilot-bar"' in html
         assert 'id="btn-autopilot-stop"' in html
 
-        for ch in html:
+        for ch in bundle:
             cp = ord(ch)
             assert not (
                 (0x1F300 <= cp <= 0x1FAFF)
