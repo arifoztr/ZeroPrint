@@ -141,10 +141,10 @@ updateTelemetryCounters();
 
 function updateSoundButtonUI() {
     if (soundEnabled) {
-        btnSoundToggle.textContent = "[SES: AÇIK]";
+        btnSoundToggle.textContent = "Ses: Açık";
         btnSoundToggle.classList.add("active");
     } else {
-        btnSoundToggle.textContent = "[SES: KAPALI]";
+        btnSoundToggle.textContent = "Ses: Kapalı";
         btnSoundToggle.classList.remove("active");
     }
 }
@@ -235,7 +235,7 @@ btnSoundToggle.addEventListener("click", () => {
 function showToast(message, type = "info") {
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
-    const label = type === "success" ? "[OK]" : type === "error" ? "[ERR]" : "[SYS]";
+    const label = type === "success" ? "Başarılı" : type === "error" ? "Hata" : "Bilgi";
     toast.innerHTML = `<span class="toast-tag">${label}</span><span>${escapeHtml(message)}</span>`;
     toastContainer.appendChild(toast);
     setTimeout(() => {
@@ -281,14 +281,14 @@ async function fetchPrinters() {
         if (legacySelect) legacySelect.innerHTML = "";
 
         if (availablePrinters.length === 0) {
-            printerSelect.innerHTML = `<option value="AUTO">[YAZICI BULUNAMADI]</option>`;
-            if (legacySelect) legacySelect.innerHTML = `<option value="AUTO">[YAZICI BULUNAMADI]</option>`;
+            printerSelect.innerHTML = `<option value="AUTO">Yazıcı Bulunamadı</option>`;
+            if (legacySelect) legacySelect.innerHTML = `<option value="AUTO">Yazıcı Bulunamadı</option>`;
             selectedPrinter = "AUTO";
             return;
         }
 
         const idleName = findIdlePrinter(availablePrinters);
-        const autoOptText = `OTOMATİK (BOŞ: ${idleName || "YAZICI"})`;
+        const autoOptText = `Otomatik (Boş: ${idleName || "Yazıcı"})`;
 
         const optAuto = document.createElement("option");
         optAuto.value = "AUTO";
@@ -302,7 +302,7 @@ async function fetchPrinters() {
         }
 
         availablePrinters.forEach(p => {
-            const statusTag = p.is_ready === false ? " [MEŞGUL]" : " [BOŞ]";
+            const statusTag = p.is_ready === false ? " (Meşgul)" : " (Hazır)";
             const defTag = p.is_default ? " *" : "";
             const label = `${p.name}${statusTag}${defTag}`;
 
@@ -397,6 +397,8 @@ async function fetchQR(forceRetryOnSameToken = false) {
         stationUrlLink.title = stationUrl;
         if (stationUrlText) stationUrlText.textContent = stationUrl;
 
+        lastPublicBaseUrl = data.public_base_url || null;
+
         if (forceRetryOnSameToken && prevToken && data.token === prevToken) {
             setTimeout(() => fetchQR(false), 450);
         }
@@ -407,7 +409,34 @@ async function fetchQR(forceRetryOnSameToken = false) {
     }
 }
 
+// Cloudflare tunnel URL may arrive (or change after a tunnel restart) in the
+// middle of a 45s token window. Without this watcher the QR keeps pointing at
+// the LAN IP / a dead tunnel until the next token, which phones on mobile data
+// cannot reach.
+let lastPublicBaseUrl = null;
+let tunnelWatchTimer = null;
+
+async function watchTunnelUrl() {
+    try {
+        const res = await fetch(`/api/kiosk/tunnel?_=${Date.now()}`, { cache: "no-store" });
+        if (res.ok) {
+            const data = await res.json();
+            const current = data.public_base_url || null;
+            if (current !== lastPublicBaseUrl) {
+                await fetchQR(false);
+            }
+        }
+    } catch (err) {
+        console.error("Tunnel watch error:", err);
+    } finally {
+        // Poll fast while no public URL exists, slower once the tunnel is up.
+        const delay = lastPublicBaseUrl ? 10000 : 2000;
+        tunnelWatchTimer = setTimeout(watchTunnelUrl, delay);
+    }
+}
+
 function startQRCountdown() {
+    if (!tunnelWatchTimer) tunnelWatchTimer = setTimeout(watchTunnelUrl, 2000);
     if (qrTimerInterval) clearInterval(qrTimerInterval);
     qrTimerInterval = setInterval(() => {
         const rem = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
@@ -437,12 +466,12 @@ setInterval(() => fetchQR(false), 15000);
 
 btnCopyUrl.addEventListener("click", () => {
     navigator.clipboard.writeText(mobileUrlText.textContent);
-    showToast("MOBİL YÜKLEME ADRESİ KOPYALANDI", "success");
+    showToast("Mobil yükleme adresi kopyalandı", "success");
 });
 
 btnCopyStationUrl.addEventListener("click", () => {
     navigator.clipboard.writeText(stationUrlLink.textContent);
-    showToast("MÜŞTERİ İSTASYONU ADRESİ KOPYALANDI", "success");
+    showToast("Müşteri istasyonu adresi kopyalandı", "success");
 });
 
 btnOpenStation.addEventListener("click", () => {
@@ -472,9 +501,9 @@ function syncNlpTargetSelector(jobsList) {
     autoOpt.value = "AUTO";
     if (Array.isArray(jobsList) && jobsList.length > 0) {
         const topJob = jobsList[0];
-        autoOpt.textContent = `OTOMATİK (SIRADAKİ: ${topJob.tag || "#---"} — ${topJob.filename || "belge.pdf"})`;
+        autoOpt.textContent = `Otomatik (Sıradaki: ${topJob.tag || "#---"} — ${topJob.filename || "belge.pdf"})`;
     } else {
-        autoOpt.textContent = "OTOMATİK (SIRADAKİ AKTİF İŞ)";
+        autoOpt.textContent = "Otomatik (Sıradaki Aktif İş)";
     }
     nlpTargetJobSelect.appendChild(autoOpt);
 
@@ -482,7 +511,7 @@ function syncNlpTargetSelector(jobsList) {
         jobsList.forEach(j => {
             const opt = document.createElement("option");
             opt.value = j.job_id;
-            const pagesInfo = j.pages ? ` [${j.pages} SYF]` : "";
+            const pagesInfo = j.pages ? ` (${j.pages} Sayfa)` : "";
             opt.textContent = `${j.tag || "#---"} — ${j.filename || "belge.pdf"}${pagesInfo}`;
             nlpTargetJobSelect.appendChild(opt);
         });
@@ -512,7 +541,7 @@ function selectNlpTargetJob(jobId, focusInput = true) {
 
 function renderQueue(jobs) {
     cachedJobs = Array.isArray(jobs) ? jobs : [];
-    queueCountBadge.textContent = `${cachedJobs.length} İŞ`;
+    queueCountBadge.textContent = `${cachedJobs.length} İş`;
     if (queueBadge) queueBadge.textContent = `${cachedJobs.length} İş`;
     syncNlpTargetSelector(cachedJobs);
 
@@ -539,7 +568,7 @@ function renderQueue(jobs) {
 
         const pagesCount = job.pages || 1;
         const copiesCount = job.copies || 1;
-        const pagesLabel = job.pages ? `${pagesCount} SYF` : "BELİRSİZ";
+        const pagesLabel = job.pages ? `${pagesCount} Syf` : "Belirsiz";
 
         const nup = parseInt(job.nup || 1, 10);
         const rawFacesPerCopy = Math.ceil(pagesCount / nup);
@@ -580,33 +609,33 @@ function renderQueue(jobs) {
         const totalPrice = (perCopyCost * copiesCount).toFixed(2);
 
         const unitPrice = job.color ? effectivePriceColor : effectivePriceBw;
-        let colorSpec = job.color ? "[RENKLİ]" : "[S/B]";
+        let colorSpec = job.color ? "Renkli" : "S/B";
         let colorChipClass = job.color ? "cmyk" : "mono";
         let formulaHtml = `${printedSheets} &times; ₺${unitPrice.toFixed(2)}`;
 
         if (job.color && colorPages > 0 && bwPages > 0) {
-            colorSpec = `[AKILLI RENK: ${colorPages} RENKLİ + ${bwPages} S/B]`;
+            colorSpec = `Akıllı Renk: ${colorPages} Renkli + ${bwPages} S/B`;
             colorChipClass = "cmyk";
             formulaHtml = `${colorPages * copiesCount}R×₺${effectivePriceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${effectivePriceBw.toFixed(2)}`;
         } else if (job.color && colorPages === 0 && bwPages > 0) {
-            colorSpec = `[OTO S/B: ${bwPages} S/B]`;
+            colorSpec = `Otomatik S/B: ${bwPages} S/B`;
             colorChipClass = "mono";
             formulaHtml = `${printedSheets} &times; ₺${effectivePriceBw.toFixed(2)}`;
         }
 
-        const paperSpec = (paperSize === "A3") ? "[A3 ×2]" : "[A4]";
+        const paperSpec = (paperSize === "A3") ? "A3 (2×)" : "A4";
         let orientSpec = "";
         if (orientation === "portrait") {
-            orientSpec = "[DİKEY]";
+            orientSpec = "Dikey";
         } else if (orientation === "landscape") {
-            orientSpec = "[YATAY]";
+            orientSpec = "Yatay";
         }
-        const nupSpec = (nup > 1) ? `[1 KAĞIDA ${nup} SYF]` : "";
+        const nupSpec = (nup > 1) ? `1 Kağıda ${nup} Syf` : "";
 
-        const duplexSpec = job.duplex ? "[Arkalı Önlü]" : "[Tek Yön]";
+        const duplexSpec = job.duplex ? "Çift Yön" : "Tek Yön";
         const rangeSpec = job.page_range && job.page_range !== "all"
-            ? `[ARALIK: ${escapeHtml(job.page_range)}]`
-            : "[ARALIK: TÜMÜ]";
+            ? `Aralık: ${escapeHtml(job.page_range)}`
+            : "Tüm Sayfalar";
 
         const ageSec = Number(job.age || 0);
         const ttlRemaining = Math.max(0, JOB_TTL_SECONDS - ageSec);
@@ -623,7 +652,7 @@ function renderQueue(jobs) {
 
         const printerOptionsHtml = availablePrinters.map(p => {
             const safePName = escapeHtml(p.name);
-            const isBusy = p.is_ready === false ? " [MEŞGUL]" : "";
+            const isBusy = p.is_ready === false ? " (Meşgul)" : "";
             return `<option value="${safePName}">${safePName}${isBusy}</option>`;
         }).join("");
 
@@ -641,7 +670,7 @@ function renderQueue(jobs) {
             <div class="spool-doc-cell">
                 <div class="spool-title-line">
                     <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
-                    ${job.is_vip ? '<span class="vip-badge">[ * VIP ÖNCELİKLİ ]</span>' : ''}
+                    ${job.is_vip ? '<span class="vip-badge">VIP Öncelikli</span>' : ''}
                 </div>
                 <div class="spool-specs-bar">
                     <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
@@ -649,7 +678,7 @@ function renderQueue(jobs) {
                     <span class="spec-chip">${paperSpec}</span>
                     ${orientSpec ? `<span class="spec-chip">${orientSpec}</span>` : ""}
                     ${nupSpec ? `<span class="spec-chip">${nupSpec}</span>` : ""}
-                    <span class="spec-chip">[${pagesLabel} &times; ${copiesCount} KOPYA = ${printedSheets} YAPRAK${job.duplex ? ` (${totalFaces} YÜZ)` : ""}]</span>
+                    <span class="spec-chip">${pagesLabel} &times; ${copiesCount} Kopya = ${printedSheets} Yaprak${job.duplex ? ` (${totalFaces} Yüz)` : ""}</span>
                     <span class="spec-chip">${rangeSpec}</span>
                 </div>
             </div>
@@ -663,20 +692,20 @@ function renderQueue(jobs) {
             </div>
             <div class="spool-actions-cell">
                 <button type="button" class="btn-nlp-target ${isNlpTargeted ? 'active' : ''}" data-job-id="${safeJobId}" title="Bu işi Akıllı Asistan ile ayarlamak için seç">
-                    [⚡ Hızlı Ayarla]
+                    ⚡ Hızlı Ayarla
                 </button>
                 <button type="button" class="btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'VIP Önceliğini Kaldır' : 'VIP Öncelikli Sıraya Al'}">
-                    ${job.is_vip ? '[* VIP AKTİF]' : '[+ VIP]'}
+                    ${job.is_vip ? 'VIP Öncelikli' : '+ Öncelik'}
                 </button>
-                <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin (Varsayılan: Otomatik Boş Yazıcı)">
-                    <option value="AUTO">OTO: ${escapeHtml(idlePrinterName || "BOŞ YAZICI")}</option>
+                <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin">
+                    <option value="AUTO">Otomatik (${escapeHtml(idlePrinterName || "Boş Yazıcı")})</option>
                     ${printerOptionsHtml}
                 </select>
                 <button type="button" class="btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
-                    [ YAZDIR ]
+                    Yazdır
                 </button>
                 <button type="button" class="btn-cancel" data-job-id="${safeJobId}" title="İptal Et ve Listeden Kaldır">
-                    [ İPTAL ]
+                    İptal
                 </button>
             </div>
         `;
@@ -797,7 +826,7 @@ async function toggleJobVip(jobId, currentVip) {
             const err = await res.json().catch(() => ({}));
             throw new Error(err.detail || "VIP durumu güncellenemedi");
         }
-        showToast(nextVip ? "İş VIP önceliğe alındı [*]" : "VIP önceliği kaldırıldı", "info");
+        showToast(nextVip ? "İş VIP önceliğe alındı" : "VIP önceliği kaldırıldı", "info");
         await fetchJobs();
     } catch (err) {
         showToast("VIP hatası: " + err.message, "error");
@@ -856,7 +885,7 @@ function updateAutopilotBarUI(active, remainingSec, printedCount) {
         kioskAutopilotBar.classList.add("active");
         kioskAutopilotBar.style.display = "flex";
         if (autopilotStatusText) {
-            autopilotStatusText.textContent = `[SERİ BASKI MODU AKTİF // KALAN: ${formatRemainingTime(remainingSec)} // OTOMATİK BASKI DEVREDE]`;
+            autopilotStatusText.textContent = `Seri Baskı Modu Aktif | Kalan: ${formatRemainingTime(remainingSec)} | Otomatik Baskı Devrede`;
         }
         if (autopilotPrintedCountEl) {
             autopilotPrintedCountEl.textContent = String(printedCount ?? 0);
@@ -881,7 +910,7 @@ function startAutopilotCountdown(seconds, printedCount = 0) {
         if (autopilotRemainingSeconds <= 0) {
             stopAutopilotCountdown(false);
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[BİLGİ] SERİ BASKI SÜRESİ DOLDU (OTOMATİK BASKI KAPANDI)";
+                nlpStatusBadge.textContent = "Seri baskı süresi doldu (Otomatik baskı kapandı)";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -918,7 +947,7 @@ async function stopAutopilot() {
     } finally {
         stopAutopilotCountdown(true);
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = "[OK] SERİ BASKI DURDURULDU";
+            nlpStatusBadge.textContent = "Seri baskı durduruldu";
             nlpStatusBadge.className = "kiosk-nlp-status visible";
             nlpStatusBadge.style.display = "block";
         }
@@ -951,29 +980,29 @@ async function checkAutopilotStatus() {
 
 function formatKioskNlpSummary(parsed, targetTag) {
     const copiesNum = Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1);
-    const colorLabel = parsed.color ? "RENKLİ" : "S/B";
-    const duplexLabel = parsed.duplex ? "ÇİFT YÜZ" : "TEK YÜZ";
+    const colorLabel = parsed.color ? "Renkli" : "S/B";
+    const duplexLabel = parsed.duplex ? "Çift Yön" : "Tek Yön";
     const rawRange = String(parsed.page_range || "all").trim().toLowerCase();
-    let rangeLabel = "TÜMÜ";
-    if (rawRange === "odd") rangeLabel = "TEK SAYFALAR";
-    else if (rawRange === "even") rangeLabel = "ÇİFT SAYFALAR";
-    else if (rawRange && rawRange !== "all") rangeLabel = rawRange.toUpperCase();
+    let rangeLabel = "Tümü";
+    if (rawRange === "odd") rangeLabel = "Tek Sayfalar";
+    else if (rawRange === "even") rangeLabel = "Çift Sayfalar";
+    else if (rawRange && rawRange !== "all") rangeLabel = rawRange;
 
     const rawOrient = String(parsed.orientation || "portrait").toLowerCase();
-    let orientLabel = "DİKEY";
-    if (rawOrient === "landscape") orientLabel = "YATAY";
-    else if (rawOrient === "auto") orientLabel = "OTOMATİK";
+    let orientLabel = "Dikey";
+    if (rawOrient === "landscape") orientLabel = "Yatay";
+    else if (rawOrient === "auto") orientLabel = "Otomatik";
 
-    const srcLabel = parsed.source === "ollama" ? "OLLAMA LLM" : "YEREL MOTOR";
-    const tagPrefix = targetTag ? `[HEDEF: ${targetTag}] ` : "";
-    return `${tagPrefix}${copiesNum} KOPYA | ${colorLabel} | ${duplexLabel} | SAYFA: ${rangeLabel} | ${orientLabel} [${srcLabel}]`;
+    const srcLabel = parsed.source === "ollama" ? "Ollama LLM" : "Kural Motoru";
+    const tagPrefix = targetTag ? `Hedef: ${targetTag} • ` : "";
+    return `${tagPrefix}${copiesNum} Kopya • ${colorLabel} • ${duplexLabel} • Sayfa: ${rangeLabel} • ${orientLabel} (${srcLabel})`;
 }
 
 async function submitKioskNlpCommand(rawPrompt) {
     const promptText = String(rawPrompt ?? (nlpCommandInput ? nlpCommandInput.value : "")).trim();
     if (!promptText) {
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = "[!] Lütfen yazdırma tercihinizi yazın.";
+            nlpStatusBadge.textContent = "Lütfen yazdırma tercihinizi yazın.";
             nlpStatusBadge.className = "kiosk-nlp-status visible error";
             nlpStatusBadge.style.display = "block";
         }
@@ -991,7 +1020,7 @@ async function submitKioskNlpCommand(rawPrompt) {
 
     if (btnNlpApply) {
         btnNlpApply.disabled = true;
-        btnNlpApply.textContent = "İŞLENİYOR...";
+        btnNlpApply.textContent = "İşleniyor...";
     }
 
     try {
@@ -1010,7 +1039,7 @@ async function submitKioskNlpCommand(rawPrompt) {
         const parsed = await parseRes.json();
 
         if (nlpEngineBadge) {
-            nlpEngineBadge.textContent = "✨ Akıllı Asistan";
+            nlpEngineBadge.textContent = "✨ Hızlı Komut";
         }
 
         const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
@@ -1069,7 +1098,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             startAutopilotCountdown(remainingSec, printedCount);
 
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = `[OK] SERİ BASKI BAŞLATILDI: ${durationMin} DAKİKA BOYUNCA GELEN TÜM İŞLER OTOMATİK BASILACAK`;
+                nlpStatusBadge.textContent = `Seri baskı başlatıldı: ${durationMin} dakika boyunca gelen tüm işler otomatik basılacak`;
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -1094,7 +1123,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             }
             stopAutopilotCountdown(true);
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[OK] SERİ BASKI DURDURULDU";
+                nlpStatusBadge.textContent = "Seri baskı durduruldu";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -1114,7 +1143,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             if (parsed.target === "all") {
                 if (!cachedJobs || cachedJobs.length === 0) {
                     if (nlpStatusBadge) {
-                        nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                        nlpStatusBadge.textContent = "Kuyrukta basılacak iş yok";
                         nlpStatusBadge.className = "kiosk-nlp-status visible error";
                         nlpStatusBadge.style.display = "block";
                     }
@@ -1142,7 +1171,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = `[OK] Belge Yazıcıya Gönderildi (${successCount} İş)`;
+                    nlpStatusBadge.textContent = `Belge Yazıcıya Gönderildi (${successCount} İş)`;
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1153,7 +1182,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             if (parsed.target === "next" || parsed.target === "first") {
                 if (!cachedJobs || cachedJobs.length === 0) {
                     if (nlpStatusBadge) {
-                        nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                        nlpStatusBadge.textContent = "Kuyrukta basılacak iş yok";
                         nlpStatusBadge.className = "kiosk-nlp-status visible error";
                         nlpStatusBadge.style.display = "block";
                     }
@@ -1179,7 +1208,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
+                    nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1192,7 +1221,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 const target = (cachedJobs || []).find(j => String(j.job_id) === String(targetId)) || (cachedJobs && cachedJobs[0]);
                 if (!target) {
                     if (nlpStatusBadge) {
-                        nlpStatusBadge.textContent = "[!] HEDEF İŞ BULUNAMADI";
+                        nlpStatusBadge.textContent = "Hedef iş bulunamadı";
                         nlpStatusBadge.className = "kiosk-nlp-status visible error";
                         nlpStatusBadge.style.display = "block";
                     }
@@ -1217,7 +1246,7 @@ async function submitKioskNlpCommand(rawPrompt) {
                 await fetchJobs();
                 await fetchAccountingReport();
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
+                    nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1228,7 +1257,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             // Default single job print
             if (!cachedJobs || cachedJobs.length === 0) {
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "[!] KUYRUKTA BASILACAK İŞ YOK";
+                    nlpStatusBadge.textContent = "Kuyrukta basılacak iş yok";
                     nlpStatusBadge.className = "kiosk-nlp-status visible error";
                     nlpStatusBadge.style.display = "block";
                 }
@@ -1256,7 +1285,7 @@ async function submitKioskNlpCommand(rawPrompt) {
             await fetchJobs();
             await fetchAccountingReport();
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "[OK] Belge Yazıcıya Gönderildi";
+                nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -1268,9 +1297,9 @@ async function submitKioskNlpCommand(rawPrompt) {
         // ACTION 4: SET SETTINGS (EXISTING BEHAVIOR)
         // =============================================================
         if (!targetJob) {
-            const previewSummary = formatKioskNlpSummary(parsed, "KUYRUK BOŞ");
+            const previewSummary = formatKioskNlpSummary(parsed, "Kuyruk Boş");
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = `[OK] AYRIŞTIRILDI: ${previewSummary} — KUYRUKTA AKTİF İŞ YOK`;
+                nlpStatusBadge.textContent = `Ayrıştırıldı: ${previewSummary} — Kuyrukta aktif iş yok`;
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
@@ -1302,7 +1331,7 @@ async function submitKioskNlpCommand(rawPrompt) {
 
         const summaryText = formatKioskNlpSummary(parsed, targetJob.tag || "#---");
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = `[OK] UYGULANDI: ${summaryText}`;
+            nlpStatusBadge.textContent = `Uygulandı: ${summaryText}`;
             nlpStatusBadge.className = "kiosk-nlp-status visible";
             nlpStatusBadge.style.display = "block";
         }
@@ -1312,7 +1341,7 @@ async function submitKioskNlpCommand(rawPrompt) {
         await fetchAccountingReport();
     } catch (err) {
         if (nlpStatusBadge) {
-            nlpStatusBadge.textContent = `[ERR] KOMUT HATASI: ${err.message || "Bilinmeyen hata"}`;
+            nlpStatusBadge.textContent = `Komut hatası: ${err.message || "Bilinmeyen hata"}`;
             nlpStatusBadge.className = "kiosk-nlp-status visible error";
             nlpStatusBadge.style.display = "block";
         }
@@ -1320,7 +1349,7 @@ async function submitKioskNlpCommand(rawPrompt) {
     } finally {
         if (btnNlpApply) {
             btnNlpApply.disabled = false;
-            btnNlpApply.textContent = "UYGULA [ENTER]";
+            btnNlpApply.textContent = "Uygula";
         }
     }
 }
@@ -1416,7 +1445,7 @@ function resetPosStats() {
         posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
         savePosStats();
         renderPosStats();
-        showToast("GÜNLÜK KASA SAYACI SIFIRLANDI", "info");
+        showToast("Günlük kasa sayacı sıfırlandı", "info");
     }
 }
 
@@ -1448,7 +1477,7 @@ window.printJob = async function(jobId, tag, overridePrinter) {
     }
 
     if (!targetPrinter || (targetPrinter === "AUTO" && availablePrinters.length === 0)) {
-        showToast("LÜTFEN ÖNCE HEDEF YAZICI SEÇİN", "error");
+        showToast("Lütfen önce hedef yazıcı seçin", "error");
         return;
     }
 
@@ -1457,7 +1486,7 @@ window.printJob = async function(jobId, tag, overridePrinter) {
     const btn = document.querySelector(`#job-${CSS.escape(jobId)} .btn-print`);
     if (btn) {
         btn.disabled = true;
-        btn.textContent = "[ BASILIYOR... ]";
+        btn.textContent = "Yazdırılıyor...";
     }
 
     try {
@@ -1526,10 +1555,10 @@ window.printJob = async function(jobId, tag, overridePrinter) {
         fetchAccountingReport();
         fetchSupplies();
     } catch (err) {
-        showToast(`YAZDIRMA HATASI: ${err.message}`, "error");
+        showToast(`Yazdırma hatası: ${err.message}`, "error");
         if (btn) {
             btn.disabled = false;
-            btn.textContent = "[ YAZDIR ]";
+            btn.textContent = "Yazdır";
         }
     }
 };
@@ -1558,14 +1587,14 @@ function switchSpoolTab(tab) {
         if (tabBtnQueue) tabBtnQueue.classList.remove("active");
         if (viewActiveQueue) viewActiveQueue.style.display = "none";
         if (viewHistory) viewHistory.style.display = "flex";
-        if (btnRefreshText) btnRefreshText.textContent = "GEÇMİŞİ YENİLE";
+        if (btnRefreshText) btnRefreshText.textContent = "Geçmişi Yenile";
         fetchHistory(false);
     } else {
         if (tabBtnQueue) tabBtnQueue.classList.add("active");
         if (tabBtnHistory) tabBtnHistory.classList.remove("active");
         if (viewActiveQueue) viewActiveQueue.style.display = "flex";
         if (viewHistory) viewHistory.style.display = "none";
-        if (btnRefreshText) btnRefreshText.textContent = "KUYRUĞU YENİLE";
+        if (btnRefreshText) btnRefreshText.textContent = "Kuyruğu Yenile";
         fetchJobs();
     }
 }
@@ -1633,13 +1662,13 @@ function renderHistory(items) {
         const modeBadge = document.createElement("span");
         if (item.color_label === "Renkli") {
             modeBadge.className = "history-badge history-badge-color";
-            modeBadge.innerHTML = "● RENKLİ";
+            modeBadge.innerHTML = "● Renkli";
         } else if (item.color_label === "Renkli + S/B") {
             modeBadge.className = "history-badge history-badge-mixed";
-            modeBadge.innerHTML = "◐ RENKLİ + S/B";
+            modeBadge.innerHTML = "◐ Renkli + S/B";
         } else {
             modeBadge.className = "history-badge history-badge-mono";
-            modeBadge.innerHTML = "○ SİYAH-BEYAZ";
+            modeBadge.innerHTML = "○ Siyah-Beyaz";
         }
         colMode.appendChild(modeBadge);
 
@@ -1694,7 +1723,7 @@ function connectWebSocket() {
 
     ws.onopen = () => {
         connBadge.classList.remove("offline");
-        connText.textContent = "BAĞLI";
+        connText.textContent = "Bağlı";
         if (wsDot) wsDot.classList.remove("offline");
         if (wsStatus) wsStatus.textContent = "Canlı Bağlantı";
     };
@@ -1704,7 +1733,7 @@ function connectWebSocket() {
             const data = JSON.parse(event.data);
             if (data.event === "job_added") {
                 playNotificationSound();
-                showToast(`YENİ İŞ GELDİ: ${data.tag} (${data.filename})`, "success");
+                showToast(`Yeni iş geldi: ${data.tag} (${data.filename})`, "success");
                 fetchJobs();
                 fetchAccountingReport();
                 fetchHistory();
@@ -1730,7 +1759,7 @@ function connectWebSocket() {
 
     ws.onclose = () => {
         connBadge.classList.add("offline");
-        connText.textContent = "BAĞLANTI YOK";
+        connText.textContent = "Bağlantı Yok";
         if (wsDot) wsDot.classList.add("offline");
         if (wsStatus) wsStatus.textContent = "Yeniden Bağlanıyor...";
         setTimeout(connectWebSocket, 3000);
@@ -1808,7 +1837,7 @@ function renderZReportModal(data) {
     const now = new Date();
     const timeStr = now.toTimeString().split(" ")[0];
     if (zRepHeaderTime) {
-        zRepHeaderTime.textContent = `Tarih: ${data.date || now.toISOString().split("T")[0]} // Saat: ${timeStr}`;
+        zRepHeaderTime.textContent = `Tarih: ${data.date || now.toISOString().split("T")[0]} • Saat: ${timeStr}`;
     }
 
     // 1. Ciro
@@ -1845,7 +1874,7 @@ function renderZReportModal(data) {
         hourlyBarsGrid.innerHTML = "";
         const hours = data.hourly_distribution;
         const maxJobs = Math.max(1, ...hours.map(h => Number(h.jobs || 0)));
-        if (zChartPeakLabel) zChartPeakLabel.textContent = `ZİRVE: ${maxJobs} İŞ / SAAT`;
+        if (zChartPeakLabel) zChartPeakLabel.textContent = `Zirve: ${maxJobs} İş / Saat`;
 
         hours.forEach(h => {
             const jobsCount = Number(h.jobs || 0);
@@ -1969,23 +1998,23 @@ function renderSupplies(data) {
     let isCriticalAlarm = false;
 
     if (paper.status === "critical") {
-        activeAlarmMsg = `[!] DİKKAT: ${paper.message || "KÂĞIT BİTTİ"}`;
+        activeAlarmMsg = `Kritik: ${paper.message || "Kâğıt Bitti"}`;
         isCriticalAlarm = true;
     } else if (mono.status === "critical") {
-        activeAlarmMsg = `[!] DİKKAT: ${mono.message || "TONER BİTTİ"}`;
+        activeAlarmMsg = `Kritik: ${mono.message || "Toner Bitti"}`;
         isCriticalAlarm = true;
     } else if (color.status === "critical") {
-        activeAlarmMsg = `[!] DİKKAT: ${color.message || "RENKLİ TONER BİTTİ"}`;
+        activeAlarmMsg = `Kritik: ${color.message || "Renkli Toner Bitti"}`;
         isCriticalAlarm = true;
     } else if (alerts.length > 0) {
-        activeAlarmMsg = `[!] ALARM: ${alerts[0]}`;
+        activeAlarmMsg = `Alarm: ${alerts[0]}`;
         isCriticalAlarm = true;
     } else if (paper.status === "warning") {
-        activeAlarmMsg = `[!] UYARI: ${paper.message || "KÂĞIT AZALIYOR"}`;
+        activeAlarmMsg = `Uyarı: ${paper.message || "Kâğıt Azalıyor"}`;
     } else if (mono.status === "warning") {
-        activeAlarmMsg = `[!] UYARI: ${mono.message || "TONER AZALIYOR"}`;
+        activeAlarmMsg = `Uyarı: ${mono.message || "Toner Azalıyor"}`;
     } else if (color.status === "warning") {
-        activeAlarmMsg = `[!] UYARI: ${color.message || "RENKLİ TONER AZALIYOR"}`;
+        activeAlarmMsg = `Uyarı: ${color.message || "Renkli Toner Azalıyor"}`;
     }
 
     if (hdrSupplyAlarm) {
@@ -2010,7 +2039,7 @@ function renderSupplies(data) {
     if (modalPaperCapacity) modalPaperCapacity.textContent = `${paper.remaining ?? 0} / ${paper.capacity ?? 500} Yaprak`;
     if (modalPaperBar) modalPaperBar.style.width = `${Math.min(100, Math.max(0, paper.percent ?? 0))}%`;
     if (modalPaperStatusBadge) {
-        modalPaperStatusBadge.textContent = paper.message || "NORMAL";
+        modalPaperStatusBadge.textContent = paper.message || "Normal";
         modalPaperStatusBadge.className = `tech-spec-tag status-${paper.status || 'ok'}`;
     }
 
@@ -2023,7 +2052,7 @@ function renderSupplies(data) {
     if (modalMonoCapacity) modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${mono.capacity ?? 2500} Sayfa`;
     if (modalMonoBar) modalMonoBar.style.width = `${Math.min(100, Math.max(0, mono.percent ?? 0))}%`;
     if (modalMonoStatusBadge) {
-        modalMonoStatusBadge.textContent = mono.message || "NORMAL";
+        modalMonoStatusBadge.textContent = mono.message || "Normal";
         modalMonoStatusBadge.className = `tech-spec-tag status-${mono.status || 'ok'}`;
     }
 
@@ -2036,7 +2065,7 @@ function renderSupplies(data) {
     if (modalColorCapacity) modalColorCapacity.textContent = `${color.remaining ?? 0} / ${color.capacity ?? 1500} Sayfa`;
     if (modalColorBar) modalColorBar.style.width = `${Math.min(100, Math.max(0, color.percent ?? 0))}%`;
     if (modalColorStatusBadge) {
-        modalColorStatusBadge.textContent = color.message || "NORMAL";
+        modalColorStatusBadge.textContent = color.message || "Normal";
         modalColorStatusBadge.className = `tech-spec-tag status-${color.status || 'ok'}`;
     }
 
@@ -2044,7 +2073,7 @@ function renderSupplies(data) {
     const hardwareAlertsList = document.getElementById("hardwareAlertsList");
     const hardwareAlertsCount = document.getElementById("hardwareAlertsCount");
     if (hardwareAlertsCount) {
-        hardwareAlertsCount.textContent = `${alerts.length} ALARM`;
+        hardwareAlertsCount.textContent = `${alerts.length} Alarm`;
     }
     if (hardwareAlertsList) {
         if (alerts.length === 0) {
@@ -2052,7 +2081,7 @@ function renderSupplies(data) {
         } else {
             hardwareAlertsList.innerHTML = alerts.map(alt => `
                 <div class="alert-item-row">
-                    <span class="alert-item-icon">[!]</span>
+                    <span class="alert-item-icon">!</span>
                     <span class="alert-item-text">${escapeHtml(alt)}</span>
                 </div>
             `).join("");
@@ -2127,6 +2156,21 @@ if (btnRefillPaper) btnRefillPaper.addEventListener("click", () => resetSupplies
 if (btnRefillMono) btnRefillMono.addEventListener("click", () => resetSupplies("toner_mono"));
 if (btnRefillColor) btnRefillColor.addEventListener("click", () => resetSupplies("toner_color"));
 if (btnRefillAll) btnRefillAll.addEventListener("click", () => resetSupplies("all"));
+
+// Header Actions & Settings Dropdown Toggle
+const btnHeaderMenu = document.getElementById("btnHeaderMenu");
+const headerMenuDropdown = document.getElementById("headerMenuDropdown");
+if (btnHeaderMenu && headerMenuDropdown) {
+    btnHeaderMenu.addEventListener("click", (e) => {
+        e.stopPropagation();
+        headerMenuDropdown.classList.toggle("open");
+    });
+    document.addEventListener("click", (e) => {
+        if (!headerMenuDropdown.contains(e.target) && e.target !== btnHeaderMenu) {
+            headerMenuDropdown.classList.remove("open");
+        }
+    });
+}
 
 // =========================================================================
 // BOOTSTRAP
