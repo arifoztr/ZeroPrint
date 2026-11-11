@@ -2588,3 +2588,55 @@ def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
     assert 'id="btnExportCsv"' in k_html
     assert "/api/kiosk/accounting/report" in k_bundle
     assert "/api/kiosk/accounting/export?format=csv" in k_bundle
+
+
+def test_tunnel_is_dead_detection(tmp_path) -> None:
+    """_tunnel_is_dead detects revoked quick tunnels via cloudflared log tail."""
+    from server.tunnel import TunnelManager
+
+    missing_log = tmp_path / "missing.log"
+    assert TunnelManager._tunnel_is_dead(missing_log) is False
+
+    log_file = tmp_path / "tunnel.log"
+    log_file.write_text(
+        '{"level":"info","message":"Registered tunnel connection"}\n',
+        encoding="utf-8",
+    )
+    assert TunnelManager._tunnel_is_dead(log_file) is False
+
+    log_file.write_text(
+        '{"level":"info","message":"Registered tunnel connection"}\n'
+        '{"level":"error","error":"Unauthorized: Tunnel not found"}\n',
+        encoding="utf-8",
+    )
+    assert TunnelManager._tunnel_is_dead(log_file) is True
+
+    log_file.write_text(
+        '{"level":"error","error":"Unauthorized: Tunnel not found"}\n'
+        '{"level":"info","message":"Registered tunnel connection"}\n',
+        encoding="utf-8",
+    )
+    assert TunnelManager._tunnel_is_dead(log_file) is False
+
+
+def test_kiosk_tunnel_status_endpoint() -> None:
+    """GET /api/kiosk/tunnel reports the current public base URL."""
+    from fastapi.testclient import TestClient
+
+    from server.app import app
+    from server.routes import get_state
+
+    client = TestClient(app)
+    state = get_state()
+    previous = state.public_base_url
+    try:
+        state.public_base_url = None
+        res = client.get("/api/kiosk/tunnel")
+        assert res.status_code == 200
+        assert res.json() == {"public_base_url": None}
+
+        state.public_base_url = "https://abc.trycloudflare.com"
+        res = client.get("/api/kiosk/tunnel")
+        assert res.json() == {"public_base_url": "https://abc.trycloudflare.com"}
+    finally:
+        state.public_base_url = previous

@@ -106,6 +106,14 @@ def get_local_lan_ip() -> str:
         return "127.0.0.1"
 
 
+@router.get("/kiosk/tunnel")
+async def get_kiosk_tunnel(response: Response) -> dict[str, Any]:
+    """Lightweight tunnel status so the kiosk can refresh a stale QR quickly."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    state = get_state()
+    return {"public_base_url": state.public_base_url}
+
+
 @router.get("/kiosk/qr")
 async def get_kiosk_qr(request: Request, response: Response) -> dict[str, Any]:
     """Generate dynamic QR token and base64 QR image for mobile pairing."""

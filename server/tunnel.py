@@ -133,6 +133,27 @@ class TunnelManager:
                 pass
             self._proc = None
 
+    @staticmethod
+    def _tunnel_is_dead(log_path: Path) -> bool:
+        """Detect a quick tunnel that Cloudflare has deleted server-side.
+
+        cloudflared keeps running and retrying forever in this case, so the
+        process-exit check alone never notices the stale public URL.
+        """
+        try:
+            with open(log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 8192))
+                tail = f.read().decode("utf-8", errors="ignore")
+        except OSError:
+            return False
+        last_error = tail.rfind("Tunnel not found")
+        if last_error == -1:
+            return False
+        last_ok = tail.rfind("Registered tunnel connection")
+        return last_error > last_ok
+
     def _watchdog_loop(self, bin_path: str, state: AppState | None) -> None:
         """Continuously maintain the cloudflared tunnel process."""
         tools_dir = get_base_dir() / "tools"
@@ -198,6 +219,12 @@ class TunnelManager:
                     if self._proc.poll() is not None:
                         logger.warning(
                             "cloudflared process exited unexpectedly. Restarting..."
+                        )
+                        break
+                    if self._tunnel_is_dead(log_path):
+                        logger.warning(
+                            "Quick tunnel was revoked by Cloudflare "
+                            "(Tunnel not found). Requesting a new one..."
                         )
                         break
                     time.sleep(3.0)
