@@ -141,6 +141,16 @@ def make_test_environment(
     return client, state, spooler
 
 
+def _fetch_frontend_bundle(client: TestClient, role: str) -> tuple[str, str]:
+    """Fetch `<role>/index.html` and `<role>/js/app.js`, returning `(html, html + js)`."""
+    res_html = client.get(f"/client/{role}/index.html")
+    assert res_html.status_code == 200
+    res_js = client.get(f"/client/{role}/js/app.js")
+    assert res_js.status_code == 200
+    html = res_html.text
+    return html, html + "\n" + res_js.text
+
+
 # ============================================================================
 # Existing 5 Server Tests (Preserved)
 # ============================================================================
@@ -911,12 +921,11 @@ def test_station_redirect() -> None:
         == "/client/station/index.html?lang=tr&desk=2"
     )
 
-    # Verify static file /client/station/index.html is served with 200 OK and has no queue exposure
-    res_html = client.get("/client/station/index.html")
-    assert res_html.status_code == 200
-    assert "ZeroPrint — Müşteri Belge Gönderim İstasyonu" in res_html.text
-    assert "/api/jobs" not in res_html.text
-    assert "/ws/kiosk" not in res_html.text
+    # Verify static files /client/station/index.html + js/app.js are served with 200 OK and have no queue exposure
+    station_html, station_bundle = _fetch_frontend_bundle(client, "station")
+    assert "ZeroPrint — Müşteri Belge Gönderim İstasyonu" in station_html
+    assert "/api/jobs" not in station_bundle
+    assert "/ws/kiosk" not in station_bundle
 
 
 def test_kiosk_qr_station_url_and_public_base_url_config() -> None:
@@ -1552,40 +1561,22 @@ def test_print_auto_printer_502_when_no_printers_available() -> None:
 
 
 def test_frontend_default_duplex_and_bw_settings() -> None:
-    """Verify GET /client/mobile/index.html and GET /client/station/index.html default to duplex and bw."""
+    """Verify GET /client/mobile/index.html and GET /client/station/index.html (with js/app.js) default to duplex and bw."""
     client, _, _ = make_test_environment()
 
-    # Mobile
-    res_mobile = client.get("/client/mobile/index.html")
-    assert res_mobile.status_code == 200
-    mobile_html = res_mobile.text
-    assert 'id="btn-duplex-double"' in mobile_html
-    assert 'class="toggle-btn active" id="btn-duplex-double"' in mobile_html
-    assert "let isDuplex = true;" in mobile_html
-    assert 'class="toggle-btn active" id="btn-color-bw"' in mobile_html
-    assert "let isColor = false;" in mobile_html
-
-    # Station
-    res_station = client.get("/client/station/index.html")
-    assert res_station.status_code == 200
-    station_html = res_station.text
-    assert 'id="btn-duplex-double"' in station_html
-    assert 'class="toggle-btn active" id="btn-duplex-double"' in station_html
-    assert "let isDuplex = true;" in station_html
-    assert 'class="toggle-btn active" id="btn-color-bw"' in station_html
-    assert "let isColor = false;" in station_html
+    for role in ("mobile", "station"):
+        html, bundle = _fetch_frontend_bundle(client, role)
+        assert 'id="btn-duplex-double"' in html
+        assert 'class="toggle-btn active" id="btn-duplex-double"' in html
+        assert "let isDuplex = true;" in bundle
+        assert 'class="toggle-btn active" id="btn-color-bw"' in html
+        assert "let isColor = false;" in bundle
 
 
 def test_frontend_kiosk_automatic_idle_printer_and_qr_refresh() -> None:
-    """Verify GET /client/kiosk/index.html contains findIdlePrinter, job-printer-select, and qrExpiresAt."""
+    """Verify GET /client/kiosk/index.html + js/app.js contains findIdlePrinter, job-printer-select, and qrExpiresAt."""
     client, _, _ = make_test_environment()
-    res_kiosk = client.get("/client/kiosk/index.html")
-    assert res_kiosk.status_code == 200
-    kiosk_html = res_kiosk.text
-    res_js = client.get("/client/kiosk/js/app.js")
-    kiosk_bundle = kiosk_html + (
-        "\n" + res_js.text if res_js.status_code == 200 else ""
-    )
+    _, kiosk_bundle = _fetch_frontend_bundle(client, "kiosk")
 
     assert "findIdlePrinter" in kiosk_bundle
     assert "job-printer-select" in kiosk_bundle
@@ -1594,15 +1585,13 @@ def test_frontend_kiosk_automatic_idle_printer_and_qr_refresh() -> None:
 
 
 def test_frontend_station_wall_clock_qr_refresh_and_no_store() -> None:
-    """Verify GET /client/station/index.html includes qrExpiresAt and cache: 'no-store' dynamic QR refresh logic."""
+    """Verify GET /client/station/index.html + js/app.js includes qrExpiresAt and cache: 'no-store' dynamic QR refresh logic."""
     client, _, _ = make_test_environment()
-    res_station = client.get("/client/station/index.html")
-    assert res_station.status_code == 200
-    station_html = res_station.text
+    _, station_bundle = _fetch_frontend_bundle(client, "station")
 
-    assert "qrExpiresAt" in station_html
-    assert 'cache: "no-store"' in station_html
-    assert "/api/kiosk/qr" in station_html
+    assert "qrExpiresAt" in station_bundle
+    assert 'cache: "no-store"' in station_bundle
+    assert "/api/kiosk/qr" in station_bundle
 
 
 def _create_mixed_pdf_for_server() -> bytes:
@@ -2507,24 +2496,13 @@ def test_frontend_duplex_preview_and_kiosk_pricing_elements() -> None:
     """Verify frontend code transmits duplex to /api/preview and kiosk uses physical sheets for price calculation."""
     client, _, _ = make_test_environment()
 
-    # Mobile
-    res_mobile = client.get("/client/mobile/index.html")
-    assert res_mobile.status_code == 200
-    assert 'formData.append("duplex", isDuplex);' in res_mobile.text
-
-    # Station
-    res_station = client.get("/client/station/index.html")
-    assert res_station.status_code == 200
-    assert 'formData.append("duplex", isDuplex);' in res_station.text
+    # Mobile & Station
+    for role in ("mobile", "station"):
+        _, bundle = _fetch_frontend_bundle(client, role)
+        assert 'formData.append("duplex", isDuplex);' in bundle
 
     # Kiosk
-    res_kiosk = client.get("/client/kiosk/index.html")
-    assert res_kiosk.status_code == 200
-    kiosk_html = res_kiosk.text
-    res_js = client.get("/client/kiosk/js/app.js")
-    kiosk_bundle = kiosk_html + (
-        "\n" + res_js.text if res_js.status_code == 200 else ""
-    )
+    _, kiosk_bundle = _fetch_frontend_bundle(client, "kiosk")
     assert (
         "const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2)"
         " : rawFacesPerCopy;" in kiosk_bundle
@@ -2538,44 +2516,23 @@ def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
     """Verify CamScanner toolbar in mobile/station and Z-Report modal console in kiosk."""
     client, _, _ = make_test_environment()
 
-    # 1. Mobile interface checks
-    res_mobile = client.get("/client/mobile/index.html")
-    assert res_mobile.status_code == 200
-    m_html = res_mobile.text
-    assert 'id="camscanner-panel"' in m_html
-    assert 'data-filter="bw_binarize"' in m_html
-    assert 'data-filter="grayscale"' in m_html
-    assert 'data-filter="color_enhanced"' in m_html
-    assert 'data-filter="original"' in m_html
-    assert 'id="btn-rotate-img"' in m_html
-    assert 'id="btn-crop-open"' in m_html
-    assert 'id="crop-modal"' in m_html
-    assert 'formData.append("image_filter", selectedImageFilter);' in m_html
-    assert 'formData.append("rotation", String(selectedRotation));' in m_html
-    assert 'formData.append("crop_box", JSON.stringify(selectedCropBox));' in m_html
-
-    # 2. Station interface checks
-    res_station = client.get("/client/station/index.html")
-    assert res_station.status_code == 200
-    s_html = res_station.text
-    assert 'id="camscanner-panel"' in s_html
-    assert 'data-filter="bw_binarize"' in s_html
-    assert 'data-filter="grayscale"' in s_html
-    assert 'data-filter="color_enhanced"' in s_html
-    assert 'data-filter="original"' in s_html
-    assert 'id="btn-rotate-img"' in s_html
-    assert 'id="btn-crop-open"' in s_html
-    assert 'id="crop-modal"' in s_html
-    assert 'formData.append("image_filter", selectedImageFilter);' in s_html
-    assert 'formData.append("rotation", String(selectedRotation));' in s_html
-    assert 'formData.append("crop_box", JSON.stringify(selectedCropBox));' in s_html
+    # 1 & 2. Mobile and Station interface checks
+    for role in ("mobile", "station"):
+        html, bundle = _fetch_frontend_bundle(client, role)
+        assert 'id="camscanner-panel"' in html
+        assert 'data-filter="bw_binarize"' in html
+        assert 'data-filter="grayscale"' in html
+        assert 'data-filter="color_enhanced"' in html
+        assert 'data-filter="original"' in html
+        assert 'id="btn-rotate-img"' in html
+        assert 'id="btn-crop-open"' in html
+        assert 'id="crop-modal"' in html
+        assert 'formData.append("image_filter", selectedImageFilter);' in bundle
+        assert 'formData.append("rotation", String(selectedRotation));' in bundle
+        assert 'formData.append("crop_box", JSON.stringify(selectedCropBox));' in bundle
 
     # 3. Kiosk Z-Report interface checks
-    res_kiosk = client.get("/client/kiosk/index.html")
-    assert res_kiosk.status_code == 200
-    k_html = res_kiosk.text
-    res_k_js = client.get("/client/kiosk/js/app.js")
-    k_bundle = k_html + ("\n" + res_k_js.text if res_k_js.status_code == 200 else "")
+    k_html, k_bundle = _fetch_frontend_bundle(client, "kiosk")
     assert 'id="btnZReport"' in k_html
     assert "KASA &amp; Z-RAPORU" in k_html
     assert 'id="zReportModal"' in k_html

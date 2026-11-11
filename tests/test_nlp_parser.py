@@ -501,21 +501,25 @@ class TestNlpApiRoutes:
         for rel_path in (
             "core/nlp_parser.py",
             "client/station/index.html",
+            "client/station/css/style.css",
+            "client/station/js/app.js",
             "client/mobile/index.html",
+            "client/mobile/css/style.css",
+            "client/mobile/js/app.js",
             "client/kiosk/index.html",
             "client/kiosk/css/style.css",
             "client/kiosk/js/app.js",
         ):
             path_obj = root / rel_path
-            if path_obj.exists():
-                content = path_obj.read_text(encoding="utf-8")
-                # Allow approved UI icon characters (💬, ⚡, ✨, 🔍, 📸)
-                sanitized_content = "".join(
-                    ch for ch in content if ch not in {"💬", "⚡", "✨", "🔍", "📸"}
-                )
-                assert not emoji_re.search(sanitized_content), (
-                    f"Emoji violation detected in {rel_path}"
-                )
+            assert path_obj.exists(), f"Missing expected file: {rel_path}"
+            content = path_obj.read_text(encoding="utf-8")
+            # Allow approved UI icon characters (💬, ⚡, ✨, 🔍, 📸)
+            sanitized_content = "".join(
+                ch for ch in content if ch not in {"💬", "⚡", "✨", "🔍", "📸"}
+            )
+            assert not emoji_re.search(sanitized_content), (
+                f"Emoji violation detected in {rel_path}"
+            )
 
         for ui_path in (
             "client/station/index.html",
