@@ -397,6 +397,8 @@ async function fetchQR(forceRetryOnSameToken = false) {
         stationUrlLink.title = stationUrl;
         if (stationUrlText) stationUrlText.textContent = stationUrl;
 
+        lastPublicBaseUrl = data.public_base_url || null;
+
         if (forceRetryOnSameToken && prevToken && data.token === prevToken) {
             setTimeout(() => fetchQR(false), 450);
         }
@@ -407,7 +409,34 @@ async function fetchQR(forceRetryOnSameToken = false) {
     }
 }
 
+// Cloudflare tunnel URL may arrive (or change after a tunnel restart) in the
+// middle of a 45s token window. Without this watcher the QR keeps pointing at
+// the LAN IP / a dead tunnel until the next token, which phones on mobile data
+// cannot reach.
+let lastPublicBaseUrl = null;
+let tunnelWatchTimer = null;
+
+async function watchTunnelUrl() {
+    try {
+        const res = await fetch(`/api/kiosk/tunnel?_=${Date.now()}`, { cache: "no-store" });
+        if (res.ok) {
+            const data = await res.json();
+            const current = data.public_base_url || null;
+            if (current !== lastPublicBaseUrl) {
+                await fetchQR(false);
+            }
+        }
+    } catch (err) {
+        console.error("Tunnel watch error:", err);
+    } finally {
+        // Poll fast while no public URL exists, slower once the tunnel is up.
+        const delay = lastPublicBaseUrl ? 10000 : 2000;
+        tunnelWatchTimer = setTimeout(watchTunnelUrl, delay);
+    }
+}
+
 function startQRCountdown() {
+    if (!tunnelWatchTimer) tunnelWatchTimer = setTimeout(watchTunnelUrl, 2000);
     if (qrTimerInterval) clearInterval(qrTimerInterval);
     qrTimerInterval = setInterval(() => {
         const rem = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
