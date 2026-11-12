@@ -101,6 +101,17 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
     client_dir = base_dir / "client"
 
     if client_dir.exists():
+
+        @app.middleware("http")
+        async def _no_cache_client_assets(request: Request, call_next):
+            response = await call_next(request)
+            if request.url.path.startswith("/client/"):
+                response.headers["Cache-Control"] = (
+                    "no-cache, no-store, must-revalidate"
+                )
+                response.headers["Pragma"] = "no-cache"
+            return response
+
         app.mount(
             "/client", StaticFiles(directory=str(client_dir), html=True), name="client"
         )

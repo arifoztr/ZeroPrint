@@ -1,0 +1,1323 @@
+"""Print job preview, upload, queue management, and execution routes."""
+
+from __future__ import annotations
+
+import inspect
+import json
+import logging
+import time
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+
+from server.state import get_state
+
+from .common import (
+    BatchPrintRequest,
+    JobMoveRequest,
+    JobReorderRequest,
+    JobSettingsUpdateRequest,
+    JobVipRequest,
+    PrintRequest,
+    _compute_sheet_breakdown,
+    _process_uploaded_payload,
+    _read_upload_files,
+    _release_quota_if_bundle_done,
+    _routes_attr,
+    execute_print_job,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+@router.post("/preview")
+async def preview_document(
+    request: Request,
+    file: UploadFile | None = File(None),
+    token: str = Form(...),
+    color: bool = Form(False),
+    duplex: bool = Form(False),
+    page_range: str = Form("all"),
+    paper_size: str = Form("A4"),
+    orientation: str = Form("auto"),
+    nup: int = Form(1),
+    max_preview_pages: int = Form(6),
+    image_filter: str = Form("original"),
+    rotation: int = Form(0),
+    crop_box: str | None = Form(None),
+) -> dict[str, Any]:
+    """Generate in-RAM base64 visual sheet previews and color/bw breakdown without disk writes."""
+    state = _routes_attr("get_state", get_state)()
+
+    # 1. Verify dynamic QR token
+    if not state.qr_manager.verify(token):
+        raise HTTPException(
+            status_code=403,
+            detail="Karekodun süresi doldu veya geçersiz. Lütfen ekrandaki QR kodu tekrar okutun.",
+        )
+
+    # 2. Normalize and validate layout options
+    norm_paper_size = (paper_size or "A4").upper().strip()
+    norm_orientation = (orientation or "auto").lower().strip()
+    try:
+        norm_nup = int(nup or 1)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
+
+    if norm_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported paper_size: {paper_size}"
+        )
+    if norm_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported orientation: {orientation}"
+        )
+    if norm_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {nup}")
+
+    norm_image_filter = (image_filter or "original").lower().strip()
+    if norm_image_filter not in {
+        "original",
+        "bw_binarize",
+        "grayscale",
+        "color_enhanced",
+    }:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported image_filter: {image_filter}"
+        )
+
+    try:
+        norm_rotation = int(rotation or 0) % 360
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid rotation value: {rotation}"
+        )
+    if norm_rotation not in {0, 90, 180, 270}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported rotation angle: {rotation}"
+        )
+
+    if crop_box is not None:
+        from core.image_scanner import parse_crop_box
+
+        try:
+            parsed_crop_box = parse_crop_box(crop_box)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid crop_box: {exc}")
+    else:
+        parsed_crop_box = None
+
+    try:
+        max_pages_limit = min(max(1, int(max_preview_pages or 6)), 8)
+    except (ValueError, TypeError):
+        max_pages_limit = 6
+
+    # 3. Read files into RAM
+    read_files_fn = _routes_attr("_read_upload_files", _read_upload_files)
+    read_items = await read_files_fn(request, file)
+
+    # 4. Validate magic bytes and convert/merge documents in RAM
+    process_payload_fn = _routes_attr(
+        "_process_uploaded_payload", _process_uploaded_payload
+    )
+    _filename, data, file_type, pages = process_payload_fn(
+        read_items,
+        page_range,
+        state.sanitizer,
+        image_filter=norm_image_filter,
+        rotation=norm_rotation,
+        crop_box=parsed_crop_box,
+    )
+
+    # 5. Compute color/bw sheet breakdown
+    sides_per_sheet = 2 if duplex else 1
+    sheet_capacity = norm_nup * sides_per_sheet
+    color_pages = 0
+    bw_pages = 0
+    total_faces = 1
+    if file_type == "pdf":
+        from core.pdf_engine import (
+            analyze_pdf_color_pages,
+            apply_print_layout_in_ram,
+            extract_pages,
+            parse_page_range,
+            render_pdf_preview_base64,
+        )
+
+        selected_indices = parse_page_range(page_range, pages or 1)
+        total_faces = (len(selected_indices) + norm_nup - 1) // norm_nup
+        if not color:
+            page_is_color = [False] * len(selected_indices)
+        else:
+            analysis = analyze_pdf_color_pages(data, page_indices=selected_indices)
+            page_is_color = analysis.get(
+                "page_is_color", [True] * len(selected_indices)
+            )
+
+        color_sheets = 0
+        bw_sheets = 0
+        for c_idx in range(0, len(page_is_color), sheet_capacity):
+            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
+            if color and any(chunk):
+                color_sheets += 1
+            else:
+                bw_sheets += 1
+        color_pages = color_sheets
+        bw_pages = bw_sheets
+
+        extracted_pdf = extract_pages(data, page_range=page_range)
+
+    elif file_type in ("png", "jpg", "jpeg", "webp"):
+        from core.pdf_engine import (
+            apply_print_layout_in_ram,
+            image_to_pdf_bytes,
+            is_image_color,
+            render_pdf_preview_base64,
+        )
+
+        total_faces = 1
+        if not color:
+            color_pages = 0
+            bw_pages = 1
+        else:
+            is_col = is_image_color(data)
+            color_pages = 1 if is_col else 0
+            bw_pages = 0 if is_col else 1
+
+        extracted_pdf = image_to_pdf_bytes(data)
+
+    else:
+        from core.pdf_engine import (
+            apply_print_layout_in_ram,
+            render_pdf_preview_base64,
+        )
+
+        total_faces = ((pages or 1) + norm_nup - 1) // norm_nup
+        total_sheets = ((pages or 1) + sheet_capacity - 1) // sheet_capacity
+        if not color:
+            color_pages = 0
+            bw_pages = total_sheets
+        else:
+            color_pages = total_sheets
+            bw_pages = 0
+        extracted_pdf = data
+
+    # 6. Apply print layout (paper size, orientation, N-up)
+    layout_pdf = apply_print_layout_in_ram(
+        extracted_pdf,
+        paper_size=norm_paper_size,
+        orientation=norm_orientation,
+        nup=norm_nup,
+    )
+
+    # 7. Render base64 preview thumbnails
+    previews = render_pdf_preview_base64(
+        layout_pdf,
+        color=color,
+        max_pages=max_pages_limit,
+        dpi=96,
+    )
+
+    return {
+        "total_document_pages": pages,
+        "total_faces": total_faces,
+        "total_sheets": color_pages + bw_pages,
+        "color_pages": color_pages,
+        "bw_pages": bw_pages,
+        "paper_size": norm_paper_size,
+        "orientation": norm_orientation,
+        "nup": norm_nup,
+        "duplex": duplex,
+        "previews": previews,
+    }
+
+
+def _serialize_job(job: Any, state: Any, now: float | None = None) -> dict[str, Any]:
+    """Serialize a PrintJob into metadata dict without ever exposing raw payload."""
+    ts = now if now is not None else time.time()
+    pages = getattr(job, "pages", None)
+    if pages is None:
+        pages = state.job_pages.get(job.job_id)
+    color_pages = getattr(job, "color_pages", 0)
+    bw_pages = getattr(job, "bw_pages", 0)
+    return {
+        "job_id": job.job_id,
+        "tag": job.tag,
+        "bundle_id": getattr(job, "bundle_id", None),
+        "filename": job.filename,
+        "pages": pages,
+        "copies": job.copies,
+        "color": job.color,
+        "duplex": getattr(job, "duplex", False),
+        "age": max(0, int(ts - job.created_at)),
+        "color_pages": color_pages,
+        "bw_pages": bw_pages,
+        "total_faces": getattr(job, "total_faces", 0),
+        "total_sheets": color_pages + bw_pages,
+        "page_range": getattr(job, "page_range", "all"),
+        "paper_size": getattr(job, "paper_size", "A4"),
+        "orientation": getattr(job, "orientation", "auto"),
+        "nup": getattr(job, "nup", 1),
+        "is_vip": getattr(job, "is_vip", False),
+        "order_index": getattr(job, "order_index", 0),
+    }
+
+
+def _coerce_bool_setting(value: Any, field_name: str) -> bool:
+    """Coerce boolean settings from form or JSON values."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in {"true", "1", "yes", "on"}:
+            return True
+        if low in {"false", "0", "no", "off"}:
+            return False
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    raise HTTPException(
+        status_code=400, detail=f"Invalid boolean value for {field_name}: {value}"
+    )
+
+
+def _parse_crop_box_value(
+    raw_crop_box: Any,
+) -> tuple[float, float, float, float] | None:
+    """Validate and normalize crop_box from dict, sequence, or JSON/CSV string."""
+    if raw_crop_box is None:
+        return None
+
+    from core.image_scanner import parse_crop_box
+
+    candidate: Any = raw_crop_box
+    if isinstance(raw_crop_box, dict):
+        if all(k in raw_crop_box for k in ("left", "top", "right", "bottom")):
+            candidate = [
+                raw_crop_box["left"],
+                raw_crop_box["top"],
+                raw_crop_box["right"],
+                raw_crop_box["bottom"],
+            ]
+        elif all(k in raw_crop_box for k in ("x1", "y1", "x2", "y2")):
+            candidate = [
+                raw_crop_box["x1"],
+                raw_crop_box["y1"],
+                raw_crop_box["x2"],
+                raw_crop_box["y2"],
+            ]
+        elif "x" in raw_crop_box and "y" in raw_crop_box:
+            w_key = "w" if "w" in raw_crop_box else "width"
+            h_key = "h" if "h" in raw_crop_box else "height"
+            if w_key in raw_crop_box and h_key in raw_crop_box:
+                try:
+                    x = float(raw_crop_box["x"])
+                    y = float(raw_crop_box["y"])
+                    w = float(raw_crop_box[w_key])
+                    h = float(raw_crop_box[h_key])
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"Invalid crop_box: {exc}"
+                    ) from exc
+                candidate = [x, y, x + w, y + h]
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid crop_box dict: missing width/height keys",
+                )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid crop_box dict: expected left/top/right/bottom, x1/y1/x2/y2, or x/y/w/h",
+            )
+
+    try:
+        return parse_crop_box(candidate)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid crop_box: {exc}") from exc
+
+
+def _normalize_upload_settings(
+    raw: dict[str, Any],
+    defaults: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate and normalize print/scan settings, falling back to `defaults` when omitted."""
+    base = defaults or {}
+
+    raw_copies = raw.get("copies")
+    if raw_copies is None:
+        raw_copies = base.get("copies", 1)
+    if isinstance(raw_copies, bool):
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+    try:
+        norm_copies = int(raw_copies)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+    if norm_copies < 1 or norm_copies > 99:
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    raw_color = raw.get("color")
+    if raw_color is None:
+        raw_color = base.get("color", False)
+    norm_color = _coerce_bool_setting(raw_color, "color")
+
+    raw_duplex = raw.get("duplex")
+    if raw_duplex is None:
+        raw_duplex = base.get("duplex", False)
+    norm_duplex = _coerce_bool_setting(raw_duplex, "duplex")
+
+    raw_page_range = raw.get("page_range")
+    if raw_page_range is None:
+        raw_page_range = base.get("page_range", "all")
+    if not isinstance(raw_page_range, str):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid page_range: {raw_page_range}"
+        )
+    norm_page_range = raw_page_range.strip() or "all"
+
+    raw_paper_size = raw.get("paper_size")
+    if raw_paper_size is None:
+        raw_paper_size = base.get("paper_size", "A4")
+    norm_paper_size = str(raw_paper_size or "A4").upper().strip()
+    if norm_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported paper_size: {raw_paper_size}"
+        )
+
+    raw_orientation = raw.get("orientation")
+    if raw_orientation is None:
+        raw_orientation = base.get("orientation", "auto")
+    norm_orientation = str(raw_orientation or "auto").lower().strip()
+    if norm_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported orientation: {raw_orientation}"
+        )
+
+    raw_nup = raw.get("nup")
+    if raw_nup is None:
+        raw_nup = base.get("nup", 1)
+    if isinstance(raw_nup, bool):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+    try:
+        norm_nup = int(raw_nup)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+    if norm_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+
+    raw_image_filter = raw.get("image_filter")
+    if raw_image_filter is None:
+        raw_image_filter = base.get("image_filter", "original")
+    norm_image_filter = str(raw_image_filter or "original").lower().strip()
+    if norm_image_filter not in {
+        "original",
+        "bw_binarize",
+        "grayscale",
+        "color_enhanced",
+    }:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported image_filter: {raw_image_filter}"
+        )
+
+    raw_rotation = raw.get("rotation")
+    if raw_rotation is None:
+        raw_rotation = base.get("rotation", 0)
+    if isinstance(raw_rotation, bool):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid rotation value: {raw_rotation}"
+        )
+    try:
+        norm_rotation = int(raw_rotation) % 360
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid rotation value: {raw_rotation}"
+        )
+    if norm_rotation not in {0, 90, 180, 270}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported rotation angle: {raw_rotation}"
+        )
+
+    if "crop_box" in raw:
+        parsed_crop_box = _parse_crop_box_value(raw["crop_box"])
+    else:
+        parsed_crop_box = base.get("crop_box")
+
+    return {
+        "copies": norm_copies,
+        "color": norm_color,
+        "duplex": norm_duplex,
+        "page_range": norm_page_range,
+        "paper_size": norm_paper_size,
+        "orientation": norm_orientation,
+        "nup": norm_nup,
+        "image_filter": norm_image_filter,
+        "rotation": norm_rotation,
+        "crop_box": parsed_crop_box,
+    }
+
+
+@router.post("/upload")
+async def upload_document(
+    request: Request,
+    file: UploadFile | None = File(None),
+    token: str = Form(...),
+    pow_challenge: str = Form(...),
+    pow_nonce: str = Form(...),
+    copies: int = Form(1),
+    color: bool = Form(False),
+    duplex: bool = Form(False),
+    page_range: str = Form("all"),
+    paper_size: str = Form("A4"),
+    orientation: str = Form("auto"),
+    nup: int = Form(1),
+    image_filter: str = Form("original"),
+    rotation: int = Form(0),
+    crop_box: str | None = Form(None),
+    bundle_id: str | None = Form(None),
+    bundle_mode: bool = Form(False),
+    file_settings: str | None = Form(None),
+) -> dict[str, Any]:
+    """Accept and validate uploaded print document(s) entirely in volatile RAM."""
+    state = _routes_attr("get_state", get_state)()
+
+    # 1. Verify dynamic QR token
+    if not state.qr_manager.verify(token):
+        raise HTTPException(
+            status_code=403,
+            detail="Karekodun süresi doldu veya geçersiz. Lütfen ekrandaki QR kodu tekrar okutun.",
+        )
+
+    # 2. Verify Proof of Work challenge and nonce
+    try:
+        pow_valid = state.pow_manager.verify(pow_challenge, pow_nonce)
+    except (TypeError, ValueError):
+        try:
+            pow_valid = state.pow_manager.verify(pow_challenge, int(pow_nonce))
+        except Exception:
+            pow_valid = False
+
+    if not pow_valid:
+        raise HTTPException(
+            status_code=403,
+            detail="Güvenlik doğrulaması zaman aşımına uğradı, lütfen işlemi tekrarlayın.",
+        )
+
+    base_settings = _normalize_upload_settings(
+        {
+            "copies": copies,
+            "color": color,
+            "duplex": duplex,
+            "page_range": page_range,
+            "paper_size": paper_size,
+            "orientation": orientation,
+            "nup": nup,
+            "image_filter": image_filter,
+            "rotation": rotation,
+            "crop_box": crop_box,
+        }
+    )
+
+    parsed_file_settings: list[dict[str, Any]] | None = None
+    if file_settings is not None and file_settings.strip():
+        try:
+            raw_file_settings = json.loads(file_settings)
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid file_settings JSON: {exc}"
+            ) from exc
+        if not isinstance(raw_file_settings, list) or not all(
+            isinstance(entry, dict) for entry in raw_file_settings
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="file_settings must be a JSON array of objects",
+            )
+        parsed_file_settings = [
+            _normalize_upload_settings(entry, defaults=base_settings)
+            for entry in raw_file_settings
+        ]
+
+    clean_bundle_id = (bundle_id or "").strip() or None
+    if bundle_mode and clean_bundle_id is None:
+        clean_bundle_id = uuid.uuid4().hex[:12]
+    effective_bundle_id = clean_bundle_id
+
+    # 3. Retrieve and read file(s) with a hard 30MB combined cap
+    read_files_fn = _routes_attr("_read_upload_files", _read_upload_files)
+    read_items = await read_files_fn(request, file)
+    total_size = sum(len(content) for _, content in read_items)
+
+    if effective_bundle_id is None and parsed_file_settings and len(read_items) > 1:
+        effective_bundle_id = uuid.uuid4().hex[:12]
+
+    # 4. Quota reservation keyed by client IP (reusing slot when appending to owned bundle)
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    existing_bundle_jobs = (
+        state.store.get_bundle_jobs(effective_bundle_id)
+        if effective_bundle_id is not None and hasattr(state.store, "get_bundle_jobs")
+        else []
+    )
+    owns_existing_bundle = bool(existing_bundle_jobs) and any(
+        state.job_clients.get(j.job_id) == client_ip for j in existing_bundle_jobs
+    )
+
+    quota_reserved = False
+    if state.quota_manager is not None:
+        if owns_existing_bundle:
+            if total_size <= 0:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Quota exceeded: Job size must be positive.",
+                )
+            bundle_used_bytes = sum(j.size for j in existing_bundle_jobs)
+            if bundle_used_bytes + total_size > state.quota_manager.max_bytes:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Quota exceeded: Combined bundle size exceeds maximum allowed limit.",
+                )
+        else:
+            try:
+                state.quota_manager.check_and_reserve(client_ip, total_size)
+                quota_reserved = True
+            except Exception as exc:
+                raise HTTPException(status_code=429, detail=f"Quota exceeded: {exc}")
+
+    try:
+        process_payload_fn = _routes_attr(
+            "_process_uploaded_payload", _process_uploaded_payload
+        )
+        item_groups = (
+            [[item] for item in read_items]
+            if (effective_bundle_id is not None and len(read_items) > 1)
+            else [read_items]
+        )
+
+        prepared_items: list[
+            tuple[str, bytes, str, int, int, int, int, dict[str, Any]]
+        ] = []
+        for idx, group_items in enumerate(item_groups):
+            item_cfg = (
+                parsed_file_settings[idx]
+                if parsed_file_settings is not None and idx < len(parsed_file_settings)
+                else base_settings
+            )
+            filename, data, file_type, pages = process_payload_fn(
+                group_items,
+                item_cfg["page_range"],
+                state.sanitizer,
+                image_filter=item_cfg["image_filter"],
+                rotation=item_cfg["rotation"],
+                crop_box=item_cfg["crop_box"],
+            )
+            color_pages, bw_pages, total_faces = _compute_sheet_breakdown(
+                file_type=file_type,
+                data=data,
+                pages=pages,
+                color=item_cfg["color"],
+                duplex=item_cfg["duplex"],
+                page_range=item_cfg["page_range"],
+                nup=item_cfg["nup"],
+            )
+            prepared_items.append(
+                (
+                    filename,
+                    data,
+                    file_type,
+                    pages,
+                    color_pages,
+                    bw_pages,
+                    total_faces,
+                    item_cfg,
+                )
+            )
+
+        created_jobs: list[Any] = []
+        created_summaries: list[dict[str, Any]] = []
+        for (
+            filename,
+            data,
+            file_type,
+            pages,
+            color_pages,
+            bw_pages,
+            total_faces,
+            item_cfg,
+        ) in prepared_items:
+            job = state.store.add_job(
+                filename=filename,
+                data=data,
+                copies=item_cfg["copies"],
+                color=item_cfg["color"],
+                page_range=item_cfg["page_range"],
+                file_type=file_type,
+                duplex=item_cfg["duplex"],
+                color_pages=color_pages,
+                bw_pages=bw_pages,
+                paper_size=item_cfg["paper_size"],
+                orientation=item_cfg["orientation"],
+                nup=item_cfg["nup"],
+                total_faces=total_faces,
+                bundle_id=effective_bundle_id,
+            )
+            job.pages = pages
+            state.job_pages[job.job_id] = pages
+            state.job_clients[job.job_id] = client_ip
+
+            summary = {
+                "job_id": job.job_id,
+                "tag": job.tag,
+                "bundle_id": getattr(job, "bundle_id", None),
+                "filename": job.filename,
+                "pages": pages,
+                "copies": job.copies,
+                "color": job.color,
+                "duplex": job.duplex,
+                "color_pages": job.color_pages,
+                "bw_pages": job.bw_pages,
+                "total_faces": getattr(job, "total_faces", total_faces),
+                "total_sheets": job.color_pages + job.bw_pages,
+                "page_range": job.page_range,
+                "paper_size": job.paper_size,
+                "orientation": job.orientation,
+                "nup": job.nup,
+                "is_vip": getattr(job, "is_vip", False),
+                "order_index": getattr(job, "order_index", 0),
+            }
+            created_jobs.append(job)
+            created_summaries.append(summary)
+
+            # 8. Broadcast to kiosk
+            await state.ws_manager.broadcast_json(
+                {
+                    "event": "job_added",
+                    **summary,
+                }
+            )
+
+        # 8b. Auto-pilot auto-print hook if active
+        if state.autopilot.is_active:
+            exec_fn = _routes_attr("execute_print_job", execute_print_job)
+            if state.autopilot._print_handler is None:
+                state.autopilot.set_print_handler(
+                    lambda jid: exec_fn(jid, printer="auto", is_autopilot=True)
+                )
+            for job in created_jobs:
+                try:
+                    auto_res = state.autopilot.process_job(job.job_id)
+                    if inspect.isawaitable(auto_res):
+                        await auto_res
+                except Exception as auto_err:  # noqa: BLE001
+                    logger.error(
+                        "Auto-pilot failed to print incoming job %s: %s",
+                        job.job_id,
+                        auto_err,
+                    )
+            await state.ws_manager.broadcast_json(
+                {
+                    "event": "autopilot_status",
+                    **state.autopilot.get_status(),
+                }
+            )
+
+        first = created_summaries[0]
+        response_payload: dict[str, Any] = {
+            "job_id": first["job_id"],
+            "tag": first["tag"],
+            "bundle_id": first["bundle_id"],
+            "pages": sum(int(s["pages"] or 0) for s in created_summaries),
+            "color_pages": sum(int(s["color_pages"] or 0) for s in created_summaries),
+            "bw_pages": sum(int(s["bw_pages"] or 0) for s in created_summaries),
+            "total_faces": sum(int(s["total_faces"] or 0) for s in created_summaries),
+            "total_sheets": sum(int(s["total_sheets"] or 0) for s in created_summaries),
+            "copies": first["copies"],
+            "color": first["color"],
+            "duplex": first["duplex"],
+            "page_range": first["page_range"],
+            "paper_size": first["paper_size"],
+            "orientation": first["orientation"],
+            "nup": first["nup"],
+            "is_vip": first["is_vip"],
+            "order_index": first["order_index"],
+        }
+        if len(created_summaries) > 1:
+            response_payload["jobs"] = created_summaries
+        return response_payload
+
+    except Exception:
+        if quota_reserved and state.quota_manager is not None:
+            try:
+                state.quota_manager.release(client_ip)
+            except Exception:
+                pass
+        raise
+
+
+@router.get("/jobs")
+async def list_jobs() -> list[dict[str, Any]]:
+    """List queued print jobs metadata with strictly zero payload exposure."""
+    state = _routes_attr("get_state", get_state)()
+    now = time.time()
+    return [_serialize_job(job, state, now) for job in state.store.list_jobs()]
+
+
+@router.get("/bundles")
+async def list_bundles() -> list[dict[str, Any]]:
+    """List queued bundles grouped by bundle_id with enriched job metadata and zero payload exposure."""
+    state = _routes_attr("get_state", get_state)()
+    now = time.time()
+    groups = state.store.list_bundles()
+    enriched: list[dict[str, Any]] = []
+    for group in groups:
+        jobs_meta = [_serialize_job(j, state, now) for j in group.get("jobs", [])]
+        total_pages = sum(int(j.get("pages") or 0) for j in jobs_meta)
+        total_color_pages = sum(int(j.get("color_pages") or 0) for j in jobs_meta)
+        total_bw_pages = sum(int(j.get("bw_pages") or 0) for j in jobs_meta)
+        total_sheets = sum(int(j.get("total_sheets") or 0) for j in jobs_meta)
+        first_copies = int(jobs_meta[0].get("copies", 1)) if jobs_meta else 1
+        filenames = [
+            str(j.get("filename") or "") for j in jobs_meta if j.get("filename")
+        ]
+        display_filename = (
+            filenames[0]
+            if len(filenames) == 1
+            else (f"{filenames[0]} (+{len(filenames) - 1})" if filenames else "")
+        )
+        enriched.append(
+            {
+                "bundle_id": group.get("bundle_id"),
+                "tag": group.get("tag"),
+                "is_vip": bool(group.get("is_vip", False)),
+                "count": len(jobs_meta),
+                "created_at": group.get("created_at"),
+                "age": max(0, int(now - float(group.get("created_at", now)))),
+                "filename": display_filename,
+                "pages": total_pages,
+                "color_pages": total_color_pages,
+                "bw_pages": total_bw_pages,
+                "total_sheets": total_sheets,
+                "copies": first_copies,
+                "jobs": jobs_meta,
+            }
+        )
+    return enriched
+
+
+@router.post("/kiosk/bundles/{bundle_id}/print")
+@router.post("/bundles/{bundle_id}/print")
+async def print_bundle(
+    bundle_id: str, body: PrintRequest | None = None
+) -> dict[str, Any]:
+    """Print every job in a bundle in queue order and zeroize all payloads."""
+    state = _routes_attr("get_state", get_state)()
+    bundle_jobs = state.store.get_bundle_jobs(bundle_id)
+    if not bundle_jobs:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    tag = bundle_jobs[0].tag
+    printer = body.printer if body and body.printer is not None else "auto"
+    payment_method = body.payment_method if body and body.payment_method else "cash"
+    has_explicit_price = body is not None and body.price is not None
+
+    exec_fn = _routes_attr("execute_print_job", execute_print_job)
+    results: list[dict[str, Any]] = []
+    for idx, job in enumerate(bundle_jobs):
+        job_price = (
+            (float(body.price) if idx == 0 else 0.0)
+            if has_explicit_price and body is not None and body.price is not None
+            else None
+        )
+        res = await exec_fn(
+            job_id=job.job_id,
+            printer=printer,
+            price=job_price,
+            payment_method=payment_method,
+        )
+        results.append(res)
+
+    return {
+        "status": "printed",
+        "bundle_id": bundle_id,
+        "tag": tag,
+        "printed_count": len(results),
+        "results": results,
+    }
+
+
+@router.delete("/bundles/{bundle_id}")
+async def cancel_bundle(bundle_id: str) -> dict[str, Any]:
+    """Cancel and immediately shred all jobs in a bundle from volatile RAM."""
+    state = _routes_attr("get_state", get_state)()
+    bundle_jobs = state.store.get_bundle_jobs(bundle_id)
+    if not bundle_jobs:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    tag = bundle_jobs[0].tag
+    job_ids = [j.job_id for j in bundle_jobs]
+    count = state.store.shred_bundle(bundle_id)
+    if count == 0:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    released_clients: set[str] = set()
+    for jid in job_ids:
+        client_id = state.job_clients.pop(jid, None)
+        if client_id:
+            released_clients.add(client_id)
+        state.job_pages.pop(jid, None)
+
+    if state.quota_manager is not None:
+        for cid in released_clients:
+            try:
+                state.quota_manager.release(cid)
+            except Exception:
+                pass
+
+    for jid in job_ids:
+        await state.ws_manager.broadcast_json(
+            {
+                "event": "job_cancelled",
+                "tag": tag,
+                "job_id": jid,
+                "bundle_id": bundle_id,
+            }
+        )
+
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "bundle_cancelled",
+            "bundle_id": bundle_id,
+            "tag": tag,
+            "job_ids": job_ids,
+            "shredded_count": count,
+        }
+    )
+
+    return {
+        "status": "cancelled",
+        "bundle_id": bundle_id,
+        "shredded_count": count,
+    }
+
+
+@router.post("/kiosk/bundles/{bundle_id}/vip")
+async def set_bundle_vip_route(
+    bundle_id: str, body: JobVipRequest | None = None
+) -> dict[str, Any]:
+    """Update VIP priority status for all jobs in a bundle and broadcast queue reorder."""
+    state = _routes_attr("get_state", get_state)()
+    is_vip = body.is_vip if body is not None else True
+    updated = state.store.set_bundle_vip(bundle_id, is_vip)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    tag = updated[0].tag
+    queue_order = [j.job_id for j in state.store.list_jobs()]
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "queue_reordered",
+            "bundle_id": bundle_id,
+            "tag": tag,
+            "is_vip": is_vip,
+            "queue": queue_order,
+        }
+    )
+
+    now = time.time()
+    jobs_meta = [_serialize_job(j, state, now) for j in updated]
+    return {
+        "status": "ok",
+        "bundle_id": bundle_id,
+        "tag": tag,
+        "is_vip": is_vip,
+        "count": len(jobs_meta),
+        "jobs": jobs_meta,
+        "queue": queue_order,
+    }
+
+
+@router.post("/jobs/{job_id}/print")
+@router.post("/kiosk/jobs/{job_id}/print")
+async def print_job(job_id: str, body: PrintRequest | None = None) -> dict[str, Any]:
+    """Send print job to target printer and guarantee in-memory zeroization upon finish."""
+    exec_fn = _routes_attr("execute_print_job", execute_print_job)
+    return await exec_fn(
+        job_id=job_id,
+        printer=body.printer if body and body.printer is not None else "auto",
+        price=body.price if body else None,
+        payment_method=body.payment_method if body and body.payment_method else "cash",
+    )
+
+
+@router.post("/kiosk/jobs/print-batch")
+async def print_jobs_batch_route(
+    body: BatchPrintRequest | None = None,
+) -> dict[str, Any]:
+    """Batch print queued jobs by target ('next', 'all', tag, index) or list of job IDs."""
+    state = _routes_attr("get_state", get_state)()
+    req = body or BatchPrintRequest()
+    queued = state.store.list_jobs()
+
+    target_jobs: list[Any] = []
+    target_spec = (req.target or "").strip()
+
+    if target_spec.lower() == "next":
+        if queued:
+            target_jobs = [queued[0]]
+    elif target_spec.lower() == "all" or (not req.job_ids and not target_spec):
+        target_jobs = list(queued)
+    elif target_spec:
+        # Check tag match (e.g. "#01" or "01" or "ABC")
+        tag_jobs: list[Any] = []
+        if hasattr(state.store, "get_jobs_by_tag"):
+            tag_jobs = state.store.get_jobs_by_tag(target_spec)
+            if not tag_jobs and not target_spec.startswith("#"):
+                tag_jobs = state.store.get_jobs_by_tag(f"#{target_spec}")
+        else:
+            found = state.store.get_job_by_tag(target_spec)
+            if not found and not target_spec.startswith("#"):
+                found = state.store.get_job_by_tag(f"#{target_spec}")
+            if found:
+                tag_jobs = [found]
+
+        if tag_jobs:
+            target_jobs = tag_jobs
+        elif target_spec.isdigit():
+            # 1-based index in queue
+            idx = int(target_spec) - 1
+            if 0 <= idx < len(queued):
+                target_jobs = [queued[idx]]
+        else:
+            # Try as job_id
+            found = state.store.get_job(target_spec)
+            if found:
+                target_jobs = [found]
+    elif req.job_ids:
+        for jid in req.job_ids:
+            j = state.store.get_job(jid)
+            if j:
+                target_jobs.append(j)
+
+    exec_fn = _routes_attr("execute_print_job", execute_print_job)
+    printed_ids: list[str] = []
+    for j in target_jobs:
+        try:
+            await exec_fn(j.job_id, printer=req.printer)
+            printed_ids.append(j.job_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Batch print failed for job %s: %s", j.job_id, exc)
+
+    return {
+        "status": "printed",
+        "printed_count": len(printed_ids),
+        "job_ids": printed_ids,
+    }
+
+
+@router.delete("/jobs/{job_id}")
+async def cancel_job(job_id: str) -> dict[str, Any]:
+    """Cancel and immediately shred a queued print job from memory."""
+    state = _routes_attr("get_state", get_state)()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    tag = job.tag
+    job_bundle_id = getattr(job, "bundle_id", None)
+    state.store.shred_job(job_id)
+    client_id = state.job_clients.pop(job_id, None)
+    _release_quota_if_bundle_done(state, client_id, job_bundle_id)
+    state.job_pages.pop(job_id, None)
+
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_cancelled",
+            "tag": tag,
+            "job_id": job_id,
+        }
+    )
+
+    return {
+        "status": "cancelled",
+        "job_id": job_id,
+        "tag": tag,
+    }
+
+
+@router.post("/kiosk/jobs/{job_id}/vip")
+async def set_job_vip_route(
+    job_id: str, body: JobVipRequest | None = None
+) -> dict[str, Any]:
+    """Mark or unmark a job as VIP and broadcast reordered queue to kiosks."""
+    state = _routes_attr("get_state", get_state)()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    is_vip = body.is_vip if body is not None else True
+    state.store.set_job_vip(job_id, is_vip)
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "job_id": job_id,
+            "is_vip": is_vip,
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "job_id": job_id,
+        "is_vip": is_vip,
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }
+
+
+@router.post("/kiosk/jobs/{job_id}/move")
+async def move_job_route(job_id: str, body: JobMoveRequest) -> dict[str, Any]:
+    """Move a job up or down in the print queue."""
+    state = _routes_attr("get_state", get_state)()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    direction = (body.direction or "").strip().lower()
+    if direction not in ("up", "down"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid direction '{body.direction}'. Must be 'up' or 'down'.",
+        )
+
+    success = state.store.move_job(job_id, direction)
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "job_id": job_id,
+            "direction": direction,
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "job_id": job_id,
+        "moved": success,
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }
+
+
+@router.post("/kiosk/jobs/reorder")
+async def reorder_jobs_route(body: JobReorderRequest) -> dict[str, Any]:
+    """Reorder print queue according to the given list of job IDs."""
+    state = _routes_attr("get_state", get_state)()
+    if not body.job_ids:
+        raise HTTPException(status_code=400, detail="job_ids list cannot be empty")
+
+    success = state.store.reorder_jobs(body.job_ids)
+    if not success:
+        raise HTTPException(
+            status_code=404,
+            detail="None of the specified job IDs were found in queue",
+        )
+
+    # Broadcast WebSocket notification
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_reordered",
+            "queue": [j.job_id for j in state.store.list_jobs()],
+        }
+    )
+
+    return {
+        "status": "ok",
+        "queue": [j.job_id for j in state.store.list_jobs()],
+    }
+
+
+@router.patch("/kiosk/jobs/{job_id}/settings")
+@router.post("/kiosk/jobs/{job_id}/settings")
+async def update_kiosk_job_settings_route(
+    job_id: str,
+    body: JobSettingsUpdateRequest,
+) -> dict[str, Any]:
+    """Update print settings for a queued job in RAM (optionally via NLP prompt) and broadcast to kiosks."""
+    state = _routes_attr("get_state", get_state)()
+    job = state.store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    # If a natural language prompt is included, parse it as base settings
+    nlp_parsed: dict[str, Any] = {}
+    if body.prompt is not None and body.prompt.strip():
+        from core.nlp_parser import parse_print_command_async
+
+        clean_prompt = body.prompt.strip()
+        if len(clean_prompt) > 500:
+            raise HTTPException(
+                status_code=400,
+                detail="Komut metni çok uzun (maksimum 500 karakter).",
+            )
+        nlp_parsed = await parse_print_command_async(clean_prompt)
+
+    new_copies = (
+        body.copies if body.copies is not None else nlp_parsed.get("copies", job.copies)
+    )
+    if new_copies < 1 or new_copies > 99:
+        raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
+
+    new_color = (
+        body.color if body.color is not None else nlp_parsed.get("color", job.color)
+    )
+    new_duplex = (
+        body.duplex
+        if body.duplex is not None
+        else nlp_parsed.get("duplex", getattr(job, "duplex", True))
+    )
+    new_page_range = (
+        body.page_range
+        if body.page_range is not None
+        else nlp_parsed.get("page_range", getattr(job, "page_range", "all"))
+    )
+    new_page_range = (new_page_range or "all").strip()
+
+    raw_orientation = (
+        body.orientation
+        if body.orientation is not None
+        else nlp_parsed.get("orientation", getattr(job, "orientation", "auto"))
+    )
+    new_orientation = (raw_orientation or "auto").strip().lower()
+    if new_orientation not in {"auto", "portrait", "landscape"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported orientation: {raw_orientation}",
+        )
+
+    raw_paper_size = (
+        body.paper_size
+        if body.paper_size is not None
+        else getattr(job, "paper_size", "A4")
+    )
+    new_paper_size = (raw_paper_size or "A4").strip().upper()
+    if new_paper_size not in {"A4", "A3"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported paper_size: {raw_paper_size}",
+        )
+
+    raw_nup = body.nup if body.nup is not None else getattr(job, "nup", 1)
+    try:
+        new_nup = int(raw_nup)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {raw_nup}")
+    if new_nup not in {1, 2, 4}:
+        raise HTTPException(status_code=400, detail=f"Unsupported nup value: {new_nup}")
+
+    pages = getattr(job, "pages", None) or state.job_pages.get(job.job_id) or 1
+    file_type = getattr(job, "file_type", "")
+    payload_bytes = bytes(job.payload)
+
+    # Validate page_range and recalculate color/bw sheets
+    from core.pdf_engine import (
+        PdfPolicyError,
+        analyze_pdf_color_pages,
+        is_image_color,
+        parse_page_range,
+    )
+
+    try:
+        selected_indices = parse_page_range(new_page_range, pages)
+    except PdfPolicyError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"PDF validation error: {exc}",
+        ) from exc
+
+    sides_per_sheet = 2 if new_duplex else 1
+    sheet_capacity = new_nup * sides_per_sheet
+    total_faces = (len(selected_indices) + new_nup - 1) // new_nup
+    color_pages = 0
+    bw_pages = 0
+
+    if file_type == "pdf" or payload_bytes.startswith(b"%PDF-"):
+        if not new_color:
+            page_is_color = [False] * len(selected_indices)
+        else:
+            analysis = analyze_pdf_color_pages(
+                payload_bytes, page_indices=selected_indices
+            )
+            page_is_color = analysis.get(
+                "page_is_color", [True] * len(selected_indices)
+            )
+        for c_idx in range(0, len(page_is_color), sheet_capacity):
+            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
+            if new_color and any(chunk):
+                color_pages += 1
+            else:
+                bw_pages += 1
+    elif file_type in ("png", "jpg", "jpeg", "webp"):
+        total_faces = 1
+        if not new_color:
+            color_pages = 0
+            bw_pages = 1
+        else:
+            is_col = is_image_color(payload_bytes)
+            color_pages = 1 if is_col else 0
+            bw_pages = 0 if is_col else 1
+    else:
+        total_sheets = (len(selected_indices) + sheet_capacity - 1) // sheet_capacity
+        if not new_color:
+            color_pages = 0
+            bw_pages = total_sheets
+        else:
+            color_pages = total_sheets
+            bw_pages = 0
+
+    updated_job = state.store.update_job_settings(
+        job_id,
+        copies=new_copies,
+        color=new_color,
+        duplex=new_duplex,
+        page_range=new_page_range,
+        orientation=new_orientation,
+        paper_size=new_paper_size,
+        nup=new_nup,
+        color_pages=color_pages,
+        bw_pages=bw_pages,
+        total_faces=total_faces,
+    )
+    if updated_job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    result_payload = {
+        "status": "ok",
+        "job_id": updated_job.job_id,
+        "tag": updated_job.tag,
+        "filename": updated_job.filename,
+        "pages": pages,
+        "copies": updated_job.copies,
+        "color": updated_job.color,
+        "duplex": updated_job.duplex,
+        "page_range": updated_job.page_range,
+        "paper_size": updated_job.paper_size,
+        "orientation": updated_job.orientation,
+        "nup": updated_job.nup,
+        "color_pages": updated_job.color_pages,
+        "bw_pages": updated_job.bw_pages,
+        "total_faces": updated_job.total_faces,
+        "total_sheets": updated_job.color_pages + updated_job.bw_pages,
+        "is_vip": getattr(updated_job, "is_vip", False),
+        "order_index": getattr(updated_job, "order_index", 0),
+    }
+
+    await state.ws_manager.broadcast_json(
+        {
+            "event": "job_updated",
+            **result_payload,
+        }
+    )
+
+    return result_payload

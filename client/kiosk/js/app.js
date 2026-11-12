@@ -9,7 +9,15 @@ let qrExpiresAt = 0;
 let isFetchingQR = false;
 let ws = null;
 let availablePrinters = [];
-let selectedPrinter = "AUTO";
+let selectedPrinter = (localStorage.getItem("zeroprint_selected_printer") || "auto").toUpperCase() === "AUTO"
+    ? "auto"
+    : (localStorage.getItem("zeroprint_selected_printer") || "auto");
+let selectedPaymentMethod = localStorage.getItem("zeroprint_payment_method") || "cash";
+let latestSuppliesAlerts = [];
+let latestPrinterAlerts = [];
+let latestRuntimeAlerts = [];
+let dismissedAlertSignature = "";
+let editingJobId = null;
 let cachedJobs = [];
 const JOB_TTL_SECONDS = 180;
 
@@ -37,6 +45,30 @@ const legacyPriceColor = document.getElementById("price-color");
 const btnSoundToggle = document.getElementById("btnSoundToggle");
 const printerSelect = document.getElementById("printerSelect");
 const btnRefreshPrinters = document.getElementById("btnRefreshPrinters");
+const queuePrinterSelect = document.getElementById("queuePrinterSelect");
+const btnQueueRefreshPrinters = document.getElementById("btnQueueRefreshPrinters");
+const printerStatusPills = document.getElementById("printerStatusPills");
+const paymentMethodSelect = document.getElementById("paymentMethodSelect");
+
+const hardwareAlertBanner = document.getElementById("hardwareAlertBanner");
+const hardwareAlertBadge = document.getElementById("hardwareAlertBadge");
+const hardwareAlertTitle = document.getElementById("hardwareAlertTitle");
+const hardwareAlertList = document.getElementById("hardwareAlertList");
+const btnBannerSupplies = document.getElementById("btnBannerSupplies");
+const btnDismissAlertBanner = document.getElementById("btnDismissAlertBanner");
+
+const jobEditModal = document.getElementById("jobEditModal");
+const editJobSubtitle = document.getElementById("editJobSubtitle");
+const editJobCopies = document.getElementById("editJobCopies");
+const editJobColor = document.getElementById("editJobColor");
+const editJobDuplex = document.getElementById("editJobDuplex");
+const editJobPaperSize = document.getElementById("editJobPaperSize");
+const editJobOrientation = document.getElementById("editJobOrientation");
+const editJobNup = document.getElementById("editJobNup");
+const editJobPageRange = document.getElementById("editJobPageRange");
+const btnCloseJobEdit = document.getElementById("btnCloseJobEdit");
+const btnCancelJobEdit = document.getElementById("btnCancelJobEdit");
+const btnSaveJobEdit = document.getElementById("btnSaveJobEdit");
 
 const qrContainer = document.getElementById("qrContainer");
 const qrImg = document.getElementById("qr-img");
@@ -239,20 +271,196 @@ btnSoundToggle.addEventListener("click", () => {
 // =========================================================================
 // INDUSTRIAL TOAST NOTIFICATION
 // =========================================================================
+const AUTO_PRINTER_LABEL = "Akıllı Yönlendirme (Renkli / S-B Otomatik)";
+const recentlyPrintedLocally = new Map();
+
+function normalizePrinterValue(val) {
+    if (!val || String(val).trim().toUpperCase() === "AUTO") return "auto";
+    return String(val);
+}
+
+function getSelectedPaymentMethod() {
+    if (paymentMethodSelect && paymentMethodSelect.value) {
+        return paymentMethodSelect.value;
+    }
+    return selectedPaymentMethod || "cash";
+}
+
+function getKioskToken() {
+    return currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+}
+
+function markLocallyPrinted(jobId) {
+    if (!jobId) return;
+    recentlyPrintedLocally.set(String(jobId), Date.now());
+    setTimeout(() => recentlyPrintedLocally.delete(String(jobId)), 3000);
+}
+
+function wasRecentlyPrintedLocally(jobId) {
+    if (!jobId) return false;
+    const ts = recentlyPrintedLocally.get(String(jobId));
+    return Boolean(ts && Date.now() - ts < 3000);
+}
+
 function showToast(message, type = "info") {
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
-    const label = type === "success" ? "Başarılı" : type === "error" ? "Hata" : "Bilgi";
+    const label = type === "success"
+        ? "Başarılı"
+        : type === "error"
+            ? "Hata"
+            : type === "warning"
+                ? "Uyarı"
+                : "Bilgi";
     toast.innerHTML = `<span class="toast-tag">${label}</span><span>${escapeHtml(message)}</span>`;
     toastContainer.appendChild(toast);
     setTimeout(() => {
         toast.style.opacity = "0";
         setTimeout(() => toast.remove(), 250);
-    }, 3500);
+    }, 3800);
+}
+
+function formatRoutingToast(prefixLabel, data, fallbackSuffix = "yazdırıldı") {
+    if (data && data.printer) {
+        const reasonPart = data.routing_reason ? ` (${data.routing_reason})` : "";
+        return `${prefixLabel} yazdırıldı → ${data.printer}${reasonPart}`;
+    }
+    if (data && Array.isArray(data.results) && data.results.length > 0) {
+        const routes = [];
+        data.results.forEach(r => {
+            if (r && r.printer) {
+                const desc = r.routing_reason ? `${r.printer} (${r.routing_reason})` : r.printer;
+                if (!routes.includes(desc)) routes.push(desc);
+            }
+        });
+        if (routes.length > 0) {
+            return `${prefixLabel} yazdırıldı → ${routes.join(" · ")}`;
+        }
+    }
+    if (data && data.routing_reason) {
+        return `${prefixLabel} yazdırıldı (${data.routing_reason})`;
+    }
+    return `${prefixLabel} ${fallbackSuffix}`;
 }
 
 // =========================================================================
-// PRINTER DISCOVERY & SELECTION (AUTOMATIC IDLE + MANUAL SELECTOR)
+// LIVE HARDWARE & SUPPLIES ALERTS BANNER
+// =========================================================================
+function normalizeAlertItem(item, fallbackPrinter = null) {
+    if (!item) return null;
+    if (typeof item === "string") {
+        const msg = item.trim();
+        if (!msg) return null;
+        return { code: msg, severity: "warning", message: msg, printer: fallbackPrinter || null };
+    }
+    const rawSev = String(item.severity || item.level || "warning").toLowerCase();
+    let severity = "warning";
+    if (rawSev === "critical" || rawSev === "error" || rawSev === "danger") {
+        severity = "critical";
+    } else if (rawSev === "info") {
+        severity = "info";
+    }
+    const message = String(item.message || item.detail || item.code || "Donanım uyarısı").trim();
+    const code = String(item.code || message).trim();
+    const printer = item.printer ? String(item.printer) : (fallbackPrinter || null);
+    return { code, severity, message, printer };
+}
+
+function buildMergedAlerts() {
+    const combined = [
+        ...latestSuppliesAlerts,
+        ...latestPrinterAlerts,
+        ...latestRuntimeAlerts
+    ].filter(Boolean);
+
+    const dedupMap = new Map();
+    combined.forEach(alert => {
+        const key = `${alert.printer || ""}||${alert.code || alert.message}`;
+        const existing = dedupMap.get(key);
+        const rank = s => (s === "critical" ? 3 : s === "warning" ? 2 : 1);
+        if (!existing || rank(alert.severity) > rank(existing.severity)) {
+            dedupMap.set(key, alert);
+        }
+    });
+
+    const rank = s => (s === "critical" ? 3 : s === "warning" ? 2 : 1);
+    return Array.from(dedupMap.values()).sort((a, b) => rank(b.severity) - rank(a.severity));
+}
+
+function refreshAlertBanner(forceShow = false) {
+    if (!hardwareAlertBanner) return;
+    const alerts = buildMergedAlerts();
+
+    if (alerts.length === 0) {
+        hardwareAlertBanner.style.display = "none";
+        dismissedAlertSignature = "";
+        return;
+    }
+
+    const signature = alerts.map(a => `${a.severity}:${a.printer || ""}:${a.code || a.message}`).join("||");
+    if (forceShow) {
+        dismissedAlertSignature = "";
+    }
+    if (dismissedAlertSignature && dismissedAlertSignature === signature) {
+        hardwareAlertBanner.style.display = "none";
+        return;
+    }
+
+    const hasCritical = alerts.some(a => a.severity === "critical");
+    const hasWarning = alerts.some(a => a.severity === "warning");
+    const topSeverity = hasCritical ? "critical" : (hasWarning ? "warning" : "info");
+
+    hardwareAlertBanner.className = `hardware-alert-banner severity-${topSeverity}`;
+    if (hardwareAlertBadge) {
+        hardwareAlertBadge.textContent = topSeverity === "critical" ? "KRİTİK" : (topSeverity === "warning" ? "UYARI" : "BİLGİ");
+    }
+    if (hardwareAlertTitle) {
+        hardwareAlertTitle.textContent = alerts.length === 1
+            ? "Canlı donanım / sarf uyarısı"
+            : `${alerts.length} aktif donanım / sarf uyarısı`;
+    }
+    if (hardwareAlertList) {
+        hardwareAlertList.innerHTML = alerts.slice(0, 6).map(a => {
+            const printerPrefix = a.printer ? `<strong>${escapeHtml(a.printer)}</strong>` : "";
+            return `<span class="hardware-alert-chip ${a.severity === "critical" ? "is-critical" : ""}">${printerPrefix}<span>${escapeHtml(a.message)}</span></span>`;
+        }).join("");
+    }
+    hardwareAlertBanner.style.display = "flex";
+}
+
+function ingestRuntimeAlerts(alertsInput, forceShow = true) {
+    if (!alertsInput) return;
+    const list = Array.isArray(alertsInput) ? alertsInput : [alertsInput];
+    const normalized = list.map(a => normalizeAlertItem(a)).filter(Boolean);
+    if (normalized.length === 0) return;
+
+    const merged = [...latestRuntimeAlerts];
+    normalized.forEach(item => {
+        const idx = merged.findIndex(x => (x.printer || "") === (item.printer || "") && (x.code || x.message) === (item.code || item.message));
+        if (idx >= 0) merged[idx] = item;
+        else merged.push(item);
+    });
+    latestRuntimeAlerts = merged.slice(-10);
+    refreshAlertBanner(forceShow);
+}
+
+if (btnDismissAlertBanner) {
+    btnDismissAlertBanner.addEventListener("click", () => {
+        const alerts = buildMergedAlerts();
+        dismissedAlertSignature = alerts.map(a => `${a.severity}:${a.printer || ""}:${a.code || a.message}`).join("||");
+        if (hardwareAlertBanner) hardwareAlertBanner.style.display = "none";
+    });
+}
+
+if (btnBannerSupplies) {
+    btnBannerSupplies.addEventListener("click", () => {
+        if (suppliesModal) suppliesModal.style.display = "flex";
+        fetchSupplies();
+    });
+}
+
+// =========================================================================
+// PRINTER DISCOVERY & SELECTION (SMART ROUTING + LIVE STATUS PILLS)
 // =========================================================================
 function findIdlePrinter(printersList) {
     if (!printersList || printersList.length === 0) return "";
@@ -260,12 +468,12 @@ function findIdlePrinter(printersList) {
     const realPrinters = printersList.filter(p => !virtualPatterns.some(rx => rx.test(p.name)));
     const candidates = realPrinters.length > 0 ? realPrinters : printersList;
 
-    // 1. Ready, idle (status === 0), and is_default
-    const defReady = candidates.find(p => p.is_ready !== false && p.status === 0 && p.is_default);
+    // 1. Ready, online, idle (status === 0), and is_default
+    const defReady = candidates.find(p => p.is_online !== false && p.is_ready !== false && p.status === 0 && p.is_default);
     if (defReady) return defReady.name;
 
-    // 2. Ready, idle (status === 0 or undefined)
-    const anyReady = candidates.find(p => p.is_ready !== false && (p.status === 0 || p.status === undefined));
+    // 2. Ready, online, idle (status === 0 or undefined)
+    const anyReady = candidates.find(p => p.is_online !== false && p.is_ready !== false && (p.status === 0 || p.status === undefined));
     if (anyReady) return anyReady.name;
 
     // 3. is_default
@@ -276,71 +484,142 @@ function findIdlePrinter(printersList) {
     return candidates[0].name;
 }
 
+function formatPrinterOptionLabel(p) {
+    const isOnline = p.is_online !== undefined ? Boolean(p.is_online) : (p.is_ready !== false);
+    const stateLabel = !isOnline ? "[Çevrimdışı]" : (p.is_ready === false ? "[Meşgul]" : "[Hazır]");
+    const cap = p.supports_color === true ? " - Renkli" : (p.supports_color === false ? " - S/B" : "");
+    // Status label is already included in stateLabel
+    const defTag = p.is_default ? " (Varsayılan)" : "";
+    return `${p.name} ${stateLabel}${cap}${defTag}`;
+}
+
+function populatePrinterSelectEl(selectEl, printersList) {
+    if (!selectEl) return;
+    selectEl.innerHTML = "";
+    const optAuto = document.createElement("option");
+    optAuto.value = "auto";
+    optAuto.textContent = AUTO_PRINTER_LABEL;
+    selectEl.appendChild(optAuto);
+
+    printersList.forEach(p => {
+        const opt = document.createElement("option");
+        opt.value = p.name;
+        opt.textContent = formatPrinterOptionLabel(p);
+        selectEl.appendChild(opt);
+    });
+}
+
+function renderPrinterStatusPills(printersList) {
+    if (!printerStatusPills) return;
+    printerStatusPills.innerHTML = "";
+
+    const autoPill = document.createElement("button");
+    autoPill.type = "button";
+    autoPill.className = `printer-pill ${selectedPrinter === "auto" ? "active" : ""}`.trim();
+    autoPill.title = AUTO_PRINTER_LABEL;
+    autoPill.innerHTML = `<span>Akıllı Yönlendirme</span>`;
+    autoPill.addEventListener("click", () => setSelectedPrinter("auto"));
+    printerStatusPills.appendChild(autoPill);
+
+    (printersList || []).forEach(p => {
+        const isOnline = p.is_online !== undefined ? Boolean(p.is_online) : (p.is_ready !== false);
+        const dotHtml = `<span class="printer-status-dot ${isOnline ? "online" : "offline"}"></span>`;
+        const isColor = p.supports_color === true;
+        const capHtml = p.supports_color !== undefined
+            ? `<span class="printer-pill-cap ${isColor ? "color" : ""}">${isColor ? "Renkli" : "S/B"}</span>`
+            : "";
+        const alertsCount = Array.isArray(p.alerts) ? p.alerts.length : 0;
+        const alertHtml = alertsCount > 0 ? `<span class="printer-pill-alert">! ${alertsCount}</span>` : "";
+
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = `printer-pill ${selectedPrinter === p.name ? "active" : ""} ${!isOnline ? "offline" : ""}`.trim();
+        pill.title = `${p.name} (${isOnline ? "Çevrimiçi" : "Çevrimdışı"})`;
+        pill.innerHTML = `${dotHtml}<span>${escapeHtml(p.name)}</span>${capHtml}${alertHtml}`;
+        pill.addEventListener("click", () => {
+            setSelectedPrinter(selectedPrinter === p.name ? "auto" : p.name);
+        });
+        printerStatusPills.appendChild(pill);
+    });
+}
+
+function setSelectedPrinter(value) {
+    const normalized = normalizePrinterValue(value);
+    const exists = normalized === "auto" || availablePrinters.some(p => p.name === normalized);
+    selectedPrinter = exists ? normalized : "auto";
+
+    const legacySelect = document.getElementById("printer-select");
+    if (printerSelect) printerSelect.value = selectedPrinter;
+    if (queuePrinterSelect) queuePrinterSelect.value = selectedPrinter;
+    if (legacySelect) legacySelect.value = selectedPrinter;
+
+    localStorage.setItem("zeroprint_selected_printer", selectedPrinter);
+    updateSidebarPrinterName();
+    renderPrinterStatusPills(availablePrinters);
+
+    if (cachedJobs.length > 0) {
+        renderQueue(cachedJobs);
+    }
+}
+
 async function fetchPrinters() {
     try {
         const res = await fetch(`/api/printers?_=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error("Yazıcı listesi alınamadı");
         const printers = await res.json();
         availablePrinters = Array.isArray(printers) ? printers : [];
-        printerSelect.innerHTML = "";
 
         const legacySelect = document.getElementById("printer-select");
-        if (legacySelect) legacySelect.innerHTML = "";
-
         if (availablePrinters.length === 0) {
-            printerSelect.innerHTML = `<option value="AUTO">Yazıcı Bulunamadı</option>`;
-            if (legacySelect) legacySelect.innerHTML = `<option value="AUTO">Yazıcı Bulunamadı</option>`;
-            selectedPrinter = "AUTO";
+            [printerSelect, queuePrinterSelect, legacySelect].forEach(sel => {
+                if (sel) sel.innerHTML = `<option value="auto">${AUTO_PRINTER_LABEL}</option>`;
+            });
+            selectedPrinter = "auto";
+            latestPrinterAlerts = [];
+            renderPrinterStatusPills([]);
+            updateSidebarPrinterName();
+            refreshAlertBanner(false);
             return;
         }
 
-        const idleName = findIdlePrinter(availablePrinters);
-        const autoOptText = `Otomatik (Boş: ${idleName || "Yazıcı"})`;
+        populatePrinterSelectEl(printerSelect, availablePrinters);
+        populatePrinterSelectEl(queuePrinterSelect, availablePrinters);
+        populatePrinterSelectEl(legacySelect, availablePrinters);
 
-        const optAuto = document.createElement("option");
-        optAuto.value = "AUTO";
-        optAuto.textContent = autoOptText;
-        printerSelect.appendChild(optAuto);
-        if (legacySelect) {
-            const legAuto = document.createElement("option");
-            legAuto.value = "AUTO";
-            legAuto.textContent = autoOptText;
-            legacySelect.appendChild(legAuto);
-        }
-
+        // Extract per-printer alerts & offline state for live banner
+        const extractedAlerts = [];
         availablePrinters.forEach(p => {
-            const statusTag = p.is_ready === false ? " (Meşgul)" : " (Hazır)";
-            const defTag = p.is_default ? " *" : "";
-            const label = `${p.name}${statusTag}${defTag}`;
-
-            const opt = document.createElement("option");
-            opt.value = p.name;
-            opt.textContent = label;
-            printerSelect.appendChild(opt);
-
-            if (legacySelect) {
-                const legOpt = document.createElement("option");
-                legOpt.value = p.name;
-                legOpt.textContent = label;
-                legacySelect.appendChild(legOpt);
+            const isOnline = p.is_online !== undefined ? Boolean(p.is_online) : (p.is_ready !== false);
+            const pAlerts = Array.isArray(p.alerts) ? p.alerts : [];
+            pAlerts.forEach(al => {
+                const norm = normalizeAlertItem(al, p.name);
+                if (norm) extractedAlerts.push(norm);
+            });
+            if (!isOnline && pAlerts.length === 0) {
+                extractedAlerts.push({
+                    code: "printer_offline",
+                    severity: "warning",
+                    message: "Yazıcı çevrimdışı",
+                    printer: p.name
+                });
             }
         });
+        latestPrinterAlerts = extractedAlerts;
+        refreshAlertBanner(false);
 
-        const savedPrinter = localStorage.getItem("zeroprint_selected_printer") || "AUTO";
-        const printerExists = savedPrinter !== "AUTO" && availablePrinters.some(p => p.name === savedPrinter);
+        const savedRaw = localStorage.getItem("zeroprint_selected_printer") || "auto";
+        const savedPrinter = normalizePrinterValue(savedRaw);
+        const printerExists = savedPrinter !== "auto" && availablePrinters.some(p => p.name === savedPrinter);
+        selectedPrinter = printerExists ? savedPrinter : "auto";
 
-        if (printerExists) {
-            selectedPrinter = savedPrinter;
-        } else {
-            selectedPrinter = "AUTO";
-        }
-
-        printerSelect.value = selectedPrinter;
+        if (printerSelect) printerSelect.value = selectedPrinter;
+        if (queuePrinterSelect) queuePrinterSelect.value = selectedPrinter;
         if (legacySelect) legacySelect.value = selectedPrinter;
         localStorage.setItem("zeroprint_selected_printer", selectedPrinter);
-        updateSidebarPrinterName();
 
-        // Re-render queue rows so per-job printer selectors stay in sync
+        updateSidebarPrinterName();
+        renderPrinterStatusPills(availablePrinters);
+
         if (cachedJobs.length > 0) {
             renderQueue(cachedJobs);
         }
@@ -354,29 +633,40 @@ const loadPrinters = fetchPrinters;
 function updateSidebarPrinterName() {
     const el = document.getElementById("sidebarPrinterName");
     if (!el) return;
-    if (selectedPrinter && selectedPrinter !== "AUTO") {
+    if (selectedPrinter && selectedPrinter !== "auto") {
         el.textContent = selectedPrinter;
     } else {
         const idle = findIdlePrinter(availablePrinters);
-        el.textContent = idle || (availablePrinters[0] ? availablePrinters[0].name : "Yazıcı bulunamadı");
+        el.textContent = idle ? `Akıllı (${idle})` : "Akıllı Yönlendirme";
     }
 }
 
-printerSelect.addEventListener("change", (e) => {
-    selectedPrinter = e.target.value;
-    const legacySelect = document.getElementById("printer-select");
-    if (legacySelect) legacySelect.value = selectedPrinter;
-    localStorage.setItem("zeroprint_selected_printer", e.target.value);
-    updateSidebarPrinterName();
-    if (cachedJobs.length > 0) {
-        renderQueue(cachedJobs);
-    }
-});
-
-btnRefreshPrinters.addEventListener("click", async () => {
-    await fetchPrinters();
-    showToast("Yazıcı listesi güncellendi", "info");
-});
+if (printerSelect) {
+    printerSelect.addEventListener("change", (e) => setSelectedPrinter(e.target.value));
+}
+if (queuePrinterSelect) {
+    queuePrinterSelect.addEventListener("change", (e) => setSelectedPrinter(e.target.value));
+}
+if (paymentMethodSelect) {
+    paymentMethodSelect.value = selectedPaymentMethod === "card" ? "card" : "cash";
+    paymentMethodSelect.addEventListener("change", (e) => {
+        selectedPaymentMethod = e.target.value === "card" ? "card" : "cash";
+        localStorage.setItem("zeroprint_payment_method", selectedPaymentMethod);
+    });
+}
+if (btnRefreshPrinters) {
+    btnRefreshPrinters.addEventListener("click", async () => {
+        await fetchPrinters();
+        showToast("Yazıcı listesi güncellendi", "info");
+    });
+}
+if (btnQueueRefreshPrinters) {
+    btnQueueRefreshPrinters.addEventListener("click", async () => {
+        await fetchPrinters();
+        await fetchSupplies();
+        showToast("Yazıcı ve sarf durumu yenilendi", "info");
+    });
+}
 
 // =========================================================================
 // DYNAMIC QR & GATEWAY ENDPOINTS (RESILIENT WALL-CLOCK & AUTO RETRY)
@@ -555,6 +845,430 @@ function selectNlpTargetJob(jobId, focusInput = true) {
     }
 }
 
+function calculateJobPricing(job) {
+    const pagesCount = job.pages || 1;
+    const copiesCount = job.copies || 1;
+    const nup = parseInt(job.nup || 1, 10);
+    const rawFacesPerCopy = Math.ceil(pagesCount / nup);
+    const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2) : rawFacesPerCopy;
+
+    const hasBackendBreakdown = (typeof job.color_pages === "number" || typeof job.bw_pages === "number")
+        && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
+
+    let colorPages = 0;
+    let bwPages = 0;
+    if (hasBackendBreakdown) {
+        colorPages = job.color_pages || 0;
+        bwPages = job.bw_pages || 0;
+    } else if (job.color) {
+        colorPages = fallbackSheetsPerCopy;
+        bwPages = 0;
+    } else {
+        colorPages = 0;
+        bwPages = fallbackSheetsPerCopy;
+    }
+
+    const sheetsPerCopy = colorPages + bwPages;
+    const printedSheets = sheetsPerCopy * copiesCount;
+    const facesPerCopy = (typeof job.total_faces === "number" && job.total_faces > 0)
+        ? job.total_faces
+        : (job.duplex ? Math.min(rawFacesPerCopy, sheetsPerCopy * 2) : rawFacesPerCopy);
+    const totalFaces = facesPerCopy * copiesCount;
+
+    const paperSize = (job.paper_size || "A4").toUpperCase();
+    const orientation = (job.orientation || "auto").toLowerCase();
+    const paperMult = (paperSize === "A3") ? 2 : 1;
+
+    const baseColorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
+    const baseMonoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
+    const effectivePriceColor = baseColorPrice * paperMult;
+    const effectivePriceBw = baseMonoPrice * paperMult;
+
+    const perCopyCost = (colorPages * effectivePriceColor) + (bwPages * effectivePriceBw);
+    const totalPriceNum = perCopyCost * copiesCount;
+    const totalPrice = totalPriceNum.toFixed(2);
+    const formattedPrice = `₺${totalPrice.replace(".", ",")}`;
+
+    const unitPrice = job.color ? effectivePriceColor : effectivePriceBw;
+    let colorSpec = job.color ? "Renkli" : "S/B";
+    let isColorJob = Boolean(job.color);
+    let formulaHtml = `${printedSheets} &times; ₺${unitPrice.toFixed(2)}`;
+
+    if (job.color && colorPages > 0 && bwPages > 0) {
+        colorSpec = `Akıllı Renk: ${colorPages}R + ${bwPages} S/B`;
+        formulaHtml = `${colorPages * copiesCount}R×₺${effectivePriceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${effectivePriceBw.toFixed(2)}`;
+    } else if (job.color && colorPages === 0 && bwPages > 0) {
+        colorSpec = `Otomatik S/B (${bwPages})`;
+        isColorJob = false;
+        formulaHtml = `${printedSheets} &times; ₺${effectivePriceBw.toFixed(2)}`;
+    }
+
+    let orientSpec = "";
+    if (orientation === "portrait") orientSpec = "Dikey";
+    else if (orientation === "landscape") orientSpec = "Yatay";
+
+    const nupSpec = (nup > 1) ? `1 Kağıda ${nup} Syf` : "";
+    const duplexSpec = job.duplex ? "Arkalı Önlü" : "Tek Yüz";
+    const rangeSpec = job.page_range && job.page_range !== "all"
+        ? `Aralık: ${job.page_range}`
+        : "Tüm Sayfalar";
+
+    const ageSec = Number(job.age || 0);
+    const ttlRemaining = Math.max(0, JOB_TTL_SECONDS - ageSec);
+    const ttlClass = ttlRemaining <= 30 ? "critical" : (ttlRemaining <= 60 ? "warn" : "");
+
+    return {
+        pagesCount,
+        copiesCount,
+        nup,
+        colorPages,
+        bwPages,
+        totalColorSheets: colorPages * copiesCount,
+        totalBwSheets: bwPages * copiesCount,
+        sheetsPerCopy,
+        printedSheets,
+        totalFaces,
+        paperSize,
+        orientation,
+        orientSpec,
+        nupSpec,
+        duplexSpec,
+        rangeSpec,
+        paperMult,
+        perCopyCost,
+        totalPriceNum,
+        totalPrice,
+        formattedPrice,
+        colorSpec,
+        isColorJob,
+        formulaHtml,
+        ttlRemaining,
+        ttlClass
+    };
+}
+
+function groupQueueItems(jobsList) {
+    const entries = [];
+    const bundleMap = new Map();
+    (jobsList || []).forEach(job => {
+        const bId = job && job.bundle_id !== null && job.bundle_id !== undefined ? String(job.bundle_id).trim() : "";
+        if (bId) {
+            let group = bundleMap.get(bId);
+            if (!group) {
+                group = { type: "bundle", bundleId: bId, tag: job.tag || "#---", jobs: [] };
+                bundleMap.set(bId, group);
+                entries.push(group);
+            }
+            group.jobs.push(job);
+        } else {
+            entries.push({ type: "single", job });
+        }
+    });
+    return entries;
+}
+
+function renderBundleCard(group) {
+    const bundleJobs = group.jobs;
+    const bundleId = group.bundleId;
+    const safeBundleId = escapeHtml(bundleId);
+    const safeTag = escapeHtml(group.tag || "#---");
+    const isBundleVip = bundleJobs.some(j => Boolean(j.is_vip));
+
+    const pricedList = bundleJobs.map(j => ({ job: j, p: calculateJobPricing(j) }));
+    const totalBundlePrice = pricedList.reduce((sum, item) => sum + item.p.totalPriceNum, 0);
+    const totalPagesSum = pricedList.reduce((sum, item) => sum + item.p.pagesCount * item.p.copiesCount, 0);
+    const totalSheetsSum = pricedList.reduce((sum, item) => sum + item.p.printedSheets, 0);
+    const totalColorSum = pricedList.reduce((sum, item) => sum + item.p.totalColorSheets, 0);
+    const totalBwSum = pricedList.reduce((sum, item) => sum + item.p.totalBwSheets, 0);
+    const minTtlRemaining = pricedList.reduce((min, item) => Math.min(min, item.p.ttlRemaining), JOB_TTL_SECONDS);
+    const ttlClass = minTtlRemaining <= 30 ? "critical" : (minTtlRemaining <= 60 ? "warn" : "");
+
+    const colorSummaryParts = [];
+    if (totalColorSum > 0) colorSummaryParts.push(`${totalColorSum} renkli`);
+    if (totalBwSum > 0) colorSummaryParts.push(`${totalBwSum} S/B`);
+    const colorSummary = colorSummaryParts.length > 0 ? colorSummaryParts.join(" + ") : "S/B";
+
+    const card = document.createElement("div");
+    card.className = `bundle-card ${isBundleVip ? "vip-row" : ""}`.trim();
+    card.id = `bundle-${safeBundleId}`;
+    card.setAttribute("data-bundle-id", bundleId);
+
+    const formattedBundlePrice = `₺${totalBundlePrice.toFixed(2).replace(".", ",")}`;
+
+    const filesHtml = pricedList.map(({ job, p }, idx) => {
+        const safeJobId = escapeHtml(job.job_id);
+        const safeFilename = escapeHtml(job.filename || "belge.pdf");
+        const colorBadgeClass = p.isColorJob ? "color" : "";
+        const colorBadgeLabel = p.isColorJob ? (p.colorSpec || "Renkli") : (job.color ? p.colorSpec : "Siyah-Beyaz");
+        const extraBadges = [];
+        if (p.copiesCount > 1) extraBadges.push(`<span class="bundle-file-badge">${p.copiesCount} kopya</span>`);
+        if (p.paperSize === "A3") extraBadges.push(`<span class="bundle-file-badge">A3</span>`);
+        if (p.nup > 1) extraBadges.push(`<span class="bundle-file-badge">1/${p.nup}</span>`);
+        if (job.page_range && job.page_range !== "all") extraBadges.push(`<span class="bundle-file-badge">${escapeHtml(job.page_range)}</span>`);
+
+        return `
+            <div class="bundle-file-row" id="job-${safeJobId}" data-job-id="${safeJobId}">
+                <div class="bundle-file-info">
+                    <span class="bundle-file-index">${idx + 1}.</span>
+                    <span class="bundle-file-name" title="${safeFilename}">${safeFilename}</span>
+                    <div class="bundle-file-badges">
+                        <span class="bundle-file-badge">${p.pagesCount} sayfa (${p.printedSheets} yaprak)</span>
+                        <span class="bundle-file-badge ${colorBadgeClass}">${escapeHtml(colorBadgeLabel)}</span>
+                        <span class="bundle-file-badge">${escapeHtml(p.duplexSpec)}</span>
+                        ${extraBadges.join("")}
+                    </div>
+                </div>
+                <div class="bundle-file-actions">
+                    <span class="bundle-file-price" title="${p.formulaHtml}">${p.formattedPrice}</span>
+                    <button type="button" class="icon-action-btn btn-edit-job" data-job-id="${safeJobId}" title="Ayarları düzenle" aria-label="Ayarları düzenle">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-xs btn-print" data-job-id="${safeJobId}" title="Yalnız bu dosyayı yazdır">
+                        Yazdır
+                    </button>
+                    <button type="button" class="icon-action-btn danger btn-cancel" data-job-id="${safeJobId}" title="Dosyayı paketten çıkar / iptal et" aria-label="Dosyayı iptal et">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    card.innerHTML = `
+        <div class="bundle-header">
+            <div class="bundle-header-left">
+                <div class="bundle-title-row">
+                    <span class="bundle-tag-pill">${safeTag}</span>
+                    <span class="bundle-title">${safeTag} &bull; ${bundleJobs.length} Dosyalık Sepet</span>
+                    ${isBundleVip ? '<span class="vip-tag vip-badge">Öncelikli</span>' : ''}
+                </div>
+                <div class="bundle-meta">
+                    <span>${totalPagesSum} sayfa &middot; ${totalSheetsSum} yaprak (${escapeHtml(colorSummary)})</span>
+                    <span class="job-ttl ${ttlClass}">Kalan süre ${formatRemainingTime(minTtlRemaining)}</span>
+                </div>
+            </div>
+            <div class="bundle-header-right">
+                <span class="bundle-total-price">${formattedBundlePrice}</span>
+                <div class="bundle-actions">
+                    <button type="button" class="icon-action-btn btn-bundle-vip ${isBundleVip ? 'active' : ''}" data-bundle-id="${safeBundleId}" title="${isBundleVip ? 'Paket önceliğini kaldır' : 'Pakete VIP öncelik ver'}" aria-label="Paket VIP önceliği">
+                        <svg viewBox="0 0 24 24" fill="${isBundleVip ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-accent btn-sm btn-bundle-print" data-bundle-id="${safeBundleId}">
+                        Paketi Yazdır &amp; Öde
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm btn-bundle-cancel" data-bundle-id="${safeBundleId}">
+                        Paketi İptal Et
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="bundle-files-list">
+            ${filesHtml}
+        </div>
+    `;
+
+    const btnBundlePrint = card.querySelector(".btn-bundle-print");
+    const btnBundleCancel = card.querySelector(".btn-bundle-cancel");
+    const btnBundleVip = card.querySelector(".btn-bundle-vip");
+
+    if (btnBundlePrint) {
+        btnBundlePrint.addEventListener("click", () => {
+            printBundle(bundleId, group.tag, totalBundlePrice, bundleJobs);
+        });
+    }
+    if (btnBundleCancel) {
+        btnBundleCancel.addEventListener("click", () => {
+            cancelBundle(bundleId, group.tag);
+        });
+    }
+    if (btnBundleVip) {
+        btnBundleVip.addEventListener("click", () => {
+            toggleBundleVip(bundleId, isBundleVip);
+        });
+    }
+
+    card.querySelectorAll(".bundle-file-row").forEach(fileRow => {
+        const jId = fileRow.getAttribute("data-job-id");
+        const jobObj = bundleJobs.find(j => String(j.job_id) === String(jId));
+        if (!jobObj) return;
+
+        const btnEdit = fileRow.querySelector(".btn-edit-job");
+        const btnPrintOne = fileRow.querySelector(".btn-print");
+        const btnCancelOne = fileRow.querySelector(".btn-cancel");
+
+        if (btnEdit) btnEdit.addEventListener("click", () => openJobEditModal(jobObj));
+        if (btnPrintOne) btnPrintOne.addEventListener("click", () => printJob(jobObj.job_id, jobObj.tag));
+        if (btnCancelOne) btnCancelOne.addEventListener("click", () => cancelJob(jobObj.job_id));
+    });
+
+    return card;
+}
+
+function renderSingleJobRow(job) {
+    const isNlpTargeted = selectedNlpJobId !== "AUTO" && String(selectedNlpJobId) === String(job.job_id);
+    const row = document.createElement("div");
+    row.className = `spool-row job-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
+    row.id = `job-${escapeHtml(job.job_id)}`;
+    row.setAttribute("data-job-id", job.job_id);
+    row.setAttribute("draggable", "true");
+
+    const p = calculateJobPricing(job);
+    const safeJobId = escapeHtml(job.job_id);
+    const safeTag = escapeHtml(job.tag || "#---");
+    const safeFilename = escapeHtml(job.filename || "belge.pdf");
+
+    const printerOptionsHtml = availablePrinters.map(pr => {
+        const safePName = escapeHtml(pr.name);
+        const isBusy = pr.is_ready === false ? " (Meşgul)" : "";
+        return `<option value="${safePName}">${safePName}${isBusy}</option>`;
+    }).join("");
+
+    const cleanCode = safeTag.replace(/^#/, "");
+    const metaParts = [
+        `<span class="job-code">Kod ${cleanCode}</span>`,
+        `${p.pagesCount} sayfa`,
+        p.isColorJob ? `${p.colorSpec}` : `${p.colorSpec}`
+    ];
+    if (job.duplex) metaParts.push("çift yüz");
+    if (p.copiesCount > 1) metaParts.push(`${p.copiesCount} kopya`);
+    if (p.paperSize === "A3") metaParts.push("A3");
+    if (p.orientSpec) metaParts.push(p.orientSpec.toLowerCase());
+
+    row.innerHTML = `
+        <div class="job-info drag-handle">
+            <div class="job-title-line">
+                <div class="job-filename" title="${safeFilename}">${safeFilename}</div>
+                ${job.is_vip ? '<span class="vip-tag vip-badge">Öncelikli</span>' : ''}
+            </div>
+            <div class="job-meta">${metaParts.join(" · ")}</div>
+        </div>
+        <div class="job-ttl ${p.ttlClass}">Kalan süre ${formatRemainingTime(p.ttlRemaining)}</div>
+        <div class="job-actions">
+            <span class="job-amount" title="${p.formulaHtml}">${p.formattedPrice}</span>
+            <select class="job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin">
+                <option value="auto">${escapeHtml(AUTO_PRINTER_LABEL)}</option>
+                ${printerOptionsHtml}
+            </select>
+            <button type="button" class="btn btn-accent btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
+                Yazdır
+            </button>
+            <div class="job-secondary-actions">
+                <button type="button" class="icon-action-btn btn-edit-job" data-job-id="${safeJobId}" title="Ayarları düzenle" aria-label="Ayarları düzenle">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                </button>
+                <button type="button" class="icon-action-btn btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'Önceliği kaldır' : 'Öncelik ver'}" aria-label="Öncelik">
+                    <svg viewBox="0 0 24 24" fill="${job.is_vip ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                </button>
+                <button type="button" class="icon-action-btn btn-move-up" data-job-id="${safeJobId}" title="Yukarı taşı" aria-label="Yukarı taşı">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+                </button>
+                <button type="button" class="icon-action-btn btn-move-down" data-job-id="${safeJobId}" title="Aşağı taşı" aria-label="Aşağı taşı">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <button type="button" class="icon-action-btn danger btn-cancel" data-job-id="${safeJobId}" title="İşi iptal et" aria-label="İşi iptal et">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+        </div>
+    `;
+
+    const rowSelect = row.querySelector(".job-printer-select");
+    if (rowSelect) {
+        if (selectedPrinter && selectedPrinter !== "auto" && availablePrinters.some(pr => pr.name === selectedPrinter)) {
+            rowSelect.value = selectedPrinter;
+        } else {
+            rowSelect.value = "auto";
+        }
+    }
+
+    const printBtn = row.querySelector(".btn-print");
+    const cancelBtn = row.querySelector(".btn-cancel");
+    const btnEdit = row.querySelector(".btn-edit-job");
+    const btnVip = row.querySelector(".btn-vip");
+    const btnMoveUp = row.querySelector(".btn-move-up");
+    const btnMoveDown = row.querySelector(".btn-move-down");
+
+    printBtn.addEventListener("click", () => {
+        const chosen = rowSelect ? rowSelect.value : selectedPrinter;
+        printJob(job.job_id, job.tag, chosen);
+    });
+    cancelBtn.addEventListener("click", () => cancelJob(job.job_id));
+    if (btnEdit) {
+        btnEdit.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openJobEditModal(job);
+        });
+    }
+    if (btnVip) {
+        btnVip.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleJobVip(job.job_id, Boolean(job.is_vip));
+        });
+    }
+    if (btnMoveUp) {
+        btnMoveUp.addEventListener("click", (e) => {
+            e.stopPropagation();
+            moveJob(job.job_id, "up");
+        });
+    }
+    if (btnMoveDown) {
+        btnMoveDown.addEventListener("click", (e) => {
+            e.stopPropagation();
+            moveJob(job.job_id, "down");
+        });
+    }
+
+    row.addEventListener("dragstart", (e) => {
+        if (e.target.closest("button, select, input")) {
+            e.preventDefault();
+            return;
+        }
+        draggedJobId = job.job_id;
+        row.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", job.job_id);
+    });
+
+    row.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (draggedJobId && draggedJobId !== job.job_id) {
+            row.classList.add("drag-over");
+        }
+    });
+
+    row.addEventListener("dragleave", () => {
+        row.classList.remove("drag-over");
+    });
+
+    row.addEventListener("dragend", () => {
+        row.classList.remove("dragging");
+        document.querySelectorAll(".spool-row.drag-over").forEach(el => el.classList.remove("drag-over"));
+        draggedJobId = null;
+    });
+
+    row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        row.classList.remove("drag-over");
+        const sourceId = draggedJobId || e.dataTransfer.getData("text/plain");
+        const targetId = job.job_id;
+        if (!sourceId || sourceId === targetId) return;
+
+        const rows = Array.from(jobList.querySelectorAll("[data-job-id]"));
+        const ids = rows.map(r => r.getAttribute("data-job-id")).filter(Boolean);
+        const fromIdx = ids.indexOf(sourceId);
+        const toIdx = ids.indexOf(targetId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+        ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, sourceId);
+
+        reorderJobs(ids);
+    });
+
+    return row;
+}
+
 function renderQueue(jobs) {
     cachedJobs = Array.isArray(jobs) ? jobs : [];
     queueCountBadge.textContent = String(cachedJobs.length);
@@ -577,253 +1291,84 @@ function renderQueue(jobs) {
     jobList.style.display = "flex";
     jobList.innerHTML = "";
 
-    const idlePrinterName = findIdlePrinter(availablePrinters);
-
-    cachedJobs.forEach(job => {
-        const isNlpTargeted = selectedNlpJobId !== "AUTO" && String(selectedNlpJobId) === String(job.job_id);
-        const row = document.createElement("div");
-        row.className = `spool-row job-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
-        row.id = `job-${escapeHtml(job.job_id)}`;
-        row.setAttribute("data-job-id", job.job_id);
-        row.setAttribute("draggable", "true");
-
-        const pagesCount = job.pages || 1;
-        const copiesCount = job.copies || 1;
-        const pagesLabel = job.pages ? `${pagesCount} Syf` : "Belirsiz";
-
-        const nup = parseInt(job.nup || 1, 10);
-        const rawFacesPerCopy = Math.ceil(pagesCount / nup);
-        const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2) : rawFacesPerCopy;
-
-        const hasBackendBreakdown = (typeof job.color_pages === "number" || typeof job.bw_pages === "number") && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
-
-        let colorPages = 0;
-        let bwPages = 0;
-
-        if (hasBackendBreakdown) {
-            colorPages = job.color_pages || 0;
-            bwPages = job.bw_pages || 0;
-        } else if (job.color) {
-            colorPages = fallbackSheetsPerCopy;
-            bwPages = 0;
+    const groupedEntries = groupQueueItems(cachedJobs);
+    groupedEntries.forEach(entry => {
+        if (entry.type === "bundle") {
+            jobList.appendChild(renderBundleCard(entry));
         } else {
-            colorPages = 0;
-            bwPages = fallbackSheetsPerCopy;
+            jobList.appendChild(renderSingleJobRow(entry.job));
         }
+    });
+}
 
-        const sheetsPerCopy = colorPages + bwPages;
-        const printedSheets = sheetsPerCopy * copiesCount;
+function openJobEditModal(job) {
+    if (!job || !jobEditModal) return;
+    editingJobId = job.job_id;
+    if (editJobSubtitle) editJobSubtitle.textContent = `${job.tag || "#---"} · ${job.filename || "belge.pdf"}`;
+    if (editJobCopies) editJobCopies.value = String(Math.max(1, parseInt(job.copies || 1, 10) || 1));
+    if (editJobColor) editJobColor.value = job.color ? "true" : "false";
+    if (editJobDuplex) editJobDuplex.value = job.duplex ? "true" : "false";
+    if (editJobPaperSize) editJobPaperSize.value = (job.paper_size || "A4").toUpperCase() === "A3" ? "A3" : "A4";
+    if (editJobOrientation) editJobOrientation.value = ["portrait", "landscape"].includes((job.orientation || "").toLowerCase()) ? job.orientation.toLowerCase() : "auto";
+    if (editJobNup) editJobNup.value = ["1", "2", "4"].includes(String(job.nup || 1)) ? String(job.nup || 1) : "1";
+    if (editJobPageRange) editJobPageRange.value = job.page_range && job.page_range !== "all" ? String(job.page_range) : "all";
+    jobEditModal.style.display = "flex";
+}
 
-        const facesPerCopy = (typeof job.total_faces === "number" && job.total_faces > 0)
-            ? job.total_faces
-            : (job.duplex ? Math.min(rawFacesPerCopy, sheetsPerCopy * 2) : rawFacesPerCopy);
-        const totalFaces = facesPerCopy * copiesCount;
+function closeJobEditModal() {
+    editingJobId = null;
+    if (jobEditModal) jobEditModal.style.display = "none";
+}
 
-        const paperSize = (job.paper_size || "A4").toUpperCase();
-        const orientation = (job.orientation || "auto").toLowerCase();
-        const paperMult = (paperSize === "A3") ? 2 : 1;
+async function saveJobEditModal() {
+    if (!editingJobId) return;
+    const payload = {
+        copies: Math.max(1, parseInt(editJobCopies ? editJobCopies.value : "1", 10) || 1),
+        color: editJobColor ? editJobColor.value === "true" : false,
+        duplex: editJobDuplex ? editJobDuplex.value === "true" : false,
+        paper_size: editJobPaperSize ? editJobPaperSize.value : "A4",
+        orientation: editJobOrientation ? editJobOrientation.value : "auto",
+        nup: parseInt(editJobNup ? editJobNup.value : "1", 10) || 1,
+        page_range: (editJobPageRange && editJobPageRange.value.trim()) ? editJobPageRange.value.trim() : "all"
+    };
 
-        const effectivePriceColor = priceColor * paperMult;
-        const effectivePriceBw = priceBw * paperMult;
-
-        const perCopyCost = (colorPages * effectivePriceColor) + (bwPages * effectivePriceBw);
-        const totalPrice = (perCopyCost * copiesCount).toFixed(2);
-
-        const unitPrice = job.color ? effectivePriceColor : effectivePriceBw;
-        let colorSpec = job.color ? "Renkli" : "S/B";
-        let colorChipClass = job.color ? "cmyk" : "mono";
-        let formulaHtml = `${printedSheets} &times; ₺${unitPrice.toFixed(2)}`;
-
-        if (job.color && colorPages > 0 && bwPages > 0) {
-            colorSpec = `Akıllı Renk: ${colorPages} Renkli + ${bwPages} S/B`;
-            colorChipClass = "cmyk";
-            formulaHtml = `${colorPages * copiesCount}R×₺${effectivePriceColor.toFixed(2)} + ${bwPages * copiesCount}SB×₺${effectivePriceBw.toFixed(2)}`;
-        } else if (job.color && colorPages === 0 && bwPages > 0) {
-            colorSpec = `Otomatik S/B: ${bwPages} S/B`;
-            colorChipClass = "mono";
-            formulaHtml = `${printedSheets} &times; ₺${effectivePriceBw.toFixed(2)}`;
-        }
-
-        const paperSpec = (paperSize === "A3") ? "A3 (2×)" : "A4";
-        let orientSpec = "";
-        if (orientation === "portrait") {
-            orientSpec = "Dikey";
-        } else if (orientation === "landscape") {
-            orientSpec = "Yatay";
-        }
-        const nupSpec = (nup > 1) ? `1 Kağıda ${nup} Syf` : "";
-
-        const duplexSpec = job.duplex ? "Arkalı Önlü" : "Tek Yüz";
-        const rangeSpec = job.page_range && job.page_range !== "all"
-            ? `Aralık: ${escapeHtml(job.page_range)}`
-            : "Tüm Sayfalar";
-
-        const ageSec = Number(job.age || 0);
-        const ttlRemaining = Math.max(0, JOB_TTL_SECONDS - ageSec);
-        let ttlClass = "";
-        if (ttlRemaining <= 30) {
-            ttlClass = "critical";
-        } else if (ttlRemaining <= 60) {
-            ttlClass = "warn";
-        }
-
-        const safeJobId = escapeHtml(job.job_id);
-        const safeTag = escapeHtml(job.tag || "#---");
-        const safeFilename = escapeHtml(job.filename || "belge.pdf");
-
-        const printerOptionsHtml = availablePrinters.map(p => {
-            const safePName = escapeHtml(p.name);
-            const isBusy = p.is_ready === false ? " (Meşgul)" : "";
-            return `<option value="${safePName}">${safePName}${isBusy}</option>`;
-        }).join("");
-
-        const cleanCode = safeTag.replace(/^#/, "");
-        const metaParts = [
-            `<span class="job-code">Kod ${cleanCode}</span>`,
-            `${pagesCount} sayfa`,
-            colorSpec
-        ];
-        if (job.duplex) metaParts.push("çift yüz");
-        if (copiesCount > 1) metaParts.push(`${copiesCount} kopya`);
-        if (paperSize === "A3") metaParts.push("A3");
-        if (orientSpec) metaParts.push(orientSpec.toLowerCase());
-        const formattedPrice = `₺${totalPrice.replace(".", ",")}`;
-
-        row.innerHTML = `
-            <div class="job-info drag-handle">
-                <div class="job-title-line">
-                    <div class="job-filename" title="${safeFilename}">${safeFilename}</div>
-                    ${job.is_vip ? '<span class="vip-tag vip-badge">Öncelikli</span>' : ''}
-                </div>
-                <div class="job-meta">${metaParts.join(" · ")}</div>
-            </div>
-            <div class="job-ttl ${ttlClass}">Kalan süre ${formatRemainingTime(ttlRemaining)}</div>
-            <div class="job-actions">
-                <span class="job-amount" title="${formulaHtml}">${formattedPrice}</span>
-                <select class="job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin">
-                    <option value="AUTO">Otomatik (${escapeHtml(idlePrinterName || "Boş Yazıcı")})</option>
-                    ${printerOptionsHtml}
-                </select>
-                <button type="button" class="btn btn-accent btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
-                    Yazdır
-                </button>
-                <div class="job-secondary-actions">
-                    <button type="button" class="icon-action-btn btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'Önceliği kaldır' : 'Öncelik ver'}" aria-label="Öncelik">
-                        <svg viewBox="0 0 24 24" fill="${job.is_vip ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                    </button>
-                    <button type="button" class="icon-action-btn btn-move-up" data-job-id="${safeJobId}" title="Yukarı taşı" aria-label="Yukarı taşı">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
-                    </button>
-                    <button type="button" class="icon-action-btn btn-move-down" data-job-id="${safeJobId}" title="Aşağı taşı" aria-label="Aşağı taşı">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-                    </button>
-                    <button type="button" class="icon-action-btn danger btn-cancel" data-job-id="${safeJobId}" title="İşi iptal et" aria-label="İşi iptal et">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                    </button>
-                </div>
-            </div>
-        `;
-
-        const rowSelect = row.querySelector(".job-printer-select");
-        if (rowSelect) {
-            if (selectedPrinter && selectedPrinter !== "AUTO" && availablePrinters.some(p => p.name === selectedPrinter)) {
-                rowSelect.value = selectedPrinter;
-            } else {
-                rowSelect.value = "AUTO";
-            }
-        }
-
-        const printBtn = row.querySelector(".btn-print");
-        const cancelBtn = row.querySelector(".btn-cancel");
-        const btnVip = row.querySelector(".btn-vip");
-        const btnNlpTarget = row.querySelector(".btn-nlp-target");
-        const btnMoveUp = row.querySelector(".btn-move-up");
-        const btnMoveDown = row.querySelector(".btn-move-down");
-
-        printBtn.addEventListener("click", () => {
-            const chosen = rowSelect ? rowSelect.value : "AUTO";
-            printJob(job.job_id, job.tag, chosen);
+    if (btnSaveJobEdit) {
+        btnSaveJobEdit.disabled = true;
+        btnSaveJobEdit.textContent = "Kaydediliyor...";
+    }
+    try {
+        const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(editingJobId)}/settings`, {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Kiosk-Token": getKioskToken()
+            },
+            body: JSON.stringify(payload)
         });
-        cancelBtn.addEventListener("click", () => cancelJob(job.job_id));
-
-        if (btnNlpTarget) {
-            btnNlpTarget.addEventListener("click", (e) => {
-                e.stopPropagation();
-                const nextId = (selectedNlpJobId === job.job_id) ? "AUTO" : job.job_id;
-                selectNlpTargetJob(nextId, true);
-                showToast(nextId === "AUTO" ? "Komut hedefi: Otomatik (Sıradaki İş)" : `Komut hedefi seçildi: ${job.tag}`, "info");
-            });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || "Ayarlar güncellenemedi");
         }
-
-        if (btnVip) {
-            btnVip.addEventListener("click", (e) => {
-                e.stopPropagation();
-                toggleJobVip(job.job_id, Boolean(job.is_vip));
-            });
+        closeJobEditModal();
+        showToast("Baskı ayarları güncellendi", "success");
+        await fetchJobs();
+        await fetchAccountingReport();
+    } catch (err) {
+        showToast("Güncelleme hatası: " + err.message, "error");
+    } finally {
+        if (btnSaveJobEdit) {
+            btnSaveJobEdit.disabled = false;
+            btnSaveJobEdit.textContent = "Değişiklikleri kaydet";
         }
-        if (btnMoveUp) {
-            btnMoveUp.addEventListener("click", (e) => {
-                e.stopPropagation();
-                moveJob(job.job_id, "up");
-            });
-        }
-        if (btnMoveDown) {
-            btnMoveDown.addEventListener("click", (e) => {
-                e.stopPropagation();
-                moveJob(job.job_id, "down");
-            });
-        }
+    }
+}
 
-        // HTML5 Drag and Drop Handlers
-        row.addEventListener("dragstart", (e) => {
-            if (e.target.closest("button, select, input")) {
-                e.preventDefault();
-                return;
-            }
-            draggedJobId = job.job_id;
-            row.classList.add("dragging");
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", job.job_id);
-        });
-
-        row.addEventListener("dragover", (e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            if (draggedJobId && draggedJobId !== job.job_id) {
-                row.classList.add("drag-over");
-            }
-        });
-
-        row.addEventListener("dragleave", () => {
-            row.classList.remove("drag-over");
-        });
-
-        row.addEventListener("dragend", () => {
-            row.classList.remove("dragging");
-            document.querySelectorAll(".spool-row.drag-over").forEach(el => el.classList.remove("drag-over"));
-            draggedJobId = null;
-        });
-
-        row.addEventListener("drop", (e) => {
-            e.preventDefault();
-            row.classList.remove("drag-over");
-            const sourceId = draggedJobId || e.dataTransfer.getData("text/plain");
-            const targetId = job.job_id;
-            if (!sourceId || sourceId === targetId) return;
-
-            const rows = Array.from(jobList.querySelectorAll(".spool-row"));
-            const ids = rows.map(r => r.getAttribute("data-job-id")).filter(Boolean);
-            const fromIdx = ids.indexOf(sourceId);
-            const toIdx = ids.indexOf(targetId);
-            if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
-
-            ids.splice(fromIdx, 1);
-            ids.splice(toIdx, 0, sourceId);
-
-            reorderJobs(ids);
-        });
-
-        jobList.appendChild(row);
+if (btnCloseJobEdit) btnCloseJobEdit.addEventListener("click", closeJobEditModal);
+if (btnCancelJobEdit) btnCancelJobEdit.addEventListener("click", closeJobEditModal);
+if (btnSaveJobEdit) btnSaveJobEdit.addEventListener("click", saveJobEditModal);
+if (jobEditModal) {
+    jobEditModal.addEventListener("click", (e) => {
+        if (e.target === jobEditModal) closeJobEditModal();
     });
 }
 const renderJobs = renderQueue;
@@ -1149,10 +1694,8 @@ async function submitKioskNlpCommand(rawPrompt) {
         // ACTION 3: PRINT QUEUE JOB(S)
         // =============================================================
         if (action === "print_job") {
-            let targetPrinter = printerSelect ? printerSelect.value : "AUTO";
-            if (!targetPrinter || targetPrinter === "AUTO") {
-                targetPrinter = findIdlePrinter(availablePrinters) || "AUTO";
-            }
+            const rawPrinter = (queuePrinterSelect && queuePrinterSelect.value) || (printerSelect && printerSelect.value) || selectedPrinter || "auto";
+            const targetPrinter = normalizePrinterValue(rawPrinter);
 
             if (parsed.target === "all") {
                 if (!cachedJobs || cachedJobs.length === 0) {
@@ -1204,29 +1747,37 @@ async function submitKioskNlpCommand(rawPrompt) {
                     return;
                 }
                 const target = cachedJobs[0];
+                markLocallyPrinted(target.job_id);
                 const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
                         "X-Kiosk-Token": kioskToken
                     },
-                    body: JSON.stringify({ printer: targetPrinter })
+                    body: JSON.stringify({ printer: targetPrinter, payment_method: getSelectedPaymentMethod() })
                 });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+                }
+                const printData = await res.json().catch(() => ({}));
+                if (Array.isArray(printData.alerts) && printData.alerts.length > 0) {
+                    ingestRuntimeAlerts(printData.alerts, true);
                 }
                 sessionPrintedCount++;
                 sessionWipedCount++;
                 updateTelemetryCounters();
                 await fetchJobs();
                 await fetchAccountingReport();
+                await fetchSupplies();
+                await fetchPrinters();
+                const msg = formatRoutingToast(target.tag || "Sıradaki iş", printData, "yazıcıya gönderildi");
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
+                    nlpStatusBadge.textContent = msg;
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
-                showToast(`${target.tag || "Sıradaki iş"} yazıcıya gönderildi`, "success");
+                showToast(msg, "success");
                 return;
             }
 
@@ -1242,29 +1793,37 @@ async function submitKioskNlpCommand(rawPrompt) {
                     showToast("Hedef iş bulunamadı", "error");
                     return;
                 }
+                markLocallyPrinted(target.job_id);
                 const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
                         "X-Kiosk-Token": kioskToken
                     },
-                    body: JSON.stringify({ printer: targetPrinter })
+                    body: JSON.stringify({ printer: targetPrinter, payment_method: getSelectedPaymentMethod() })
                 });
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+                }
+                const printData = await res.json().catch(() => ({}));
+                if (Array.isArray(printData.alerts) && printData.alerts.length > 0) {
+                    ingestRuntimeAlerts(printData.alerts, true);
                 }
                 sessionPrintedCount++;
                 sessionWipedCount++;
                 updateTelemetryCounters();
                 await fetchJobs();
                 await fetchAccountingReport();
+                await fetchSupplies();
+                await fetchPrinters();
+                const msg = formatRoutingToast(target.tag || "İş", printData, "yazıcıya gönderildi");
                 if (nlpStatusBadge) {
-                    nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
+                    nlpStatusBadge.textContent = msg;
                     nlpStatusBadge.className = "kiosk-nlp-status visible";
                     nlpStatusBadge.style.display = "block";
                 }
-                showToast(`${target.tag || "İş"} yazıcıya gönderildi`, "success");
+                showToast(msg, "success");
                 return;
             }
 
@@ -1281,29 +1840,37 @@ async function submitKioskNlpCommand(rawPrompt) {
             const target = (selectedNlpJobId && selectedNlpJobId !== "AUTO")
                 ? (cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId)) || cachedJobs[0])
                 : cachedJobs[0];
+            markLocallyPrinted(target.job_id);
             const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "X-Kiosk-Token": kioskToken
                 },
-                body: JSON.stringify({ printer: targetPrinter })
+                body: JSON.stringify({ printer: targetPrinter, payment_method: getSelectedPaymentMethod() })
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+            }
+            const printData = await res.json().catch(() => ({}));
+            if (Array.isArray(printData.alerts) && printData.alerts.length > 0) {
+                ingestRuntimeAlerts(printData.alerts, true);
             }
             sessionPrintedCount++;
             sessionWipedCount++;
             updateTelemetryCounters();
             await fetchJobs();
             await fetchAccountingReport();
+            await fetchSupplies();
+            await fetchPrinters();
+            const msg = formatRoutingToast(target.tag || "İş", printData, "yazıcıya gönderildi");
             if (nlpStatusBadge) {
-                nlpStatusBadge.textContent = "Belge Yazıcıya Gönderildi";
+                nlpStatusBadge.textContent = msg;
                 nlpStatusBadge.className = "kiosk-nlp-status visible";
                 nlpStatusBadge.style.display = "block";
             }
-            showToast(`${target.tag || "İş"} yazıcıya gönderildi`, "success");
+            showToast(msg, "success");
             return;
         }
 
@@ -1469,33 +2036,23 @@ if (btnResetPos) {
 }
 
 // =========================================================================
-// PRINT & SHRED ACTIONS (AUTO IDLE DETECTION OR MANUAL OVERRIDE)
+// PRINT & SHRED ACTIONS (SMART ROUTING + BUNDLE BATCH ACTIONS)
 // =========================================================================
+function recordPrintedJobsToPos(jobsList) {
+    (jobsList || []).forEach(job => {
+        const p = calculateJobPricing(job);
+        posStats.color_pages += p.totalColorSheets;
+        posStats.mono_pages += p.totalBwSheets;
+        posStats.ciro += p.totalPriceNum;
+    });
+    savePosStats();
+    renderPosStats();
+}
+
 window.printJob = async function(jobId, tag, overridePrinter) {
-    let chosen = overridePrinter || selectedPrinter || "AUTO";
-    let targetPrinter = chosen;
-
-    if (chosen === "AUTO") {
-        try {
-            const res = await fetch(`/api/printers?_=${Date.now()}`, { cache: "no-store" });
-            if (res.ok) {
-                const prs = await res.json();
-                if (Array.isArray(prs) && prs.length > 0) {
-                    availablePrinters = prs;
-                }
-            }
-        } catch (e) {
-            // silently handle offline printer check
-        }
-        targetPrinter = findIdlePrinter(availablePrinters) || "AUTO";
-    }
-
-    if (!targetPrinter || (targetPrinter === "AUTO" && availablePrinters.length === 0)) {
-        showToast("Lütfen önce hedef yazıcı seçin", "error");
-        return;
-    }
-
+    const targetPrinter = normalizePrinterValue(overridePrinter || selectedPrinter || "auto");
     const targetJob = cachedJobs.find(j => String(j.job_id) === String(jobId));
+    const jobPrice = targetJob ? Number(calculateJobPricing(targetJob).totalPriceNum.toFixed(2)) : undefined;
 
     const btn = document.querySelector(`#job-${CSS.escape(jobId)} .btn-print`);
     if (btn) {
@@ -1504,11 +2061,25 @@ window.printJob = async function(jobId, tag, overridePrinter) {
     }
 
     try {
-        showToast(`${tag} yazıcıya gönderiliyor (${targetPrinter})...`, "info");
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/print`, {
+        markLocallyPrinted(jobId);
+        const routeHint = targetPrinter === "auto" ? "Akıllı yönlendirme" : targetPrinter;
+        showToast(`${tag || "İş"} yazıcıya gönderiliyor (${routeHint})...`, "info");
+
+        const payload = {
+            printer: targetPrinter,
+            payment_method: getSelectedPaymentMethod()
+        };
+        if (typeof jobPrice === "number" && !isNaN(jobPrice)) {
+            payload.price = jobPrice;
+        }
+
+        const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(jobId)}/print`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ printer: targetPrinter })
+            headers: {
+                "Content-Type": "application/json",
+                "X-Kiosk-Token": getKioskToken()
+            },
+            body: JSON.stringify(payload)
         });
 
         if (!res.ok) {
@@ -1516,64 +2087,135 @@ window.printJob = async function(jobId, tag, overridePrinter) {
             throw new Error(err.detail || "Yazdırma hatası");
         }
 
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+            ingestRuntimeAlerts(data.alerts, true);
+        }
+
         sessionPrintedCount++;
         sessionWipedCount++;
         updateTelemetryCounters();
+        if (targetJob) recordPrintedJobsToPos([targetJob]);
 
-        // Update Mini POS telemetry
-        const jobPages = (targetJob && targetJob.pages) ? targetJob.pages : 1;
-        const jobCopies = (targetJob && targetJob.copies) ? targetJob.copies : 1;
-        const jobNup = parseInt((targetJob && targetJob.nup) || 1, 10);
-        const jobFaces = (targetJob && typeof targetJob.total_faces === "number" && targetJob.total_faces > 0)
-            ? targetJob.total_faces
-            : Math.ceil(jobPages / jobNup);
+        const toastMsg = formatRoutingToast(tag || data.tag || "İş", data, "başarıyla yazdırıldı.");
+        showToast(toastMsg, "success");
 
-        const paperMult = (targetJob && (targetJob.paper_size || "").toUpperCase() === "A3") ? 2 : 1;
-        const baseColorPrice = (!isNaN(priceColor) && priceColor >= 0) ? priceColor : 5.00;
-        const baseMonoPrice = (!isNaN(priceBw) && priceBw >= 0) ? priceBw : 1.50;
-        const colorPrice = baseColorPrice * paperMult;
-        const monoPrice = baseMonoPrice * paperMult;
-
-        let jobColorPages = 0;
-        let jobBwPages = 0;
-
-        if (targetJob) {
-            const hasSmartBreakdown = (typeof targetJob.color_pages === "number" || typeof targetJob.bw_pages === "number") && ((targetJob.color_pages || 0) + (targetJob.bw_pages || 0) > 0);
-            const fallbackSheets = targetJob.duplex ? Math.ceil(jobFaces / 2) : jobFaces;
-
-            if (hasSmartBreakdown) {
-                jobColorPages = targetJob.color_pages || 0;
-                jobBwPages = targetJob.bw_pages || 0;
-            } else if (targetJob.color) {
-                jobColorPages = fallbackSheets;
-                jobBwPages = 0;
-            } else {
-                jobColorPages = 0;
-                jobBwPages = fallbackSheets;
-            }
-        } else {
-            jobBwPages = jobPages;
-        }
-
-        const totalColorSheets = jobColorPages * jobCopies;
-        const totalBwSheets = jobBwPages * jobCopies;
-
-        posStats.color_pages += totalColorSheets;
-        posStats.mono_pages += totalBwSheets;
-        posStats.ciro += (totalColorSheets * colorPrice) + (totalBwSheets * monoPrice);
-        savePosStats();
-        renderPosStats();
-
-        showToast(`${tag} başarıyla yazdırıldı.`, "success");
         fetchJobs();
         fetchAccountingReport();
         fetchSupplies();
+        fetchPrinters();
     } catch (err) {
         showToast(`Yazdırma hatası: ${err.message}`, "error");
         if (btn) {
             btn.disabled = false;
             btn.textContent = "Yazdır";
         }
+    }
+};
+
+window.printBundle = async function(bundleId, tag, totalBundlePrice, bundleJobs) {
+    const targetPrinter = normalizePrinterValue(selectedPrinter || "auto");
+    const paymentMethod = getSelectedPaymentMethod();
+    const jobsInBundle = Array.isArray(bundleJobs) && bundleJobs.length > 0
+        ? bundleJobs
+        : cachedJobs.filter(j => String(j.bundle_id) === String(bundleId));
+
+    const bundleBtn = document.querySelector(`#bundle-${CSS.escape(bundleId)} .btn-bundle-print`);
+    if (bundleBtn) {
+        bundleBtn.disabled = true;
+        bundleBtn.textContent = "Yazdırılıyor...";
+    }
+
+    try {
+        jobsInBundle.forEach(j => markLocallyPrinted(j.job_id));
+        const routeHint = targetPrinter === "auto" ? "Akıllı yönlendirme" : targetPrinter;
+        showToast(`${tag || "Paket"} yazıcıya gönderiliyor (${routeHint})...`, "info");
+
+        const res = await fetch(`/api/kiosk/bundles/${encodeURIComponent(bundleId)}/print`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Kiosk-Token": getKioskToken()
+            },
+            body: JSON.stringify({
+                printer: targetPrinter,
+                price: Number((Number(totalBundlePrice) || 0).toFixed(2)),
+                payment_method: paymentMethod
+            })
+        });
+
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || "Paket yazdırma hatası");
+        }
+
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+            ingestRuntimeAlerts(data.alerts, true);
+        }
+
+        const printedCount = Number(data.printed_count) || jobsInBundle.length || 1;
+        sessionPrintedCount += printedCount;
+        sessionWipedCount += printedCount;
+        updateTelemetryCounters();
+        recordPrintedJobsToPos(jobsInBundle);
+
+        const toastMsg = formatRoutingToast(`${tag || "Paket"} (${printedCount} dosya)`, data, "yazdırıldı.");
+        showToast(toastMsg, "success");
+
+        fetchJobs();
+        fetchAccountingReport();
+        fetchSupplies();
+        fetchPrinters();
+    } catch (err) {
+        showToast(`Paket yazdırma hatası: ${err.message}`, "error");
+        if (bundleBtn) {
+            bundleBtn.disabled = false;
+            bundleBtn.textContent = "Paketi Yazdır & Öde";
+        }
+    }
+};
+
+window.cancelBundle = async function(bundleId, tag) {
+    try {
+        const res = await fetch(`/api/bundles/${encodeURIComponent(bundleId)}`, {
+            method: "DELETE",
+            headers: { "X-Kiosk-Token": getKioskToken() }
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || "Paket iptal edilemedi");
+        }
+        const data = await res.json().catch(() => ({}));
+        const count = Number(data.cancelled_count) || cachedJobs.filter(j => String(j.bundle_id) === String(bundleId)).length || 1;
+        sessionWipedCount += count;
+        updateTelemetryCounters();
+        showToast(`${tag || "Sepet"} iptal edildi ve listeden kaldırıldı`, "info");
+        fetchJobs();
+    } catch (err) {
+        showToast("Paket iptal hatası: " + err.message, "error");
+    }
+};
+
+window.toggleBundleVip = async function(bundleId, currentVip) {
+    const nextVip = !currentVip;
+    try {
+        const res = await fetch(`/api/kiosk/bundles/${encodeURIComponent(bundleId)}/vip`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Kiosk-Token": getKioskToken()
+            },
+            body: JSON.stringify({ is_vip: nextVip })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || "Paket VIP durumu güncellenemedi");
+        }
+        showToast(nextVip ? "Paket VIP önceliğe alındı" : "Paket VIP önceliği kaldırıldı", "info");
+        await fetchJobs();
+    } catch (err) {
+        showToast("Paket VIP hatası: " + err.message, "error");
     }
 };
 
@@ -1731,7 +2373,43 @@ function connectWebSocket() {
             const data = JSON.parse(event.data);
             if (data.event === "job_added") {
                 playNotificationSound();
-                showToast(`Yeni iş geldi: ${data.tag} (${data.filename})`, "success");
+                const prefix = data.bundle_id ? "Sepete yeni dosya eklendi" : "Yeni iş geldi";
+                showToast(`${prefix}: ${data.tag || ""} (${data.filename || "belge"})`, "success");
+                fetchJobs();
+                fetchAccountingReport();
+                fetchHistory();
+                fetchSupplies();
+                checkAutopilotStatus();
+            } else if (data.event === "job_printed") {
+                if (!wasRecentlyPrintedLocally(data.job_id) && (data.printer || data.routing_reason)) {
+                    showToast(formatRoutingToast(data.tag || "İş", data), "success");
+                }
+                if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+                    ingestRuntimeAlerts(data.alerts, true);
+                }
+                fetchJobs();
+                fetchAccountingReport();
+                fetchHistory();
+                fetchSupplies();
+                fetchPrinters();
+                checkAutopilotStatus();
+            } else if (data.event === "printer_alert") {
+                const incoming = Array.isArray(data.alerts)
+                    ? data.alerts
+                    : (data.alert ? [data.alert] : (data.message ? [data] : []));
+                if (incoming.length > 0) {
+                    ingestRuntimeAlerts(incoming, true);
+                    const first = normalizeAlertItem(incoming[0]);
+                    if (first) {
+                        const toastType = first.severity === "critical" ? "error" : "warning";
+                        const pPrefix = first.printer ? `[${first.printer}] ` : "";
+                        showToast(`${pPrefix}${first.message}`, toastType);
+                    }
+                }
+                fetchSupplies();
+                fetchPrinters();
+            } else if (data.event === "bundle_cancelled") {
+                showToast(`${data.tag || "Sepet"} iptal edildi`, "info");
                 fetchJobs();
                 fetchAccountingReport();
                 fetchHistory();
@@ -1964,7 +2642,64 @@ function renderSupplies(data) {
     const paper = data.paper || {};
     const mono = data.toner_mono || {};
     const color = data.toner_color || {};
-    const alerts = Array.isArray(data.hardware_alerts) ? data.hardware_alerts : [];
+    const rawStructuredAlerts = Array.isArray(data.alerts) ? data.alerts : [];
+    const rawLegacyAlerts = Array.isArray(data.hardware_alerts) ? data.hardware_alerts : [];
+    const normalizedSuppliesAlerts = (rawStructuredAlerts.length > 0 ? rawStructuredAlerts : rawLegacyAlerts)
+        .map(a => normalizeAlertItem(a))
+        .filter(Boolean);
+
+    // Fallback synthesis if backend returns status=warning/critical without explicit alerts array
+    if (normalizedSuppliesAlerts.length === 0) {
+        if (paper.status === "critical" || paper.status === "warning") {
+            normalizedSuppliesAlerts.push({
+                code: paper.status === "critical" ? "paper_empty" : "paper_low",
+                severity: paper.status,
+                message: paper.message || (paper.status === "critical" ? "Kağıt bitti" : "Kağıt azaldı"),
+                printer: null
+            });
+        }
+        if (mono.status === "critical" || mono.status === "warning") {
+            normalizedSuppliesAlerts.push({
+                code: mono.status === "critical" ? "toner_mono_empty" : "toner_mono_low",
+                severity: mono.status,
+                message: mono.message || (mono.status === "critical" ? "S/B toner bitti" : "S/B toner azaldı"),
+                printer: null
+            });
+        }
+        if (color.status === "critical" || color.status === "warning") {
+            normalizedSuppliesAlerts.push({
+                code: color.status === "critical" ? "toner_color_empty" : "toner_color_low",
+                severity: color.status,
+                message: color.message || (color.status === "critical" ? "Renkli toner bitti" : "Renkli toner azaldı"),
+                printer: null
+            });
+        }
+    }
+
+    latestSuppliesAlerts = normalizedSuppliesAlerts;
+    if (Array.isArray(data.printers_health) && data.printers_health.length > 0) {
+        const healthPrinters = data.printers_health.map(ph => ({
+            name: ph.name || ph.printer || "Yazıcı",
+            is_default: Boolean(ph.is_default),
+            status: ph.status ?? 0,
+            is_ready: ph.is_ready !== undefined ? ph.is_ready : (ph.is_online !== false),
+            supports_color: ph.supports_color,
+            is_online: ph.is_online !== undefined ? ph.is_online : (ph.is_ready !== false),
+            alerts: Array.isArray(ph.alerts) ? ph.alerts : []
+        }));
+        if (availablePrinters.length === 0) {
+            availablePrinters = healthPrinters;
+        } else {
+            availablePrinters = availablePrinters.map(ap => {
+                const match = healthPrinters.find(hp => hp.name === ap.name);
+                return match ? { ...ap, ...match } : ap;
+            });
+        }
+        renderPrinterStatusPills(availablePrinters);
+    }
+    refreshAlertBanner(false);
+
+    const alerts = normalizedSuppliesAlerts;
 
     // Header Widget Updates
     const hdrPaperPct = document.getElementById("hdrSupplyPaperPct");
@@ -2018,8 +2753,9 @@ function renderSupplies(data) {
         activeAlarmMsg = `Kritik: ${color.message || "Renkli Toner Bitti"}`;
         isCriticalAlarm = true;
     } else if (alerts.length > 0) {
-        activeAlarmMsg = `Alarm: ${alerts[0]}`;
-        isCriticalAlarm = true;
+        const firstAlert = alerts[0];
+        activeAlarmMsg = `Alarm: ${firstAlert.printer ? firstAlert.printer + " - " : ""}${firstAlert.message}`;
+        isCriticalAlarm = firstAlert.severity === "critical";
     } else if (paper.status === "warning") {
         activeAlarmMsg = `Uyarı: ${paper.message || "Kâğıt Azalıyor"}`;
     } else if (mono.status === "warning") {
@@ -2090,12 +2826,16 @@ function renderSupplies(data) {
         if (alerts.length === 0) {
             hardwareAlertsList.innerHTML = `<div class="alert-empty-text">Aktif donanım arızası veya alarmı yok. Yazıcı hazır.</div>`;
         } else {
-            hardwareAlertsList.innerHTML = alerts.map(alt => `
-                <div class="alert-item-row">
-                    <span class="alert-item-icon">!</span>
-                    <span class="alert-item-text">${escapeHtml(alt)}</span>
-                </div>
-            `).join("");
+            hardwareAlertsList.innerHTML = alerts.map(alt => {
+                const pLabel = alt.printer ? `[${escapeHtml(alt.printer)}] ` : "";
+                const sevClass = alt.severity === "warning" ? "warning" : "critical";
+                return `
+                    <div class="alert-item-row ${sevClass}">
+                        <span class="alert-item-icon">!</span>
+                        <span class="alert-item-text">${pLabel}${escapeHtml(alt.message)}</span>
+                    </div>
+                `;
+            }).join("");
         }
     }
 
@@ -2203,6 +2943,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     setInterval(fetchHistory, 5000);
     setInterval(fetchAccountingReport, 10000);
     setInterval(fetchSupplies, 10000);
+    setInterval(fetchPrinters, 15000);
     setInterval(checkAutopilotStatus, 5000);
 
     // Sidebar Navigation

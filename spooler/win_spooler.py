@@ -75,12 +75,31 @@ class PrinterInfo:
         is_default: True if designated as the OS default printer.
         status: Windows spooler status code bitmask (0 = ready/idle).
         is_ready: Convenience flag indicating if the printer is operational (status == 0).
+        supports_color: Optional explicit color capability flag (None = infer).
+        is_online: Whether the printer is online (inferred from status if None).
     """
 
     name: str
     is_default: bool = False
     status: int = 0
     is_ready: bool = True
+    supports_color: bool | None = None
+    is_online: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.is_online is None:
+            try:
+                mask = int(self.status or 0)
+            except (ValueError, TypeError):
+                mask = 0
+            self.is_online = not bool(
+                mask
+                & (
+                    PRINTER_STATUS_OFFLINE
+                    | PRINTER_STATUS_NOT_AVAILABLE
+                    | PRINTER_STATUS_SERVER_UNKNOWN
+                )
+            )
 
 
 # Windows Spooler Printer Status Bitmask Constants (Win32 API)
@@ -292,6 +311,194 @@ def decode_printer_status(status_mask: int) -> list[str]:
     return alerts
 
 
+BLOCKING_PRINTER_STATUS_MASK: int = (
+    PRINTER_STATUS_OFFLINE
+    | PRINTER_STATUS_ERROR
+    | PRINTER_STATUS_PAPER_OUT
+    | PRINTER_STATUS_NO_TONER
+    | PRINTER_STATUS_PAPER_JAM
+    | PRINTER_STATUS_DOOR_OPEN
+    | PRINTER_STATUS_NOT_AVAILABLE
+    | PRINTER_STATUS_PAUSED
+    | PRINTER_STATUS_USER_INTERVENTION
+    | PRINTER_STATUS_OUT_OF_MEMORY
+    | PRINTER_STATUS_SERVER_UNKNOWN
+)
+
+PRINTER_ALERT_DEFINITIONS: tuple[tuple[int, str, str, str], ...] = (
+    (PRINTER_STATUS_OFFLINE, "offline", "critical", "Yazıcı çevrimdışı"),
+    (PRINTER_STATUS_ERROR, "error", "critical", "Yazıcı hatası"),
+    (PRINTER_STATUS_PAPER_OUT, "paper_out", "critical", "Yazıcıda kâğıt bitti"),
+    (PRINTER_STATUS_NO_TONER, "no_toner", "critical", "Toner bitti"),
+    (PRINTER_STATUS_PAPER_JAM, "paper_jam", "critical", "Kâğıt sıkışması"),
+    (PRINTER_STATUS_DOOR_OPEN, "door_open", "critical", "Kapak açık"),
+    (
+        PRINTER_STATUS_NOT_AVAILABLE,
+        "not_available",
+        "critical",
+        "Yazıcı kullanılamıyor",
+    ),
+    (
+        PRINTER_STATUS_USER_INTERVENTION,
+        "user_intervention",
+        "critical",
+        "Kullanıcı müdahalesi gerekli",
+    ),
+    (
+        PRINTER_STATUS_OUT_OF_MEMORY,
+        "out_of_memory",
+        "critical",
+        "Yazıcı hafızası dolu",
+    ),
+    (PRINTER_STATUS_SERVER_UNKNOWN, "server_unknown", "critical", "Sunucu bilinmiyor"),
+    (PRINTER_STATUS_PAUSED, "paused", "warning", "Yazıcı duraklatıldı"),
+    (PRINTER_STATUS_TONER_LOW, "toner_low", "warning", "Toner seviyesi düşük"),
+    (
+        PRINTER_STATUS_PAPER_PROBLEM,
+        "paper_problem",
+        "warning",
+        "Kâğıt besleme sorunu",
+    ),
+    (
+        PRINTER_STATUS_MANUAL_FEED,
+        "manual_feed",
+        "warning",
+        "Manuel kâğıt besleme gerekli",
+    ),
+    (
+        PRINTER_STATUS_OUTPUT_BIN_FULL,
+        "output_bin_full",
+        "warning",
+        "Çıkış tepsisi dolu",
+    ),
+    (PRINTER_STATUS_PAGE_PUNT, "page_punt", "warning", "Sayfa yazdırılamadı"),
+    (PRINTER_STATUS_BUSY, "busy", "info", "Yazıcı meşgul"),
+    (PRINTER_STATUS_PRINTING, "printing", "info", "Yazdırılıyor"),
+    (PRINTER_STATUS_WARMING_UP, "warming_up", "info", "Isınıyor"),
+    (PRINTER_STATUS_INITIALIZING, "initializing", "info", "Başlatılıyor"),
+    (PRINTER_STATUS_POWER_SAVE, "power_save", "info", "Güç tasarrufu modunda"),
+)
+
+_DC_COLORDEVICE: int = getattr(win32con, "DC_COLORDEVICE", 32) if win32con else 32
+
+_MONO_EXPLICIT_KEYWORDS: tuple[str, ...] = (
+    "mono",
+    "monochrome",
+    "b/w",
+    "s/b",
+    "black & white",
+    "black and white",
+    "siyah beyaz",
+)
+
+_COLOR_KEYWORDS: tuple[str, ...] = (
+    "color",
+    "renkli",
+    "cmyk",
+    "inkjet",
+    "ecotank",
+    "pixma",
+    "deskjet",
+    "officejet",
+)
+
+
+def infer_printer_color_support(printer: PrinterInfo | dict[str, Any] | str) -> bool:
+    """Infer whether a printer supports color printing.
+
+    Checks explicit `supports_color` / `is_color` first, then Win32
+    `DC_COLORDEVICE` capability if available, and finally safe model-name
+    heuristics. Unknown models default to False.
+    """
+    explicit: Any = None
+    name = ""
+    if isinstance(printer, str):
+        name = printer.strip()
+    elif isinstance(printer, dict):
+        name = str(printer.get("name") or printer.get("pPrinterName") or "").strip()
+        explicit = printer.get("supports_color")
+        if explicit is None:
+            explicit = printer.get("is_color")
+    else:
+        name = str(getattr(printer, "name", "") or "").strip()
+        explicit = getattr(printer, "supports_color", None)
+        if explicit is None:
+            explicit = getattr(printer, "is_color", None)
+
+    if explicit is not None:
+        return bool(explicit)
+
+    if name and win32print is not None and hasattr(win32print, "DeviceCapabilities"):
+        try:
+            cap = win32print.DeviceCapabilities(name, "", _DC_COLORDEVICE)
+            if isinstance(cap, int) and not isinstance(cap, bool) and cap in (0, 1):
+                return bool(cap)
+        except Exception:
+            pass
+
+    low = name.lower()
+    if not low:
+        return False
+
+    if any(kw in low for kw in _MONO_EXPLICIT_KEYWORDS):
+        return False
+
+    if any(kw in low for kw in _COLOR_KEYWORDS):
+        return True
+
+    if "laserjet" in low:
+        return False
+
+    return False
+
+
+def get_printer_alerts(printer: PrinterInfo | dict[str, Any]) -> list[dict[str, str]]:
+    """Inspect a printer's status bitmask and online state to return structured alerts."""
+    if isinstance(printer, dict):
+        name = str(printer.get("name") or printer.get("pPrinterName") or "").strip()
+        try:
+            mask = int(printer.get("status", 0) or 0)
+        except (ValueError, TypeError):
+            mask = 0
+        is_online = printer.get("is_online")
+    else:
+        name = str(getattr(printer, "name", "") or "").strip()
+        try:
+            mask = int(getattr(printer, "status", 0) or 0)
+        except (ValueError, TypeError):
+            mask = 0
+        is_online = getattr(printer, "is_online", None)
+
+    alerts: list[dict[str, str]] = []
+    seen_codes: set[str] = set()
+
+    if mask:
+        for flag, code, severity, message in PRINTER_ALERT_DEFINITIONS:
+            if mask & flag:
+                seen_codes.add(code)
+                alerts.append(
+                    {
+                        "code": code,
+                        "severity": severity,
+                        "message": message,
+                        "printer": name,
+                    }
+                )
+
+    if is_online is False and "offline" not in seen_codes:
+        alerts.insert(
+            0,
+            {
+                "code": "offline",
+                "severity": "critical",
+                "message": "Yazıcı çevrimdışı",
+                "printer": name,
+            },
+        )
+
+    return alerts
+
+
 VIRTUAL_PRINTER_NAMES: tuple[str, ...] = (
     "microsoft print to pdf",
     "microsoft xps document writer",
@@ -307,14 +514,78 @@ def is_virtual_printer(name: str) -> bool:
     return any(vp in low for vp in VIRTUAL_PRINTER_NAMES)
 
 
+def _normalize_printer_entry(p: Any) -> dict[str, Any] | None:
+    """Normalize a PrinterInfo or dict descriptor into a routing dict."""
+    if isinstance(p, dict):
+        name = str(p.get("name") or p.get("pPrinterName") or "").strip()
+        is_def = bool(p.get("is_default", False))
+        try:
+            status = int(p.get("status", 0) or 0)
+        except (ValueError, TypeError):
+            status = 0
+        is_ready = bool(p.get("is_ready", status == 0))
+        is_online = p.get("is_online")
+    else:
+        name = str(getattr(p, "name", "") or "").strip()
+        is_def = bool(getattr(p, "is_default", False))
+        try:
+            status = int(getattr(p, "status", 0) or 0)
+        except (ValueError, TypeError):
+            status = 0
+        is_ready = bool(getattr(p, "is_ready", status == 0))
+        is_online = getattr(p, "is_online", None)
+
+    if not name:
+        return None
+
+    if is_online is None:
+        is_online = not bool(
+            status
+            & (
+                PRINTER_STATUS_OFFLINE
+                | PRINTER_STATUS_NOT_AVAILABLE
+                | PRINTER_STATUS_SERVER_UNKNOWN
+            )
+        )
+    else:
+        is_online = bool(is_online)
+
+    has_blocking_flag = bool(status & BLOCKING_PRINTER_STATUS_MASK)
+    is_operational = is_online and is_ready and not has_blocking_flag
+    is_non_blocked = is_online and not has_blocking_flag
+
+    return {
+        "name": name,
+        "is_default": is_def,
+        "status": status,
+        "is_ready": is_ready,
+        "is_online": is_online,
+        "is_operational": is_operational,
+        "is_non_blocked": is_non_blocked,
+        "supports_color": infer_printer_color_support(p),
+        "raw": p,
+    }
+
+
+def _pick_default_or_first(pool: list[dict[str, Any]]) -> dict[str, Any]:
+    for item in pool:
+        if item["is_default"]:
+            return item
+    return pool[0]
+
+
 def select_idle_printer_from_list(
-    printers: list[Any], preferred: str | None = None
+    printers: list[Any],
+    preferred: str | None = None,
+    color: bool | None = None,
 ) -> str | None:
     """Select the best candidate printer from a list of printer descriptors or dicts.
 
     Args:
         printers: List of PrinterInfo instances or dict representations.
         preferred: Optional preferred printer name or 'auto'/'otomatik'.
+        color: Optional color preference (True = prefer color printer,
+            False = prefer monochrome/laser printer, None = default behavior).
 
     Returns:
         str | None: Selected printer name, or None if no suitable printer is found.
@@ -326,35 +597,9 @@ def select_idle_printer_from_list(
     if not printers:
         return None
 
-    normalized: list[dict[str, Any]] = []
-    for p in printers:
-        if isinstance(p, dict):
-            name = str(p.get("name") or p.get("pPrinterName") or "").strip()
-            is_def = bool(p.get("is_default", False))
-            try:
-                status = int(p.get("status", 0))
-            except (ValueError, TypeError):
-                status = 0
-            is_ready = bool(p.get("is_ready", status == 0))
-        else:
-            name = str(getattr(p, "name", "")).strip()
-            is_def = bool(getattr(p, "is_default", False))
-            try:
-                status = int(getattr(p, "status", 0))
-            except (ValueError, TypeError):
-                status = 0
-            is_ready = bool(getattr(p, "is_ready", status == 0))
-
-        if name:
-            normalized.append(
-                {
-                    "name": name,
-                    "is_default": is_def,
-                    "status": status,
-                    "is_ready": is_ready,
-                }
-            )
-
+    normalized = [
+        entry for p in printers if (entry := _normalize_printer_entry(p)) is not None
+    ]
     if not normalized:
         return None
 
@@ -362,26 +607,32 @@ def select_idle_printer_from_list(
     non_virtual = [p for p in normalized if not is_virtual_printer(p["name"])]
     candidates = non_virtual if non_virtual else normalized
 
-    # 1. Ready/Idle AND Default
-    for p in candidates:
-        if p["is_ready"] and p["status"] == 0 and p["is_default"]:
-            return p["name"]
+    # Tier 1: Ready/Idle AND online AND no blocking flags
+    ready_pool = [p for p in candidates if p["is_operational"] and p["status"] == 0]
+    # Tier 2: Online and not blocked (e.g. TONER_LOW, POWER_SAVE, BUSY)
+    non_blocked_pool = [p for p in candidates if p["is_non_blocked"]]
+    pool = ready_pool or non_blocked_pool or candidates
 
-    # 2. Any Ready/Idle
-    for p in candidates:
-        if p["is_ready"] and p["status"] == 0:
-            return p["name"]
+    if color is True:
+        color_pool = [p for p in pool if p["supports_color"]]
+        if color_pool:
+            return _pick_default_or_first(color_pool)["name"]
+        return _pick_default_or_first(pool)["name"]
 
-    # 3. Default (even if not verified ready)
-    for p in candidates:
-        if p["is_default"]:
-            return p["name"]
+    if color is False:
+        mono_pool = [p for p in pool if not p["supports_color"]]
+        if mono_pool:
+            return _pick_default_or_first(mono_pool)["name"]
+        return _pick_default_or_first(pool)["name"]
 
-    # 4. First candidate in the list
-    return candidates[0]["name"]
+    return _pick_default_or_first(pool)["name"]
 
 
-def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
+def resolve_target_printer(
+    spooler: Any,
+    preferred: str | None = None,
+    color: bool | None = None,
+) -> str:
     """Resolve target printer from spooler and user preference.
 
     Allows manual printer selection by operator and defaults to auto-selecting
@@ -390,6 +641,7 @@ def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
     Args:
         spooler: A WindowsSpooler or mock spooler instance.
         preferred: Requested printer name, or 'auto'/'otomatik'/empty.
+        color: Optional color requirement (True=color, False=mono, None=any).
 
     Returns:
         str: Selected printer name.
@@ -402,16 +654,29 @@ def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
         return pref
 
     chosen: str | None = None
-    if hasattr(spooler, "select_idle_printer"):
+    if color is not None and hasattr(spooler, "list_printers"):
         try:
-            chosen = spooler.select_idle_printer(pref)
+            printers = spooler.list_printers()
+            chosen = select_idle_printer_from_list(printers, pref, color=color)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("spooler.list_printers call failed: %s", exc)
+
+    if not chosen and hasattr(spooler, "select_idle_printer"):
+        try:
+            if color is not None:
+                try:
+                    chosen = spooler.select_idle_printer(pref, color=color)
+                except TypeError:
+                    chosen = spooler.select_idle_printer(pref)
+            else:
+                chosen = spooler.select_idle_printer(pref)
         except Exception as exc:  # noqa: BLE001
             logger.warning("select_idle_printer call failed: %s", exc)
 
     if not chosen and hasattr(spooler, "list_printers"):
         try:
             printers = spooler.list_printers()
-            chosen = select_idle_printer_from_list(printers, pref)
+            chosen = select_idle_printer_from_list(printers, pref, color=color)
         except Exception as exc:  # noqa: BLE001
             logger.warning("spooler.list_printers call failed: %s", exc)
 
@@ -423,6 +688,106 @@ def resolve_target_printer(spooler: Any, preferred: str | None = None) -> str:
     return chosen
 
 
+def select_smart_printer(
+    spooler: Any,
+    preferred: str | None = None,
+    color: bool = False,
+    supplies_tracker: Any = None,
+) -> dict[str, Any]:
+    """Select the optimal printer with routing explanation and live hardware/supplies alerts.
+
+    Returns:
+        dict with keys:
+            - "printer": Selected printer name.
+            - "routing_reason": Human-readable Turkish explanation of the routing decision.
+            - "alerts": Combined list of structured alert dicts from hardware & supplies.
+    """
+    pref = (preferred or "").strip()
+    printers: list[Any] = []
+    if hasattr(spooler, "list_printers"):
+        try:
+            printers = list(spooler.list_printers() or [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("spooler.list_printers call failed: %s", exc)
+            printers = []
+
+    alerts: list[dict[str, Any]] = []
+    for p in printers:
+        alerts.extend(get_printer_alerts(p))
+
+    is_manual = bool(pref and pref.lower() not in ("auto", "otomatik"))
+    if is_manual:
+        chosen = pref
+        routing_reason = f"Manuel yazıcı seçimi: {chosen}"
+    else:
+        chosen = select_idle_printer_from_list(printers, pref, color=color)
+        if not chosen:
+            chosen = resolve_target_printer(spooler, pref, color=color)
+
+        chosen_entry = next(
+            (
+                _normalize_printer_entry(p)
+                for p in printers
+                if (_normalize_printer_entry(p) or {}).get("name") == chosen
+            ),
+            None,
+        )
+        chosen_is_color = (
+            chosen_entry["supports_color"]
+            if chosen_entry is not None
+            else infer_printer_color_support(chosen)
+        )
+
+        if color:
+            if chosen_is_color:
+                routing_reason = (
+                    f"Renkli baskı için uygun renkli yazıcı seçildi: {chosen}"
+                )
+            else:
+                routing_reason = f"Uygun renkli yazıcı bulunamadı; hazır yazıcıya yönlendirildi: {chosen}"
+                alerts.append(
+                    {
+                        "code": "color_fallback_mono",
+                        "severity": "warning",
+                        "message": f"Renkli yazıcı hazır değil, {chosen} (siyah-beyaz) kullanılıyor.",
+                        "printer": chosen,
+                    }
+                )
+        else:
+            if not chosen_is_color:
+                routing_reason = (
+                    f"Siyah-beyaz baskı için hızlı mono/lazer yazıcı seçildi: {chosen}"
+                )
+            else:
+                routing_reason = f"Uygun mono yazıcı bulunamadı; hazır yazıcıya yönlendirildi: {chosen}"
+
+    if supplies_tracker is not None:
+        chosen_status_mask = 0
+        for p in printers:
+            entry = _normalize_printer_entry(p)
+            if entry and entry["name"] == chosen:
+                chosen_status_mask = entry["status"]
+                break
+
+        if hasattr(supplies_tracker, "get_alerts"):
+            try:
+                supply_alerts = supplies_tracker.get_alerts(
+                    printer_status_mask=chosen_status_mask,
+                    printer_name=chosen,
+                )
+                for sa in supply_alerts:
+                    if sa.get("item") in ("paper", "toner_mono", "toner_color"):
+                        alerts.append(sa)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("supplies_tracker.get_alerts failed: %s", exc)
+
+    return {
+        "printer": chosen,
+        "routing_reason": routing_reason,
+        "alerts": alerts,
+    }
+
+
 class WindowsSpooler:
     """Interface for Windows Print Spooler management and raw stream transmission."""
 
@@ -430,11 +795,16 @@ class WindowsSpooler:
         """Decode a Windows spooler status bitmask into human-readable alerts."""
         return decode_printer_status(status_mask)
 
-    def select_idle_printer(self, preferred: str | None = None) -> str | None:
+    def select_idle_printer(
+        self,
+        preferred: str | None = None,
+        color: bool | None = None,
+    ) -> str | None:
         """Select the best ready/idle printer, supporting manual override.
 
         Args:
             preferred: Optional preferred printer name or 'auto'/'otomatik'.
+            color: Optional color requirement (True=color, False=mono, None=any).
 
         Returns:
             str | None: Selected printer name, or None if no printers available.
@@ -444,7 +814,7 @@ class WindowsSpooler:
             return pref
 
         printers = self.list_printers()
-        return select_idle_printer_from_list(printers, pref)
+        return select_idle_printer_from_list(printers, pref, color=color)
 
     def list_printers(self) -> list[PrinterInfo]:
         """Discover connected printers and query their status.

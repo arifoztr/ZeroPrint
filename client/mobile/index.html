@@ -35,6 +35,15 @@
             <span>Güvenli Aktarım</span>
         </div>
 
+        <!-- Aktif Sepet (Çoklu Dosya) Banner -->
+        <div id="active-bundle-banner" class="active-bundle-banner" style="display: none;">
+            <div class="active-bundle-info">
+                <span class="active-bundle-dot"></span>
+                <span id="active-bundle-text" class="active-bundle-text">Aktif Sepet: #-- • 0 dosya eklendi</span>
+            </div>
+            <button type="button" id="btn-bundle-new-order" class="btn-bundle-new-order">Yeni Sipariş</button>
+        </div>
+
         <div id="drop-area" class="drop-area">
             <svg class="drop-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -44,9 +53,19 @@
             </svg>
             <span class="drop-spec">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB)</span>
             <div class="drop-title">Belge veya Fotoğraf Seçin</div>
-            <div class="drop-subtitle">Dosya seçmek için bu alana dokunun</div>
+            <div class="drop-subtitle">Dosya eklemek için bu alana dokunun (birden fazla seçebilirsiniz)</div>
             <input type="file" id="file-input" multiple accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
             <div id="file-badge" class="file-selected-badge"></div>
+        </div>
+
+        <div id="file-chips-list" class="file-chips-list" style="display: none;"></div>
+
+        <div id="active-file-bar" class="active-file-bar" style="display: none;">
+            <div class="active-file-info">
+                <span class="active-file-dot"></span>
+                <span id="active-file-label" class="active-file-label">Düzenlenen: -</span>
+            </div>
+            <button type="button" id="btn-apply-settings-all" class="btn-apply-all" style="display: none;">Tümüne Uygula</button>
         </div>
 
         <!-- CamScanner & Belge Filtresi Araç Çubuğu (Görseller için Otomatik Açılır) -->
@@ -217,6 +236,10 @@
             <div class="ticket-confirmed">Belge Sıraya Alındı</div>
             <div class="tag-label">Sıra Kodunuz</div>
             <div id="tag-number" class="tag-value" data-role="tagCodeDisplay">#---</div>
+            <div id="bundle-files-summary" class="bundle-files-summary" style="display: none;">
+                <div class="bundle-files-title">Bu sıra numarasındaki belgeler</div>
+                <ul id="bundle-files-list" class="bundle-files-list"></ul>
+            </div>
             <div class="ticket-footer">
                 Lütfen bu sıra kodunu kasadaki görevliye bildirin.
             </div>
@@ -231,7 +254,10 @@
             Belgeniz diske kaydedilmez; baskı alındığında veya süre dolduğunda sistemden otomatik olarak silinir.
         </p>
 
-        <button type="button" id="btn-reset" class="btn-reset">+ Yeni Belge Gönder</button>
+        <div class="result-actions">
+            <button type="button" id="btn-add-to-bundle" class="btn-add-to-bundle" style="display: none;">+ Aynı Sıra Numarasına Dosya Ekle</button>
+            <button type="button" id="btn-reset" class="btn-reset">Yeni Sipariş / Sıfırla</button>
+        </div>
     </div>
 
     <!-- Progress Modal -->
@@ -310,6 +336,6 @@
         </div>
     </div>
 
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=20261112e"></script>
 </body>
 </html>

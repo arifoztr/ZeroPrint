@@ -16,7 +16,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from spooler.win_spooler import is_virtual_printer, resolve_target_printer
+from spooler.win_spooler import (
+    select_smart_printer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -190,38 +192,18 @@ def select_best_printer_for_job(
     Select the most appropriate ready printer for a print job.
 
     If `preferred` is a specific printer name, uses it directly.
-    If `color=True` and `preferred` is 'auto', prefers a ready physical printer
-    with 'color' or 'renkli' in its name if available, otherwise falls back to
-    `resolve_target_printer(spooler, preferred)`.
+    When `preferred` is 'auto'/'otomatik'/empty, routes `color=True` jobs to
+    ready color-capable printers and `color=False` jobs to ready mono/laser
+    printers, skipping offline/blocked printers.
     """
     pref = (preferred or "").strip()
     if pref and pref.lower() not in ("auto", "otomatik"):
         return pref
 
-    if color and hasattr(spooler, "list_printers"):
-        try:
-            printers = spooler.list_printers() or []
-            for p in printers:
-                if isinstance(p, dict):
-                    name = str(p.get("name") or p.get("pPrinterName") or "").strip()
-                    status = int(p.get("status", 0) or 0)
-                    is_ready = bool(p.get("is_ready", status == 0))
-                    is_color_flag = bool(p.get("is_color", False))
-                else:
-                    name = str(getattr(p, "name", "")).strip()
-                    status = int(getattr(p, "status", 0) or 0)
-                    is_ready = bool(getattr(p, "is_ready", status == 0))
-                    is_color_flag = bool(getattr(p, "is_color", False))
-
-                if not name or is_virtual_printer(name) or not is_ready or status != 0:
-                    continue
-
-                low_name = name.lower()
-                if is_color_flag or any(
-                    kw in low_name for kw in ("color", "colour", "renkli")
-                ):
-                    return name
-        except Exception:  # noqa: BLE001, S110
-            pass
-
-    return resolve_target_printer(spooler, preferred)
+    return str(
+        select_smart_printer(
+            spooler,
+            preferred=preferred,
+            color=bool(color),
+        )["printer"]
+    )

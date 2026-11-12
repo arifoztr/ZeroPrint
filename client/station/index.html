@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=20261112b">
+    <link rel="stylesheet" href="css/style.css?v=20261112d">
 </head>
 <body>
     <header class="station-header">
@@ -70,13 +70,23 @@
 
         <!-- SAĞ SÜTUN: BU BİLGİSAYARDAN GÖNDER -->
         <section class="panel panel-upload" aria-labelledby="upload-panel-title">
-            <div class="panel-header">
+            <div class="panel-header panel-header-flex">
                 <h2 id="upload-panel-title" class="panel-title">Bu bilgisayardan gönder</h2>
+                <span id="header-bundle-badge" class="header-bundle-badge" style="display: none;">Sepet: #-- (0 dosya)</span>
             </div>
 
             <div class="panel-body upload-body">
                 <!-- Yükleme ve Ayarlar Görünümü -->
                 <div id="upload-view" class="upload-view">
+                    <!-- Aktif Sepet (Çoklu Dosya) Banner -->
+                    <div id="active-bundle-banner" class="active-bundle-banner" style="display: none;">
+                        <div class="active-bundle-info">
+                            <span class="active-bundle-dot"></span>
+                            <span id="active-bundle-text" class="active-bundle-text">Sepet: #-- (0 dosya) • Aynı sıra numarasına belge ekleniyor</span>
+                        </div>
+                        <button type="button" id="btn-bundle-new-customer" class="btn-bundle-clear">Yeni Müşteri / Sıfırla</button>
+                    </div>
+
                     <!-- Dosya Seçilmeden Önce: Büyük Bırakma Alanı -->
                     <div id="drop-area" class="drop-area" role="button" tabindex="0" aria-label="Belge seç veya buraya bırak">
                         <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
@@ -85,7 +95,7 @@
                             <line x1="12" y1="3" x2="12" y2="15"/>
                         </svg>
                         <div class="drop-title">Belgenizi buraya bırakın veya seçin</div>
-                        <div class="drop-subtitle">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB)</div>
+                        <div class="drop-subtitle">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB) — Birden fazla dosya seçebilirsiniz</div>
                         <input type="file" id="file-input" multiple accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
                     </div>
 
@@ -104,7 +114,21 @@
                             </svg>
                             <div id="file-badge" class="file-badge-text"></div>
                         </div>
-                        <button type="button" id="btn-remove-file" class="btn-remove-file">Kaldır</button>
+                        <div class="file-row-actions">
+                            <button type="button" id="btn-add-more-files" class="btn-add-more-files">+ Dosya ekle</button>
+                            <button type="button" id="btn-remove-file" class="btn-remove-file">Kaldır</button>
+                        </div>
+                    </div>
+                    <div id="file-chips-list" class="file-chips-list" style="display: none;"></div>
+                    <div id="active-file-banner" class="active-file-banner" style="display: none;">
+                        <div class="active-file-banner-info">
+                            <span class="active-file-dot"></span>
+                            <span id="active-file-banner-text" class="active-file-banner-text">Düzenlenen dosya: -</span>
+                        </div>
+                        <div class="active-file-banner-actions">
+                            <span id="apply-all-feedback" class="apply-all-feedback" style="display: none;">Tümüne uygulandı</span>
+                            <button type="button" id="btn-apply-settings-all" class="btn-apply-settings-all" style="display: none;">Bu ayarları tümüne uygula</button>
+                        </div>
                     </div>
 
                     <!-- Dosya Seçilince Açılan Ayarlar Alanı -->
@@ -123,17 +147,17 @@
                             <div id="nlp-status-badge" class="nlp-status-badge" style="display: none;"></div>
                         </div>
 
-                        <!-- Görsel Filtre & Kırpma (Yalnızca Tek Görsel Seçilince Açılır) -->
+                        <!-- Görsel Filtre & Kırpma (Aktif Dosya Görsel İse Açılır) -->
                         <div id="camscanner-panel" class="camscanner-box" style="display: none;">
                             <div class="camscanner-header">
                                 <span class="camscanner-title">Fotoğraf iyileştirme</span>
                                 <span class="camscanner-hint">Önerilen: S/B Belge</span>
                             </div>
                             <div class="toggle-group cols-4" id="filter-toggle-group">
-                                <button type="button" class="toggle-btn active" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge</button>
+                                <button type="button" class="toggle-btn" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge</button>
                                 <button type="button" class="toggle-btn" data-filter="grayscale" id="btn-filter-gray">Gri Ton</button>
                                 <button type="button" class="toggle-btn" data-filter="color_enhanced" id="btn-filter-color">Canlı Renkli</button>
-                                <button type="button" class="toggle-btn" data-filter="original" id="btn-filter-orig">Orijinal</button>
+                                <button type="button" class="toggle-btn active" data-filter="original" id="btn-filter-orig">Orijinal</button>
                             </div>
                             <div class="camscanner-actions">
                                 <button type="button" id="btn-rotate-img" class="btn-secondary-action">
@@ -238,6 +262,10 @@
                         <div class="ticket-status-line">Belgeniz sıraya alındı</div>
                         <div class="ticket-label">Sıra kodunuz</div>
                         <div id="tag-number" class="ticket-code" data-role="successTagCode">#---</div>
+                        <div id="bundle-files-summary" class="bundle-files-summary" style="display: none;">
+                            <div class="bundle-files-title">Bu sıra numarasındaki belgeler</div>
+                            <ul id="bundle-files-list" class="bundle-files-list"></ul>
+                        </div>
                         <div class="ticket-instruction">
                             Lütfen bu sıra kodunu kasadaki görevliye ileterek baskınızı teslim alın.
                         </div>
@@ -248,7 +276,10 @@
                         <strong><span id="reset-countdown">15</span> sn</strong>
                     </div>
 
-                    <button type="button" id="btn-reset" class="btn-reset">Yeni belge gönder</button>
+                    <div class="result-actions">
+                        <button type="button" id="btn-add-to-bundle" class="btn-add-to-bundle" style="display: none;">+ Aynı Sıra Numarasına Dosya Ekle</button>
+                        <button type="button" id="btn-reset" class="btn-reset">Yeni Müşteri / Sıfırla</button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -334,6 +365,6 @@
         </div>
     </div>
 
-    <script src="js/app.js?v=20261112b"></script>
+    <script src="js/app.js?v=20261112e"></script>
 </body>
 </html>

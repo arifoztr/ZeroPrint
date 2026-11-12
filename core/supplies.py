@@ -14,6 +14,7 @@ from spooler.win_spooler import (
     PRINTER_STATUS_PAPER_OUT,
     PRINTER_STATUS_TONER_LOW,
     decode_printer_status,
+    get_printer_alerts,
 )
 
 
@@ -186,7 +187,7 @@ class SuppliesTracker:
             # Hardware alerts
             hardware_alerts = decode_printer_status(status_mask)
 
-            return {
+            status_payload: dict[str, Any] = {
                 "paper": {
                     "capacity": self.paper_capacity,
                     "remaining": self.paper_remaining,
@@ -211,6 +212,149 @@ class SuppliesTracker:
                 "hardware_alerts": hardware_alerts,
                 "status_mask": status_mask,
             }
+            status_payload["alerts"] = self._build_alerts(status_payload, status_mask)
+            return status_payload
+
+    def _build_alerts(
+        self,
+        status_payload: dict[str, Any],
+        status_mask: int,
+        printer_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Build structured Turkish alerts from supply levels and hardware flags."""
+        alerts: list[dict[str, Any]] = []
+        paper = status_payload["paper"]
+        mono = status_payload["toner_mono"]
+        color = status_payload["toner_color"]
+
+        def _make_alert(
+            code: str,
+            severity: str,
+            item: str,
+            message: str,
+            remaining: int,
+            percent: float,
+        ) -> dict[str, Any]:
+            entry: dict[str, Any] = {
+                "code": code,
+                "severity": severity,
+                "item": item,
+                "message": message,
+                "remaining": remaining,
+                "percent": percent,
+            }
+            if printer_name:
+                entry["printer"] = printer_name
+            return entry
+
+        # Paper alerts (empty=0 or hardware PAPER_OUT; low <= 10% or warning)
+        if paper["status"] == "critical":
+            alerts.append(
+                _make_alert(
+                    "paper_empty",
+                    "critical",
+                    "paper",
+                    "Kâğıt bitti! Lütfen kâğıt tepsisini doldurun.",
+                    paper["remaining"],
+                    paper["percent"],
+                )
+            )
+        elif paper["percent"] <= 10.0 or paper["status"] == "warning":
+            alerts.append(
+                _make_alert(
+                    "paper_low",
+                    "warning",
+                    "paper",
+                    f"Kâğıt azalıyor (%{paper['percent']}, {paper['remaining']} yaprak kaldı).",
+                    paper["remaining"],
+                    paper["percent"],
+                )
+            )
+
+        # Mono toner alerts (empty=0 or hardware NO_TONER; low <= 10% or hardware TONER_LOW)
+        if mono["status"] == "critical":
+            alerts.append(
+                _make_alert(
+                    "toner_mono_empty",
+                    "critical",
+                    "toner_mono",
+                    "Siyah (Mono) toner bitti! Lütfen kartuşu değiştirin.",
+                    mono["remaining"],
+                    mono["percent"],
+                )
+            )
+        elif mono["percent"] <= 10.0 or mono["status"] == "warning":
+            alerts.append(
+                _make_alert(
+                    "toner_mono_low",
+                    "warning",
+                    "toner_mono",
+                    f"Siyah (Mono) toner azalıyor (%{mono['percent']}).",
+                    mono["remaining"],
+                    mono["percent"],
+                )
+            )
+
+        # Color toner alerts (empty=0; low <= 10% or warning)
+        if color["status"] == "critical":
+            alerts.append(
+                _make_alert(
+                    "toner_color_empty",
+                    "critical",
+                    "toner_color",
+                    "Renkli toner bitti! Lütfen renkli kartuşu değiştirin.",
+                    color["remaining"],
+                    color["percent"],
+                )
+            )
+        elif color["percent"] <= 10.0 or color["status"] == "warning":
+            alerts.append(
+                _make_alert(
+                    "toner_color_low",
+                    "warning",
+                    "toner_color",
+                    f"Renkli toner azalıyor (%{color['percent']}).",
+                    color["remaining"],
+                    color["percent"],
+                )
+            )
+
+        # Combine non-duplicate hardware status alerts (offline, paper_jam, door_open, etc.)
+        if status_mask:
+            hw_alerts = get_printer_alerts(
+                {"name": printer_name or "", "status": status_mask}
+            )
+            redundant_codes = {"paper_out", "no_toner", "toner_low"}
+            for hw in hw_alerts:
+                if hw["code"] not in redundant_codes:
+                    entry: dict[str, Any] = {
+                        "code": hw["code"],
+                        "severity": hw["severity"],
+                        "item": "hardware",
+                        "message": hw["message"],
+                    }
+                    if printer_name:
+                        entry["printer"] = printer_name
+                    alerts.append(entry)
+
+        return alerts
+
+    def get_alerts(
+        self,
+        printer_status_mask: int = 0,
+        printer_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return structured Turkish alerts combining supply levels and hardware status."""
+        try:
+            status_mask = int(printer_status_mask or 0)
+        except (ValueError, TypeError):
+            status_mask = 0
+
+        with self._lock:
+            status_payload = self.get_status(status_mask)
+            return self._build_alerts(
+                status_payload, status_mask, printer_name=printer_name
+            )
 
 
 def get_supplies_tracker() -> SuppliesTracker:

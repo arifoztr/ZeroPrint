@@ -191,6 +191,26 @@ select:focus-visible,
     background-color: var(--surface);
 }
 
+.panel-header-flex {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.header-bundle-badge {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    white-space: nowrap;
+}
+
 .panel-title {
     font-size: 17px;
     font-weight: 600;
@@ -326,6 +346,59 @@ select:focus-visible,
     min-height: 0;
 }
 
+/* Active Bundle Banner */
+.active-bundle-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    flex-wrap: wrap;
+}
+
+.active-bundle-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.active-bundle-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background-color: var(--success);
+    flex-shrink: 0;
+}
+
+.active-bundle-text {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.btn-bundle-clear {
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.btn-bundle-clear:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+    background-color: var(--danger-soft);
+}
+
 /* Drop Area */
 .drop-area {
     border: 2px dashed var(--border);
@@ -444,6 +517,186 @@ select:focus-visible,
     border-color: var(--danger);
     color: var(--danger);
     background-color: var(--danger-soft);
+}
+
+.file-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.btn-add-more-files {
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.btn-add-more-files:hover {
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+}
+
+.file-chips-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 6px 8px 6px 12px;
+    border-radius: var(--radius);
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.file-chip:hover {
+    border-color: var(--text-muted);
+}
+
+.file-chip.active {
+    background-color: var(--accent-soft);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+.file-chip-name {
+    font-weight: 600;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-chip-size {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.file-chip-settings {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.file-chip.active .file-chip-settings {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.file-chip-remove {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text-muted);
+    font-size: 18px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.file-chip-remove:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+    background-color: var(--danger-soft);
+}
+
+/* Active File Editing Banner */
+.active-file-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    flex-wrap: wrap;
+}
+
+.active-file-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.active-file-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--accent);
+    flex-shrink: 0;
+}
+
+.active-file-banner-text {
+    font-size: 14px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.active-file-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.apply-all-feedback {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--success);
+    white-space: nowrap;
+}
+
+.btn-apply-settings-all {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--accent);
+    background-color: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-apply-settings-all:hover {
+    background-color: var(--accent);
+    color: var(--accent-contrast);
 }
 
 /* Settings Workspace */
@@ -923,6 +1176,85 @@ select:focus-visible,
     display: flex;
     gap: 6px;
     align-items: center;
+}
+
+.bundle-files-summary {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    text-align: left;
+}
+
+.bundle-files-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+}
+
+.bundle-files-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.bundle-file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.bundle-file-name {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.bundle-file-pages {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+
+.result-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    max-width: 480px;
+}
+
+.btn-add-to-bundle {
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: var(--radius);
+    border: 1px solid var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: 1 1 auto;
+}
+
+.btn-add-to-bundle:hover {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
 }
 
 .btn-reset {

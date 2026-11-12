@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=20261112b">
+    <link rel="stylesheet" href="css/style.css?v=20261112c">
 </head>
 <body>
     <div class="app-shell">
@@ -114,6 +114,20 @@
                 <div class="queue-layout">
                     <!-- SOL/ANA SÜTUN -->
                     <div class="queue-main">
+                        <!-- Canlı Donanım & Sarf Uyarı Banner'ı -->
+                        <div id="hardwareAlertBanner" class="hardware-alert-banner" role="alert" style="display: none;">
+                            <div class="hardware-alert-main">
+                                <span id="hardwareAlertBadge" class="hardware-alert-pill">UYARI</span>
+                                <div class="hardware-alert-content">
+                                    <div id="hardwareAlertTitle" class="hardware-alert-title">Donanım uyarısı</div>
+                                    <div id="hardwareAlertList" class="hardware-alert-items"></div>
+                                </div>
+                            </div>
+                            <div class="hardware-alert-actions">
+                                <button type="button" id="btnBannerSupplies" class="btn btn-secondary btn-xs">Sarf &amp; Durum</button>
+                                <button type="button" id="btnDismissAlertBanner" class="btn btn-ghost btn-xs" title="Bu uyarıyı geçici olarak gizle" aria-label="Uyarıyı gizle">&times;</button>
+                            </div>
+                        </div>
                         <!-- Tek Satırlık Komut Çubuğu -->
                         <div id="nlp-terminal-panel" class="command-bar">
                             <div class="command-bar-row">
@@ -170,6 +184,32 @@
                                     </svg>
                                     <span id="btn-refresh-text">Yenile</span>
                                 </button>
+                            </div>
+
+                            <!-- Akıllı Yazıcı Yönlendirme & Ödeme Kontrol Şeridi -->
+                            <div id="printerControlStrip" class="printer-control-strip">
+                                <div class="printer-control-row">
+                                    <div class="printer-select-group">
+                                        <label for="queuePrinterSelect" class="printer-strip-label">Hedef yazıcı</label>
+                                        <select id="queuePrinterSelect" class="printer-strip-select" title="Hedef yazıcı veya akıllı yönlendirme">
+                                            <option value="auto">Akıllı Yönlendirme (Renkli / S-B Otomatik)</option>
+                                        </select>
+                                        <button type="button" id="btnQueueRefreshPrinters" class="btn btn-ghost btn-xs" title="Yazıcı durumlarını yenile" aria-label="Yazıcıları yenile">
+                                            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                                                <polyline points="21 3 21 9 15 9"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                    <div class="payment-select-group">
+                                        <label for="paymentMethodSelect" class="printer-strip-label">Ödeme</label>
+                                        <select id="paymentMethodSelect" class="payment-strip-select" title="Kasa ödeme yöntemi">
+                                            <option value="cash">Nakit</option>
+                                            <option value="card">Kart</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div id="printerStatusPills" class="printer-status-pills" aria-label="Bağlı yazıcı durumları"></div>
                             </div>
 
                             <!-- Aktif Baskı Kuyruğu -->
@@ -508,6 +548,72 @@
         </div>
     </div>
 
-    <script src="js/app.js?v=20261112b"></script>
+    <!-- İŞ AYARLARI DÜZENLEME MODAL PENCERESİ -->
+    <div id="jobEditModal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card modal-card-sm">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title">Baskı ayarlarını düzenle</h2>
+                    <span id="editJobSubtitle" class="modal-subtitle">#--- · belge.pdf</span>
+                </div>
+                <button type="button" id="btnCloseJobEdit" class="btn btn-ghost btn-icon" title="Kapat" aria-label="Kapat">&times;</button>
+            </div>
+
+            <div class="edit-job-grid">
+                <div class="field-group">
+                    <label for="editJobCopies" class="field-label">Kopya sayısı</label>
+                    <input type="number" id="editJobCopies" class="input-field" min="1" max="100" value="1">
+                </div>
+                <div class="field-group">
+                    <label for="editJobColor" class="field-label">Renk modu</label>
+                    <select id="editJobColor" class="input-field">
+                        <option value="false">Siyah / Beyaz</option>
+                        <option value="true">Renkli</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="editJobDuplex" class="field-label">Yüz seçimi</label>
+                    <select id="editJobDuplex" class="input-field">
+                        <option value="false">Tek Yüz</option>
+                        <option value="true">Arkalı Önlü</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="editJobPaperSize" class="field-label">Kağıt boyutu</label>
+                    <select id="editJobPaperSize" class="input-field">
+                        <option value="A4">A4</option>
+                        <option value="A3">A3 (2×)</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="editJobOrientation" class="field-label">Yönlendirme</label>
+                    <select id="editJobOrientation" class="input-field">
+                        <option value="auto">Otomatik</option>
+                        <option value="portrait">Dikey</option>
+                        <option value="landscape">Yatay</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="editJobNup" class="field-label">Sayfa yerleşimi</label>
+                    <select id="editJobNup" class="input-field">
+                        <option value="1">1 Kağıda 1 Sayfa</option>
+                        <option value="2">1 Kağıda 2 Sayfa</option>
+                        <option value="4">1 Kağıda 4 Sayfa</option>
+                    </select>
+                </div>
+                <div class="field-group edit-job-full">
+                    <label for="editJobPageRange" class="field-label">Sayfa aralığı</label>
+                    <input type="text" id="editJobPageRange" class="input-field" placeholder="all veya örn. 1-5, 8">
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" id="btnCancelJobEdit" class="btn btn-ghost">İptal</button>
+                <button type="button" id="btnSaveJobEdit" class="btn btn-accent">Değişiklikleri kaydet</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js?v=20261112e"></script>
 </body>
 </html>

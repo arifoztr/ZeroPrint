@@ -38,6 +38,7 @@ class PrintJob:
     total_faces: int = 0
     is_vip: bool = False
     order_index: int = 0
+    bundle_id: str | None = None
 
     def shred(self) -> None:
         """
@@ -109,6 +110,7 @@ class EphemeralMemoryStore:
         total_faces: int = 0,
         is_vip: bool = False,
         order_index: int | None = None,
+        bundle_id: str | None = None,
     ) -> PrintJob:
         """
         Stores a new print job in volatile RAM memory.
@@ -130,12 +132,30 @@ class EphemeralMemoryStore:
             total_faces: Number of printed faces (default 0).
             is_vip: High-priority VIP status (default False).
             order_index: Custom queue ordering position (defaults to auto-increment).
+            bundle_id: Optional bundle identifier for grouping multi-file uploads under one tag.
 
         Returns:
             The created PrintJob instance.
         """
         with self._lock:
-            tag = self._allocate_tag_unlocked()
+            norm_bundle_id = bundle_id if bundle_id else None
+            effective_is_vip = bool(is_vip)
+            if norm_bundle_id is not None:
+                existing_bundle_jobs = [
+                    j for j in self._jobs.values() if j.bundle_id == norm_bundle_id
+                ]
+                if existing_bundle_jobs:
+                    tag = existing_bundle_jobs[0].tag
+                    if any(j.is_vip for j in existing_bundle_jobs):
+                        effective_is_vip = True
+                    elif effective_is_vip:
+                        for j in existing_bundle_jobs:
+                            j.is_vip = True
+                else:
+                    tag = self._allocate_tag_unlocked()
+            else:
+                tag = self._allocate_tag_unlocked()
+
             job_id = str(uuid.uuid4())
             payload = bytearray(data)
             timestamp = created_at if created_at is not None else time.time()
@@ -164,8 +184,9 @@ class EphemeralMemoryStore:
                 orientation=orientation,
                 nup=nup,
                 total_faces=total_faces,
-                is_vip=is_vip,
+                is_vip=effective_is_vip,
                 order_index=assigned_order,
+                bundle_id=norm_bundle_id,
             )
             self._jobs[job_id] = job
             return job
@@ -183,6 +204,27 @@ class EphemeralMemoryStore:
                 if job.tag.upper() == normalized:
                     return job
             return None
+
+    def get_jobs_by_tag(self, tag: str) -> list[PrintJob]:
+        """Returns all active jobs sharing the given display tag (e.g. '#01')."""
+        normalized = tag.strip().upper()
+        if not normalized:
+            return []
+        with self._lock:
+            return sorted(
+                (j for j in self._jobs.values() if j.tag.upper() == normalized),
+                key=lambda j: (j.order_index, j.created_at),
+            )
+
+    def get_bundle_jobs(self, bundle_id: str) -> list[PrintJob]:
+        """Returns all active jobs in the given bundle sorted by order_index and created_at."""
+        if not bundle_id:
+            return []
+        with self._lock:
+            return sorted(
+                (j for j in self._jobs.values() if j.bundle_id == bundle_id),
+                key=lambda j: (j.order_index, j.created_at),
+            )
 
     def update_job_settings(
         self,
@@ -278,6 +320,40 @@ class EphemeralMemoryStore:
                 job.order_index = (max(norm_orders) + 1) if norm_orders else 0
             return True
 
+    def set_bundle_vip(self, bundle_id: str, is_vip: bool = True) -> list[PrintJob]:
+        """
+        Updates VIP status for all active jobs in the given bundle.
+
+        Returns:
+            List of updated PrintJob instances in the bundle (empty if bundle not found).
+        """
+        if not bundle_id:
+            return []
+        with self._lock:
+            bundle_jobs = self.get_bundle_jobs(bundle_id)
+            if not bundle_jobs:
+                return []
+            if all(j.is_vip == is_vip for j in bundle_jobs):
+                return bundle_jobs
+            if is_vip:
+                vip_orders = [
+                    j.order_index
+                    for j in self._jobs.values()
+                    if j.is_vip and j.bundle_id != bundle_id
+                ]
+                base_order = (max(vip_orders) + 1) if vip_orders else 0
+            else:
+                norm_orders = [
+                    j.order_index
+                    for j in self._jobs.values()
+                    if not j.is_vip and j.bundle_id != bundle_id
+                ]
+                base_order = (max(norm_orders) + 1) if norm_orders else 0
+            for idx, job in enumerate(bundle_jobs):
+                job.is_vip = is_vip
+                job.order_index = base_order + idx
+            return bundle_jobs
+
     def reorder_jobs(self, job_ids: list[str]) -> bool:
         """
         Reorders queued jobs according to the given sequence of job IDs.
@@ -347,6 +423,49 @@ class EphemeralMemoryStore:
                 ),
             )
 
+    def list_bundles(self) -> list[dict]:
+        """
+        Groups active jobs into bundles preserving queue order (VIP first, then order_index, created_at).
+
+        Jobs with a bundle_id are grouped together; standalone jobs (bundle_id=None)
+        each form a single-item group.
+        """
+        with self._lock:
+            ordered_jobs = self.list_jobs()
+            groups: list[dict] = []
+            bundle_map: dict[str, dict] = {}
+            for job in ordered_jobs:
+                if job.bundle_id is not None:
+                    group = bundle_map.get(job.bundle_id)
+                    if group is None:
+                        group = {
+                            "bundle_id": job.bundle_id,
+                            "tag": job.tag,
+                            "is_vip": job.is_vip,
+                            "jobs": [job],
+                            "count": 1,
+                            "created_at": job.created_at,
+                        }
+                        bundle_map[job.bundle_id] = group
+                        groups.append(group)
+                    else:
+                        group["jobs"].append(job)
+                        group["count"] = len(group["jobs"])
+                        group["is_vip"] = group["is_vip"] or job.is_vip
+                        group["created_at"] = min(group["created_at"], job.created_at)
+                else:
+                    groups.append(
+                        {
+                            "bundle_id": None,
+                            "tag": job.tag,
+                            "is_vip": job.is_vip,
+                            "jobs": [job],
+                            "count": 1,
+                            "created_at": job.created_at,
+                        }
+                    )
+            return groups
+
     def shred_job(self, job_id: str) -> bool:
         """
         Securely shreds a job by overwriting its payload with 0x00 bytes
@@ -364,6 +483,25 @@ class EphemeralMemoryStore:
                 return False
             job.shred()
             return True
+
+    def shred_bundle(self, bundle_id: str) -> int:
+        """
+        Securely shreds (0x00 zero-fill) and removes all jobs in the given bundle.
+
+        Returns:
+            The number of jobs shredded.
+        """
+        if not bundle_id:
+            return 0
+        with self._lock:
+            target_ids = [
+                jid for jid, job in self._jobs.items() if job.bundle_id == bundle_id
+            ]
+            count = 0
+            for jid in target_ids:
+                if self.shred_job(jid):
+                    count += 1
+            return count
 
     def cleanup_expired(self, ttl_seconds: float = DEFAULT_TTL_SECONDS) -> int:
         """
@@ -396,6 +534,10 @@ class EphemeralMemoryStore:
                 self.shred_job(jid)
             self._order_counter = 0
             return len(job_ids)
+
+    def shred_all(self) -> int:
+        """Alias for clear(): shreds and removes all jobs currently in the store."""
+        return self.clear()
 
     def __len__(self) -> int:
         """Returns the number of active jobs."""

@@ -320,7 +320,12 @@ def test_happy_path_upload_list_print_shred() -> None:
     # POST /api/jobs/{job_id}/print
     print_res = client.post(f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"})
     assert print_res.status_code == 200
-    assert print_res.json() == {"status": "printed", "job_id": job_id, "tag": "#01"}
+    assert {k: print_res.json()[k] for k in ("status", "job_id", "tag", "printer")} == {
+        "status": "printed",
+        "job_id": job_id,
+        "tag": "#01",
+        "printer": "DeskJet",
+    }
 
     # Spooler must have received exactly 2 copies via print_pdf
     assert len(spooler.printed_pdf_jobs) == 2
@@ -1468,7 +1473,14 @@ def test_print_auto_printer_skips_busy_and_picks_idle() -> None:
 
     print_res1 = client.post(f"/api/jobs/{job1_id}/print", json={"printer": "AUTO"})
     assert print_res1.status_code == 200
-    assert print_res1.json() == {"status": "printed", "job_id": job1_id, "tag": "#01"}
+    assert {
+        k: print_res1.json()[k] for k in ("status", "job_id", "tag", "printer")
+    } == {
+        "status": "printed",
+        "job_id": job1_id,
+        "tag": "#01",
+        "printer": "ReadySecondary",
+    }
     assert len(spooler.printed_pdf_jobs) == 1
     assert spooler.printed_pdf_jobs[0][0] == "ReadySecondary"
 
@@ -1486,7 +1498,14 @@ def test_print_auto_printer_skips_busy_and_picks_idle() -> None:
 
     print_res2 = client.post(f"/api/jobs/{job2_id}/print", json={"printer": ""})
     assert print_res2.status_code == 200
-    assert print_res2.json() == {"status": "printed", "job_id": job2_id, "tag": "#02"}
+    assert {
+        k: print_res2.json()[k] for k in ("status", "job_id", "tag", "printer")
+    } == {
+        "status": "printed",
+        "job_id": job2_id,
+        "tag": "#02",
+        "printer": "ReadySecondary",
+    }
     assert len(spooler.printed_pdf_jobs) == 2
     assert spooler.printed_pdf_jobs[1][0] == "ReadySecondary"
 
@@ -1511,7 +1530,12 @@ def test_print_explicit_printer_override() -> None:
         f"/api/jobs/{job_id}/print", json={"printer": "CustomPrinter"}
     )
     assert print_res.status_code == 200
-    assert print_res.json() == {"status": "printed", "job_id": job_id, "tag": "#01"}
+    assert {k: print_res.json()[k] for k in ("status", "job_id", "tag", "printer")} == {
+        "status": "printed",
+        "job_id": job_id,
+        "tag": "#01",
+        "printer": "CustomPrinter",
+    }
 
     assert len(spooler.printed_pdf_jobs) == 1
     assert spooler.printed_pdf_jobs[0][0] == "CustomPrinter"
@@ -1535,7 +1559,7 @@ def test_print_default_body_auto_selects_printer() -> None:
     print_res = client.post(f"/api/jobs/{job_id}/print", json={})
     assert print_res.status_code == 200
     assert len(spooler.printed_pdf_jobs) == 1
-    assert spooler.printed_pdf_jobs[0][0] == "DeskJet"
+    assert spooler.printed_pdf_jobs[0][0] == "LaserJet"
 
 
 def test_print_auto_printer_502_when_no_printers_available() -> None:

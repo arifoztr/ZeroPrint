@@ -42,7 +42,12 @@ def _create_default_quota_manager() -> Any:
     try:
         from core.security import QuotaManager
 
-        return QuotaManager()
+        raw = os.environ.get("ZEROPRINT_MAX_ACTIVE_JOBS", "5").strip()
+        try:
+            max_active = max(1, int(raw))
+        except ValueError:
+            max_active = 5
+        return QuotaManager(max_active=max_active)
     except ImportError:  # pragma: no cover
         return None
 
