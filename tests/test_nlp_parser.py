@@ -12,7 +12,7 @@ Covers:
 from __future__ import annotations
 
 import io
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -22,10 +22,13 @@ from pypdf import PdfWriter
 
 from core.nlp_parser import (
     SYSTEM_PROMPT,
+    SYSTEM_PROMPT_V2_CONTEXT,
     normalize_print_settings,
     parse_print_command,
     parse_print_command_async,
     parse_turkish_print_command_fallback,
+    resolve_target_files,
+    split_nlp_clauses,
 )
 from core.pdf_engine import (
     PdfPolicyError,
@@ -634,3 +637,564 @@ class TestNlpApiRoutes:
         assert "/api/kiosk/jobs/" in kiosk_bundle
         assert "/settings" in kiosk_bundle
         assert 'nlpStatusBadge.style.display = "block"' in kiosk_bundle
+
+        # NLP v2 UI contract: clarification box, v2 context payload, XSS escapeHtml
+        for ui_path in (
+            "client/station/index.html",
+            "client/mobile/index.html",
+            "client/kiosk/index.html",
+        ):
+            role_dir = (root / ui_path).parent
+            html = (root / ui_path).read_text(encoding="utf-8")
+            css = (role_dir / "css" / "style.css").read_text(encoding="utf-8")
+            js = (role_dir / "js" / "app.js").read_text(encoding="utf-8")
+            assert 'id="nlp-clarification-box"' in html
+            assert ".nlp-clarification-box" in css
+            assert ".clarify-highlight" in css
+            assert "active_index" in js
+            assert "target_indices" in js
+            assert "clarification" in js
+            assert "escapeHtml(" in js
+            assert "Eşleşen hedef" in js
+            assert "Uygulanacak ayar değişikliği bulunamadı" in js
+
+
+class TestNlpV2MultiFileAndParams:
+    """Comprehensive QA tests for NLP v2 clause splitting, target resolution, v2 params, and ambiguity."""
+
+    SAMPLE_FILES: ClassVar[list[dict[str, Any]]] = [
+        {
+            "index": 0,
+            "id": "job-0",
+            "filename": "DİLEKÇE_2026.pdf",
+            "is_image": False,
+            "current_settings": {"copies": 1, "color": False, "duplex": True},
+        },
+        {
+            "index": 1,
+            "id": "job-1",
+            "filename": "fatura_ocak.pdf",
+            "is_image": False,
+            "current_settings": {"copies": 1, "color": False, "duplex": True},
+        },
+        {
+            "index": 2,
+            "id": "job-2",
+            "filename": "fatura_şubat.pdf",
+            "is_image": False,
+            "current_settings": {"copies": 1, "color": False, "duplex": True},
+        },
+        {
+            "index": 3,
+            "id": "job-3",
+            "filename": "kimlik_ön.jpg",
+            "is_image": True,
+            "current_settings": {"copies": 1, "color": True, "duplex": False},
+        },
+        {
+            "index": 4,
+            "id": "job-4",
+            "filename": "kimlik_arka.png",
+            "is_image": True,
+            "current_settings": {"copies": 1, "color": True, "duplex": False},
+        },
+        {
+            "index": 5,
+            "id": "job-5",
+            "filename": "ders_sunumu.pptx",
+            "is_image": False,
+            "current_settings": {"copies": 1, "color": False, "duplex": True},
+        },
+        {
+            "index": 6,
+            "id": "job-6",
+            "filename": "özgeçmiş.docx",
+            "is_image": False,
+            "current_settings": {"copies": 1, "color": False, "duplex": True},
+        },
+    ]
+
+    def test_multi_clause_splitting_and_non_splitting(self) -> None:
+        """Verify splitting on ';', '.', ',', conjunctions while preserving page lists & single-target modifiers."""
+        assert split_nlp_clauses(
+            "1. dosyayı A3 yap; 2. dosyayı renkli bas. Sonuncuyu 180 derece döndür",
+            files=self.SAMPLE_FILES,
+        ) == [
+            "1. dosyayı A3 yap",
+            "2. dosyayı renkli bas",
+            "Sonuncuyu 180 derece döndür",
+        ]
+
+        assert split_nlp_clauses(
+            "ilk dosyayı renkli yap, ayrıca diğerlerini S/B tek yüz bas",
+            files=self.SAMPLE_FILES,
+        ) == [
+            "ilk dosyayı renkli yap",
+            "diğerlerini S/B tek yüz bas",
+        ]
+
+        assert split_nlp_clauses(
+            "fotoğrafları 90 derece döndür sonra pdf'leri 2'li yap",
+            files=self.SAMPLE_FILES,
+        ) == [
+            "fotoğrafları 90 derece döndür",
+            "pdf'leri 2'li yap",
+        ]
+
+        # Numeric page list & conjunction without new target must NOT split
+        assert split_nlp_clauses(
+            "1, 3, 5 sayfaları renkli ve arkalı önlü bas",
+            files=self.SAMPLE_FILES,
+        ) == ["1, 3, 5 sayfaları renkli ve arkalı önlü bas"]
+
+        assert split_nlp_clauses(
+            "2 kopya renkli ve arkalı önlü A3 yap",
+            files=self.SAMPLE_FILES,
+        ) == ["2 kopya renkli ve arkalı önlü A3 yap"]
+
+        # Station/Mobile built-in quick chip must NOT split on 've S/B yap'
+        assert split_nlp_clauses(
+            "Görselleri 90 derece döndür ve S/B yap",
+            files=self.SAMPLE_FILES,
+        ) == ["Görselleri 90 derece döndür ve S/B yap"]
+
+    def test_positional_all_remaining_active_targets(self) -> None:
+        """Verify ilk, ikinci, 3., sonuncu, hepsi, diğerleri, and bu dosya resolution."""
+        assert resolve_target_files("ilk dosyayı renkli yap", self.SAMPLE_FILES)[
+            "target_indices"
+        ] == [0]
+        assert resolve_target_files("ikinci dosyayı A3 yap", self.SAMPLE_FILES)[
+            "target_indices"
+        ] == [1]
+        assert resolve_target_files("3. dosyayı tek yüz yap", self.SAMPLE_FILES)[
+            "target_indices"
+        ] == [2]
+        assert resolve_target_files(
+            "sonuncu dosyayı 180 derece döndür", self.SAMPLE_FILES
+        )["target_indices"] == [6]
+        assert resolve_target_files("hepsini S/B bas", self.SAMPLE_FILES)[
+            "target_indices"
+        ] == [0, 1, 2, 3, 4, 5, 6]
+        rem = resolve_target_files(
+            "diğerlerini tek yüz bas",
+            self.SAMPLE_FILES,
+            active_index=0,
+            previously_targeted={0, 1},
+        )
+        assert rem["target_type"] == "remaining"
+        assert rem["target_indices"] == [2, 3, 4, 5, 6]
+
+        act = resolve_target_files(
+            "bu dosyayı 2 kopya al", self.SAMPLE_FILES, active_index=4
+        )
+        assert act["target_type"] == "active"
+        assert act["target_indices"] == [4]
+
+        # Multi-positional with bare dot: "2. ve 3. dosyayı renkli yap"
+        multi_pos = resolve_target_files(
+            "2. ve 3. dosyayı renkli yap", self.SAMPLE_FILES
+        )
+        assert multi_pos["target_type"] == "index"
+        assert multi_pos["target_indices"] == [1, 2]
+
+        # Out-of-range positional returns empty list safely
+        oos = resolve_target_files("99. dosyayı renkli yap", self.SAMPLE_FILES)
+        assert oos["target_type"] == "index"
+        assert oos["target_indices"] == []
+
+    def test_file_type_targets_never_ambiguous(self) -> None:
+        """Verify type selectors (fotoğraflar, pdf'ler, sunum, word) resolve all matching files without ambiguity."""
+        img_res = resolve_target_files(
+            "fotoğrafları 90 derece döndür", self.SAMPLE_FILES
+        )
+        assert img_res["target_type"] == "type"
+        assert img_res["target_indices"] == [3, 4]
+        assert img_res["ambiguous"] is False
+
+        pdf_res = resolve_target_files("pdf'leri 4'lü yap", self.SAMPLE_FILES)
+        assert pdf_res["target_type"] == "type"
+        assert pdf_res["target_indices"] == [0, 1, 2]
+        assert pdf_res["ambiguous"] is False
+
+        ppt_res = resolve_target_files("sunumu A3 yap", self.SAMPLE_FILES)
+        assert ppt_res["target_type"] == "type"
+        assert ppt_res["target_indices"] == [5]
+        assert ppt_res["ambiguous"] is False
+
+        doc_res = resolve_target_files("word dosyasını tek yüz bas", self.SAMPLE_FILES)
+        assert doc_res["target_type"] == "type"
+        assert doc_res["target_indices"] == [6]
+        assert doc_res["ambiguous"] is False
+
+    def test_turkish_fuzzy_matching_and_ambiguity_vs_plural(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify Turkish ASCII/suffix fuzzy matching, singular ambiguity clarification, and plural disambiguation."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+
+        # Turkish uppercase İ / Ç / Ş / Ö / Ü + case suffix
+        res_dil = parse_print_command(
+            "dilekçeyi renkli bas", files=self.SAMPLE_FILES, active_index=0
+        )
+        assert res_dil["ambiguous"] is False
+        assert len(res_dil["operations"]) == 1
+        assert res_dil["operations"][0]["target_indices"] == [0]
+        assert res_dil["operations"][0]["settings"] == {"color": True}
+
+        res_oz = parse_print_command(
+            "ozgecmisi 2 kopya bas", files=self.SAMPLE_FILES, active_index=0
+        )
+        assert res_oz["ambiguous"] is False
+        assert res_oz["operations"][0]["target_indices"] == [6]
+        assert res_oz["operations"][0]["settings"] == {"copies": 2}
+
+        # Singular query matching multiple files -> ambiguous=True with candidates + pending_settings
+        res_amb = parse_print_command(
+            "faturayı 3 kopya A3 bas", files=self.SAMPLE_FILES, active_index=0
+        )
+        assert res_amb["ambiguous"] is True
+        clarif = res_amb["clarification"]
+        assert clarif is not None
+        assert [c["index"] for c in clarif["candidates"]] == [1, 2]
+        assert [c["id"] for c in clarif["candidates"]] == ["job-1", "job-2"]
+        assert clarif["pending_action"] == "set_settings"
+        assert clarif["pending_settings"] == {"copies": 3, "paper_size": "A3"}
+
+        # Plural filename query matching multiple files -> ambiguous=False, targets both
+        res_pl = parse_print_command(
+            "faturaları 2 kopya bas", files=self.SAMPLE_FILES, active_index=0
+        )
+        assert res_pl["ambiguous"] is False
+        assert res_pl["operations"][0]["target_indices"] == [1, 2]
+        assert res_pl["operations"][0]["settings"] == {"copies": 2}
+
+    def test_v2_new_parameters_and_normalization(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify paper_size, nup, rotation, and image_filter extraction & normalization."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+
+        cases = [
+            ("büyük kağıt 2'li bas", {"paper_size": "A3", "nup": 2}),
+            ("A4 kağıt sayfaya 4 bas", {"paper_size": "A4", "nup": 4}),
+            ("normal düzen 1'li", {"nup": 1}),
+            ("sağa döndür", {"rotation": 90}),
+            ("ters çevir", {"rotation": 180}),
+            ("sola 90 derece döndür", {"rotation": 270}),
+            ("döndürmeyi sıfırla", {"rotation": 0}),
+            ("tarama modu yap", {"image_filter": "bw_binarize"}),
+            ("gri tonlama yap", {"color": False, "image_filter": "grayscale"}),
+            ("canlı renk parlat", {"image_filter": "color_enhanced"}),
+            ("filtresiz orijinal", {"image_filter": "original"}),
+        ]
+        for prompt, expected_delta in cases:
+            res = parse_print_command(
+                prompt, files=[self.SAMPLE_FILES[3]], active_index=0
+            )
+            assert res["ambiguous"] is False
+            assert res["operations"][0]["settings"] == expected_delta, (
+                f"Failed on {prompt!r}"
+            )
+
+        norm = normalize_print_settings(
+            {
+                "paper_size": "buyuk kagit",
+                "nup": "4'lü",
+                "rotation": -90,
+                "image_filter": "camscanner",
+            },
+            include_v2=True,
+        )
+        assert norm["paper_size"] == "A3"
+        assert norm["nup"] == 4
+        assert norm["rotation"] == 270
+        assert norm["image_filter"] == "bw_binarize"
+        assert norm["duplex"] is True
+
+    def test_sparse_delta_and_duplex_preservation_in_v2(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Sparse operations[].settings only contain mentioned keys; duplex stays True unless simplex asked."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+
+        res = parse_print_command(
+            "1. dosyayı A3 yap, 2. dosyayı renkli bas",
+            files=self.SAMPLE_FILES,
+            active_index=0,
+        )
+        assert res["ambiguous"] is False
+        assert res["duplex"] is True
+        assert len(res["operations"]) == 2
+        assert res["operations"][0]["target_indices"] == [0]
+        assert res["operations"][0]["settings"] == {"paper_size": "A3"}
+        assert res["operations"][1]["target_indices"] == [1]
+        assert res["operations"][1]["settings"] == {"color": True}
+
+        # Built-in quick chip + comma page list in v2 mode must NOT produce false ambiguity
+        res_chip = parse_print_command(
+            "Görselleri 90 derece döndür ve S/B yap",
+            files=self.SAMPLE_FILES,
+            active_index=0,
+        )
+        assert res_chip["ambiguous"] is False
+        assert len(res_chip["operations"]) == 1
+        assert res_chip["operations"][0]["target_indices"] == [3, 4]
+        assert res_chip["operations"][0]["settings"] == {
+            "rotation": 90,
+            "color": False,
+        }
+
+        res_pages = parse_print_command(
+            "1, 3, 5 sayfaları renkli ve arkalı önlü bas",
+            files=self.SAMPLE_FILES,
+            active_index=0,
+        )
+        assert res_pages["ambiguous"] is False
+        assert res_pages["operations"][0]["target_indices"] == [0]
+        assert res_pages["operations"][0]["settings"] == {
+            "color": True,
+            "duplex": True,
+            "page_range": "1,3,5",
+        }
+
+
+class TestNlpV2OllamaAndApi:
+    """Tests for v2 Ollama context injection, clamping, offline fallback, and v2 FastAPI routes."""
+
+    def setup_method(self) -> None:
+        self.state = reset_state()
+        self.app = create_app()
+        self.client = TestClient(self.app)
+
+    @pytest.mark.anyio
+    async def test_mock_ollama_v2_context_injection_and_clamping(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Async parser injects SYSTEM_PROMPT_V2_CONTEXT + file context and clamps invalid Ollama indices/duplex."""
+        monkeypatch.delenv("ZEROPRINT_NLP_OFFLINE", raising=False)
+        files = [
+            {
+                "index": 0,
+                "id": "f0",
+                "filename": "rapor.pdf",
+                "is_image": False,
+                "current_settings": {"copies": 1, "paper_size": "A4"},
+            },
+            {
+                "index": 1,
+                "id": "f1",
+                "filename": "foto.jpg",
+                "is_image": True,
+                "current_settings": {"copies": 1, "rotation": 0},
+            },
+        ]
+
+        captured_payloads: list[dict[str, Any]] = []
+        mock_response = MagicMock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {
+            "message": {
+                "content": (
+                    '{"action": "set_settings", "duplex": false, "paper_size": "A3", '
+                    '"operations": [{"target_type": "index", "target_indices": [99], '
+                    '"settings": {"paper_size": "A3", "duplex": false}}]}'
+                )
+            }
+        }
+
+        async def _fake_post(
+            _self: Any, url: str, json: dict[str, Any] | None = None, **kwargs: Any
+        ) -> Any:
+            if json is not None:
+                captured_payloads.append(json)
+            return mock_response
+
+        with patch("httpx.AsyncClient.post", new=_fake_post):
+            res = await parse_print_command_async(
+                "bu dosyayı A3 yap", files=files, active_index=1
+            )
+
+        assert len(captured_payloads) == 1
+        msgs = captured_payloads[0]["messages"]
+        assert msgs[0]["content"] == SYSTEM_PROMPT_V2_CONTEXT
+        assert "active_index): 1" in msgs[1]["content"]
+        assert "[0] rapor.pdf" in msgs[1]["content"]
+        assert "[1] foto.jpg" in msgs[1]["content"]
+
+        # Invalid index 99 clamped to active_index=1; duplex false overridden to True
+        assert res["source"] == "ollama"
+        assert res["duplex"] is True
+        assert res["paper_size"] == "A3"
+        assert res["operations"][0]["target_indices"] == [1]
+        assert res["operations"][0]["target_ids"] == ["f1"]
+        assert res["operations"][0]["settings"]["duplex"] is True
+        assert res["operations"][0]["settings"]["paper_size"] == "A3"
+
+    @pytest.mark.anyio
+    async def test_async_v2_offline_fallback(self) -> None:
+        """When Ollama raises ConnectError in v2 context, parser falls back deterministically."""
+        files = [
+            {"index": 0, "id": "a", "filename": "tez.pdf", "is_image": False},
+            {"index": 1, "id": "b", "filename": "ek.png", "is_image": True},
+        ]
+        with patch(
+            "httpx.AsyncClient.post",
+            new_callable=AsyncMock,
+            side_effect=httpx.ConnectError("Connection refused"),
+        ):
+            res = await parse_print_command_async(
+                "fotoğrafları 90 derece döndür", files=files, active_index=0
+            )
+        assert res["source"] == "fallback"
+        assert res["duplex"] is True
+        assert res["operations"][0]["target_indices"] == [1]
+        assert res["operations"][0]["settings"] == {"rotation": 90}
+
+    def test_api_nlp_parse_with_and_without_context(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """POST /api/smart/nlp-parse supports v1 (no files) and v2 (files + active_index + clarification)."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+
+        # 1. Without files -> returns v1+v2 fields with defaults
+        res_v1 = self.client.post(
+            "/api/smart/nlp-parse",
+            json={"prompt": "2 kopya A3 2'li bas"},
+        )
+        assert res_v1.status_code == 200
+        d1 = res_v1.json()
+        assert d1["copies"] == 2
+        assert d1["paper_size"] == "A3"
+        assert d1["nup"] == 2
+        assert d1["duplex"] is True
+        assert d1["operations"] == []
+        assert d1["ambiguous"] is False
+
+        # 2. With files context -> sparse operations
+        ctx_files = [
+            {"index": 0, "id": "j1", "filename": "fatura_ocak.pdf", "is_image": False},
+            {"index": 1, "id": "j2", "filename": "fatura_subat.pdf", "is_image": False},
+            {"index": 2, "id": "j3", "filename": "kart.jpg", "is_image": True},
+        ]
+        res_v2 = self.client.post(
+            "/api/smart/nlp-parse",
+            json={
+                "prompt": "1. dosyayı A3 yap, fotoğrafları 270 derece döndür",
+                "active_index": 0,
+                "files": ctx_files,
+            },
+        )
+        assert res_v2.status_code == 200
+        d2 = res_v2.json()
+        assert d2["ambiguous"] is False
+        assert len(d2["operations"]) == 2
+        assert d2["operations"][0]["target_indices"] == [0]
+        assert d2["operations"][0]["settings"] == {"paper_size": "A3"}
+        assert d2["operations"][1]["target_indices"] == [2]
+        assert d2["operations"][1]["settings"] == {"rotation": 270}
+
+        # 3. Ambiguous singular match via API
+        res_amb = self.client.post(
+            "/api/smart/nlp-parse",
+            json={
+                "prompt": "faturayı renkli yap",
+                "active_index": 0,
+                "files": ctx_files,
+            },
+        )
+        assert res_amb.status_code == 200
+        d_amb = res_amb.json()
+        assert d_amb["ambiguous"] is True
+        assert len(d_amb["clarification"]["candidates"]) == 2
+        assert d_amb["clarification"]["pending_settings"] == {"color": True}
+
+    def test_kiosk_job_settings_patch_with_v2_prompt_a3_and_nup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PATCH /api/kiosk/jobs/{job_id}/settings handles prompt with A3 and 2'li nup."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+        job = self.state.store.add_job(
+            filename="slaytlar.pdf",
+            data=_make_pdf(8),
+            copies=1,
+            color=False,
+            page_range="all",
+            file_type="pdf",
+            duplex=True,
+            bw_pages=4,
+            color_pages=0,
+            total_faces=8,
+        )
+        job.pages = 8
+        self.state.job_pages[job.job_id] = 8
+
+        resp = self.client.patch(
+            f"/api/kiosk/jobs/{job.job_id}/settings",
+            json={"prompt": "A3 2'li arkalı önlü bas"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["paper_size"] == "A3"
+        assert body["nup"] == 2
+        assert body["duplex"] is True
+        # 8 pages at 2-up = 4 faces; duplex -> 2 sheets
+        assert body["total_faces"] == 4
+        assert body["total_sheets"] == 2
+
+        # Unsupported paper_size / nup rejected with HTTP 400
+        assert (
+            self.client.patch(
+                f"/api/kiosk/jobs/{job.job_id}/settings",
+                json={"paper_size": "A5"},
+            ).status_code
+            == 400
+        )
+        assert (
+            self.client.patch(
+                f"/api/kiosk/jobs/{job.job_id}/settings",
+                json={"nup": 8},
+            ).status_code
+            == 400
+        )
+
+    def test_kiosk_job_settings_patch_prompt_preserves_unmentioned_fields(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PATCH /api/kiosk/jobs/{job_id}/settings with sparse prompt preserves existing job fields."""
+        monkeypatch.setenv("ZEROPRINT_NLP_OFFLINE", "1")
+        job = self.state.store.add_job(
+            filename="rapor.pdf",
+            data=_make_pdf(4),
+            copies=3,
+            color=True,
+            page_range="all",
+            file_type="pdf",
+            duplex=False,
+            bw_pages=0,
+            color_pages=4,
+            total_faces=4,
+        )
+        job.pages = 4
+        self.state.job_pages[job.job_id] = 4
+
+        resp = self.client.patch(
+            f"/api/kiosk/jobs/{job.job_id}/settings",
+            json={"prompt": "A3 yap"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["paper_size"] == "A3"
+        assert body["copies"] == 3
+        assert body["color"] is True
+        assert body["duplex"] is False
+
+    def test_nlp_parse_rejects_more_than_100_files(self) -> None:
+        """POST /api/smart/nlp-parse returns HTTP 422 when files exceeds max_length=100."""
+        too_many_files = [
+            {"index": i, "id": f"j{i}", "filename": f"doc_{i}.pdf"} for i in range(101)
+        ]
+        resp = self.client.post(
+            "/api/smart/nlp-parse",
+            json={"prompt": "1. dosyayı renkli yap", "files": too_many_files},
+        )
+        assert resp.status_code == 422

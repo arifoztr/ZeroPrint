@@ -206,8 +206,10 @@ const btnCloseZoom = document.getElementById("btn-close-zoom");
 // Doğal Dil Baskı Komut Çubuğu Elements
 const nlpCommandInput = document.getElementById("nlp-command-input");
 const btnNlpApply = document.getElementById("btn-nlp-apply");
+const nlpClarificationBox = document.getElementById("nlp-clarification-box");
 const nlpStatusBadge = document.getElementById("nlp-status-badge");
 const nlpChips = document.querySelectorAll(".nlp-chip");
+let nlpClarifyCandidateIndices = new Set();
 
 function escapeHtml(str) {
     return String(str)
@@ -266,7 +268,33 @@ function formatChipSettingsBadge(settings) {
     const colorText = settings.color ? "Renkli" : "S/B";
     const duplexText = settings.duplex ? "Çift" : "Tek";
     const copiesText = `${settings.copies}x`;
-    return `${colorText} • ${duplexText} • ${copiesText}`;
+    const parts = [colorText, duplexText, copiesText];
+    const rangeVal = getEffectivePageRange(settings);
+    if (rangeVal && rangeVal !== "all") {
+        if (rangeVal === "odd") parts.push("Tek Syf");
+        else if (rangeVal === "even") parts.push("Çift Syf");
+        else parts.push(`Syf ${rangeVal}`);
+    }
+    if (settings.paperSize === "A3") {
+        parts.push("A3");
+    }
+    if (settings.nup && settings.nup !== 1) {
+        parts.push(`${settings.nup}-up`);
+    }
+    if (settings.rotation && Number(settings.rotation) !== 0) {
+        parts.push(`${settings.rotation}°`);
+    }
+    if (settings.imageFilter && settings.imageFilter !== "original") {
+        const filterNames = {
+            bw_binarize: "S/B Tarama",
+            grayscale: "Gri",
+            color_enhanced: "Canlı"
+        };
+        if (filterNames[settings.imageFilter]) {
+            parts.push(filterNames[settings.imageFilter]);
+        }
+    }
+    return parts.join(" · ");
 }
 
 function saveActiveEntrySettings() {
@@ -406,7 +434,8 @@ function renderFileChips() {
     fileChipsList.innerHTML = "";
     fileEntries.forEach((entry, idx) => {
         const chip = document.createElement("div");
-        chip.className = "file-chip" + (idx === activeFileIndex ? " active" : "");
+        const isHighlighted = nlpClarifyCandidateIndices.has(idx);
+        chip.className = "file-chip" + (idx === activeFileIndex ? " active" : "") + (isHighlighted ? " clarify-highlight" : "");
         chip.setAttribute("data-index", String(idx));
         chip.setAttribute("role", "tab");
         chip.setAttribute("aria-selected", idx === activeFileIndex ? "true" : "false");
@@ -416,6 +445,7 @@ function renderFileChips() {
         const settingsSummary = formatChipSettingsBadge(entry.settings);
 
         chip.innerHTML = `
+            <span class="file-chip-index">#${idx + 1}</span>
             <span class="file-chip-name">${escapeHtml(entry.file.name)}</span>
             <span class="file-chip-size">${sizeMb} MB</span>
             <span class="file-chip-settings">${escapeHtml(settingsSummary)}</span>
@@ -459,6 +489,9 @@ function selectFileEntry(idx) {
 
 function removeFileEntry(idx) {
     if (idx < 0 || idx >= fileEntries.length) return;
+    if (typeof clearNlpClarification === "function") {
+        clearNlpClarification();
+    }
     if (idx === activeFileIndex) {
         fileEntries.splice(idx, 1);
         if (fileEntries.length === 0) {
@@ -1097,76 +1130,352 @@ if (nlpCommandInput) {
     });
 }
 
-function applyNlpParsedConfig(data) {
-    if (!data || typeof data !== "object") return;
-
-    if (typeof data.copies === "number" && !isNaN(data.copies)) {
-        copies = Math.max(1, Math.min(99, Math.round(data.copies)));
-        copiesVal.textContent = String(copies);
+function clearNlpClarification() {
+    nlpClarifyCandidateIndices.clear();
+    if (nlpClarificationBox) {
+        nlpClarificationBox.style.display = "none";
+        nlpClarificationBox.innerHTML = "";
     }
-
-    if (typeof data.color === "boolean") {
-        isColor = data.color;
-        btnColorColor.classList.toggle("active", isColor);
-        btnColorBw.classList.toggle("active", !isColor);
+    if (fileChipsList) {
+        fileChipsList.querySelectorAll(".file-chip.clarify-highlight").forEach((el) => {
+            el.classList.remove("clarify-highlight");
+        });
     }
+}
 
-    if (typeof data.duplex === "boolean") {
-        isDuplex = data.duplex;
-        btnDuplexDouble.classList.toggle("active", isDuplex);
-        btnDuplexSingle.classList.toggle("active", !isDuplex);
+function buildNlpFilesPayload() {
+    if (!fileEntries || fileEntries.length === 0) return [];
+    return fileEntries.map((entry, idx) => {
+        const s = entry.settings || createDefaultSettings();
+        const isImg = isFileImage(entry.file);
+        return {
+            index: idx,
+            id: null,
+            filename: entry.file ? entry.file.name : `dosya_${idx + 1}`,
+            is_image: isImg,
+            current_settings: {
+                copies: Math.max(1, Math.min(99, parseInt(s.copies, 10) || 1)),
+                color: Boolean(s.color),
+                duplex: Boolean(s.duplex),
+                page_range: getEffectivePageRange(s),
+                orientation: s.orientation || "auto",
+                paper_size: s.paperSize === "A3" ? "A3" : "A4",
+                nup: [1, 2, 4].includes(Number(s.nup)) ? Number(s.nup) : 1,
+                rotation: isImg ? (Number(s.rotation) || 0) : 0,
+                image_filter: isImg ? (s.imageFilter || "original") : "original"
+            }
+        };
+    });
+}
+
+function applySparseSettingsToEntry(entry, delta) {
+    if (!entry || !entry.settings || !delta || typeof delta !== "object") return false;
+    const s = entry.settings;
+    const isImg = isFileImage(entry.file);
+    let mutated = false;
+
+    if (typeof delta.copies === "number" && !isNaN(delta.copies)) {
+        s.copies = Math.max(1, Math.min(99, Math.round(delta.copies)));
+        mutated = true;
     }
-
-    if (typeof data.page_range === "string" && data.page_range.trim()) {
-        const cleanedRange = data.page_range.trim().toLowerCase();
-        pageRangeInput.value = cleanedRange;
-        const isPreset = cleanedRange === "all" || cleanedRange === "odd" || cleanedRange === "even";
-        syncPageRangeQuickBar(!isPreset);
+    if (typeof delta.color === "boolean") {
+        s.color = delta.color;
+        mutated = true;
     }
-
-    if (typeof data.orientation === "string") {
-        const orient = data.orientation.trim().toLowerCase();
-        if (orient === "portrait" || orient === "landscape" || orient === "auto") {
-            selectedOrientation = orient;
-            btnOrientAuto.classList.toggle("active", orient === "auto");
-            btnOrientPortrait.classList.toggle("active", orient === "portrait");
-            btnOrientLandscape.classList.toggle("active", orient === "landscape");
+    if (typeof delta.duplex === "boolean") {
+        s.duplex = delta.duplex;
+        mutated = true;
+    }
+    if (typeof delta.page_range === "string" && delta.page_range.trim()) {
+        const rawRange = delta.page_range.trim();
+        const lowerRange = rawRange.toLowerCase();
+        if (lowerRange === "all" || lowerRange === "odd" || lowerRange === "even") {
+            s.pageRangeMode = lowerRange;
+            s.pageRangeValue = "";
+        } else {
+            s.pageRangeMode = "custom";
+            s.pageRangeValue = rawRange;
+        }
+        mutated = true;
+    }
+    if (typeof delta.orientation === "string") {
+        const orient = delta.orientation.trim().toLowerCase();
+        if (orient === "auto" || orient === "portrait" || orient === "landscape") {
+            s.orientation = orient;
+            mutated = true;
         }
     }
+    if (typeof delta.paper_size === "string") {
+        const ps = delta.paper_size.trim().toUpperCase();
+        if (ps === "A3" || ps === "A4") {
+            s.paperSize = ps;
+            mutated = true;
+        }
+    }
+    if (delta.nup !== undefined && delta.nup !== null) {
+        const n = parseInt(delta.nup, 10);
+        if (n === 1 || n === 2 || n === 4) {
+            s.nup = n;
+            mutated = true;
+        }
+    }
+    if (isImg && delta.rotation !== undefined && delta.rotation !== null) {
+        const rawRot = parseInt(delta.rotation, 10);
+        if (!isNaN(rawRot)) {
+            const normRot = ((rawRot % 360) + 360) % 360;
+            if (normRot === 0 || normRot === 90 || normRot === 180 || normRot === 270) {
+                s.rotation = normRot;
+                mutated = true;
+            }
+        }
+    }
+    if (isImg && typeof delta.image_filter === "string") {
+        const flt = delta.image_filter.trim().toLowerCase();
+        if (flt === "original" || flt === "bw_binarize" || flt === "grayscale" || flt === "color_enhanced") {
+            s.imageFilter = flt;
+            mutated = true;
+        }
+    }
+    return mutated;
+}
 
-    const colorLabel = isColor ? "Renkli" : "S/B";
-    const duplexLabel = isDuplex ? "Arkalı Önlü" : "Tek Yüz";
-    const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
-    let rangeLabel = rangeVal || "Tümü";
-    if (rangeVal === "all") rangeLabel = "Tümü";
-    else if (rangeVal === "odd") rangeLabel = "Tek sayfalar";
-    else if (rangeVal === "even") rangeLabel = "Çift sayfalar";
+function formatNlpDeltaSummary(delta) {
+    if (!delta || typeof delta !== "object") return "Güncellendi";
+    const parts = [];
+    if (typeof delta.copies === "number" && !isNaN(delta.copies)) {
+        parts.push(`${Math.max(1, Math.min(99, Math.round(delta.copies)))} kopya`);
+    }
+    if (typeof delta.color === "boolean") {
+        parts.push(delta.color ? "Renkli" : "S/B");
+    }
+    if (typeof delta.duplex === "boolean") {
+        parts.push(delta.duplex ? "Arkalı Önlü" : "Tek Yüz");
+    }
+    if (typeof delta.paper_size === "string" && delta.paper_size.trim()) {
+        parts.push(delta.paper_size.trim().toUpperCase());
+    }
+    if (delta.nup !== undefined && delta.nup !== null) {
+        const n = parseInt(delta.nup, 10);
+        if (n === 1 || n === 2 || n === 4) parts.push(`${n}-up`);
+    }
+    if (typeof delta.page_range === "string" && delta.page_range.trim()) {
+        const r = delta.page_range.trim().toLowerCase();
+        if (r === "all") parts.push("Tümü");
+        else if (r === "odd") parts.push("Tek sayfalar");
+        else if (r === "even") parts.push("Çift sayfalar");
+        else parts.push(`Sayfa ${delta.page_range.trim()}`);
+    }
+    if (typeof delta.orientation === "string" && delta.orientation.trim()) {
+        const o = delta.orientation.trim().toLowerCase();
+        if (o === "portrait") parts.push("Dikey");
+        else if (o === "landscape") parts.push("Yatay");
+        else if (o === "auto") parts.push("Otomatik");
+    }
+    if (delta.rotation !== undefined && delta.rotation !== null) {
+        const rot = ((parseInt(delta.rotation, 10) || 0) % 360 + 360) % 360;
+        parts.push(`${rot}°`);
+    }
+    if (typeof delta.image_filter === "string" && delta.image_filter.trim()) {
+        const filterMap = {
+            original: "Orijinal",
+            bw_binarize: "S/B Belge",
+            grayscale: "Gri Ton",
+            color_enhanced: "Canlı Renkli"
+        };
+        const label = filterMap[delta.image_filter.trim().toLowerCase()];
+        if (label) parts.push(label);
+    }
+    return parts.length > 0 ? parts.join(" · ") : "Güncellendi";
+}
 
-    let orientLabel = "Otomatik";
-    if (selectedOrientation === "portrait") orientLabel = "Dikey";
-    else if (selectedOrientation === "landscape") orientLabel = "Yatay";
+function showNlpStatusBadge(text, isError = false) {
+    if (!nlpStatusBadge) return;
+    nlpStatusBadge.classList.toggle("error", Boolean(isError));
+    nlpStatusBadge.textContent = text;
+    nlpStatusBadge.style.display = "block";
+}
 
-    if (nlpStatusBadge) {
-        nlpStatusBadge.classList.remove("error");
-        nlpStatusBadge.textContent = `${copies} kopya · ${colorLabel} · ${duplexLabel} · Sayfa: ${rangeLabel} · ${orientLabel}`;
-        nlpStatusBadge.style.display = "block";
+function renderNlpClarification(clarification) {
+    clearNlpClarification();
+    if (!clarification || typeof clarification !== "object") return;
+    const candidates = Array.isArray(clarification.candidates) ? clarification.candidates : [];
+    candidates.forEach((cand) => {
+        const idx = parseInt(cand.index, 10);
+        if (!isNaN(idx) && idx >= 0 && idx < fileEntries.length) {
+            nlpClarifyCandidateIndices.add(idx);
+        }
+    });
+    renderFileChips();
+
+    if (!nlpClarificationBox) return;
+    const messageText = clarification.message || "Birden fazla dosya eşleşti. Hangi dosyayı kastettiniz?";
+
+    const header = document.createElement("div");
+    header.className = "nlp-clarification-header";
+    header.innerHTML = `
+        <div class="nlp-clarification-title">
+            <span class="nlp-clarification-tag">[SECIM]</span>
+            <span>${escapeHtml(messageText)}</span>
+        </div>
+        <button type="button" class="nlp-clarification-cancel">İptal</button>
+    `;
+    const cancelBtn = header.querySelector(".nlp-clarification-cancel");
+    if (cancelBtn) {
+        cancelBtn.addEventListener("click", () => {
+            clearNlpClarification();
+            if (nlpStatusBadge) {
+                nlpStatusBadge.style.display = "none";
+                nlpStatusBadge.textContent = "";
+            }
+        });
     }
 
-    onActiveSettingsMutated(true);
+    const candRow = document.createElement("div");
+    candRow.className = "nlp-clarification-candidates";
+    candidates.forEach((cand) => {
+        const candIdx = parseInt(cand.index, 10);
+        if (isNaN(candIdx) || candIdx < 0 || candIdx >= fileEntries.length) return;
+        const entry = fileEntries[candIdx];
+        const candName = cand.filename || (entry.file ? entry.file.name : `Dosya ${candIdx + 1}`);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "nlp-clarification-btn";
+        btn.textContent = `[${candIdx + 1}] ${candName}`;
+        btn.addEventListener("click", () => {
+            const pendingDelta = (clarification.pending_settings && typeof clarification.pending_settings === "object")
+                ? clarification.pending_settings
+                : {};
+            applySparseSettingsToEntry(entry, pendingDelta);
+            clearNlpClarification();
+            const statusText = `[NLP v2] #${candIdx + 1} ${candName}: ${formatNlpDeltaSummary(pendingDelta)}`;
+            entry.settings.nlpStatusText = statusText;
+            entry.settings.nlpStatusError = false;
+            if (candIdx !== activeFileIndex) {
+                selectFileEntry(candIdx);
+            } else {
+                loadActiveEntrySettings();
+                renderFileChips();
+                updateSelectionSummary();
+                schedulePreview();
+            }
+            showNlpStatusBadge(statusText, false);
+        });
+        candRow.appendChild(btn);
+    });
+
+    nlpClarificationBox.innerHTML = "";
+    nlpClarificationBox.appendChild(header);
+    nlpClarificationBox.appendChild(candRow);
+    nlpClarificationBox.style.display = "flex";
+    showNlpStatusBadge("[NLP v2] Hedef dosya seçimi bekleniyor", false);
+}
+
+function applyNlpResponse(data, fallbackActiveIndex = activeFileIndex) {
+    if (!data || typeof data !== "object") return;
+
+    if (data.ambiguous && data.clarification) {
+        renderNlpClarification(data.clarification);
+        return;
+    }
+
+    clearNlpClarification();
+
+    const affectedIndices = new Set();
+    const opSummaries = [];
+    let unmatchedOpsCount = 0;
+    let emptySettingsCount = 0;
+    const ops = Array.isArray(data.operations) ? data.operations : [];
+
+    if (ops.length > 0) {
+        ops.forEach((op) => {
+            if (!op || typeof op !== "object") return;
+            const delta = (op.settings && typeof op.settings === "object") ? op.settings : {};
+            const indices = Array.isArray(op.target_indices)
+                ? op.target_indices.map((v) => parseInt(v, 10)).filter((v) => !isNaN(v) && v >= 0 && v < fileEntries.length)
+                : [];
+            if (indices.length === 0) {
+                unmatchedOpsCount++;
+                return;
+            }
+            if (Object.keys(delta).length === 0) {
+                emptySettingsCount++;
+                return;
+            }
+            let opApplied = false;
+            indices.forEach((idx) => {
+                if (applySparseSettingsToEntry(fileEntries[idx], delta)) {
+                    affectedIndices.add(idx);
+                    opApplied = true;
+                }
+            });
+            if (opApplied) {
+                const targetsLabel = indices.map((i) => `#${i + 1}`).join(",");
+                opSummaries.push(`${targetsLabel} ${formatNlpDeltaSummary(delta)}`.trim());
+            } else {
+                emptySettingsCount++;
+            }
+        });
+
+        if (affectedIndices.size === 0) {
+            const errText = unmatchedOpsCount > 0
+                ? "[NLP v2] Eşleşen hedef dosya bulunamadı"
+                : "[NLP v2] Uygulanacak ayar değişikliği bulunamadı";
+            const activeEntry = getActiveEntry();
+            if (activeEntry) {
+                activeEntry.settings.nlpStatusText = errText;
+                activeEntry.settings.nlpStatusError = true;
+            }
+            showNlpStatusBadge(errText, true);
+            return;
+        }
+    } else if (fileEntries.length > 0) {
+        const safeIdx = Math.max(0, Math.min(fileEntries.length - 1, fallbackActiveIndex));
+        applySparseSettingsToEntry(fileEntries[safeIdx], data);
+        affectedIndices.add(safeIdx);
+        opSummaries.push(`#${safeIdx + 1} ${formatNlpDeltaSummary(data)}`);
+    }
+
+    const activeWasAffected = affectedIndices.has(activeFileIndex);
+    const partialNote = unmatchedOpsCount > 0 ? ` (${unmatchedOpsCount} hedef eşleşmedi)` : "";
+    const statusText = ops.length > 0
+        ? `[NLP v2] ${opSummaries.length} işlem uygulandı: ${opSummaries.join(" · ")}${partialNote}`
+        : `[NLP v2] ${opSummaries[0] || formatNlpDeltaSummary(data)}`;
+
+    const activeEntry = getActiveEntry();
+    if (activeEntry) {
+        activeEntry.settings.nlpStatusText = statusText;
+        activeEntry.settings.nlpStatusError = false;
+    }
+
+    if (activeWasAffected || ops.length === 0) {
+        loadActiveEntrySettings();
+        renderFileChips();
+        updateSelectionSummary();
+        schedulePreview();
+    } else {
+        renderFileChips();
+        updateSelectionSummary();
+        showNlpStatusBadge(statusText, false);
+    }
+}
+
+function applyNlpParsedConfig(data) {
+    applyNlpResponse(data, activeFileIndex);
 }
 
 async function submitNlpPrompt(rawPrompt) {
     const promptText = String(rawPrompt !== undefined ? rawPrompt : (nlpCommandInput ? nlpCommandInput.value : "")).trim();
+    saveActiveEntrySettings();
     const targetEntry = getActiveEntry();
+    const sentActiveIndex = fileEntries.length > 0 ? activeFileIndex : 0;
+
     if (!promptText) {
-        if (nlpStatusBadge) {
-            nlpStatusBadge.classList.add("error");
-            nlpStatusBadge.textContent = "Lütfen bir baskı komutu yazın.";
-            nlpStatusBadge.style.display = "block";
-        }
+        showNlpStatusBadge("Lütfen bir baskı komutu yazın.", true);
         saveActiveEntrySettings();
         return;
     }
+
+    clearNlpClarification();
 
     if (btnNlpApply) {
         btnNlpApply.disabled = true;
@@ -1174,10 +1483,17 @@ async function submitNlpPrompt(rawPrompt) {
     }
 
     try {
+        const reqBody = {
+            prompt: promptText,
+            job_id: null,
+            active_index: sentActiveIndex,
+            files: buildNlpFilesPayload()
+        };
+
         const res = await fetch("/api/smart/nlp-parse", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: promptText })
+            body: JSON.stringify(reqBody)
         });
 
         if (!res.ok) {
@@ -1186,14 +1502,10 @@ async function submitNlpPrompt(rawPrompt) {
         }
 
         const parsed = await res.json();
-        if (getActiveEntry() === targetEntry) {
-            applyNlpParsedConfig(parsed);
-        }
+        applyNlpResponse(parsed, sentActiveIndex);
     } catch (err) {
-        if (getActiveEntry() === targetEntry && nlpStatusBadge) {
-            nlpStatusBadge.classList.add("error");
-            nlpStatusBadge.textContent = `Komut hatası: ${err.message}`;
-            nlpStatusBadge.style.display = "block";
+        if (getActiveEntry() === targetEntry) {
+            showNlpStatusBadge(`Komut hatası: ${err.message}`, true);
             saveActiveEntrySettings();
         }
     } finally {
@@ -1282,6 +1594,7 @@ function resetStationForm(clearBundle = true) {
     syncPageRangeQuickBar(false);
 
     if (nlpCommandInput) nlpCommandInput.value = "";
+    clearNlpClarification();
     if (nlpStatusBadge) {
         nlpStatusBadge.style.display = "none";
         nlpStatusBadge.textContent = "";

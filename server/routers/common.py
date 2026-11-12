@@ -71,9 +71,19 @@ class BatchPrintRequest(BaseModel):
     printer: str = "auto"
 
 
+class NlpFileContextItem(BaseModel):
+    index: int
+    id: str | None = None
+    filename: str
+    is_image: bool | None = None
+    current_settings: dict[str, Any] | None = None
+
+
 class NlpParseRequest(BaseModel):
     prompt: str
     job_id: str | None = None
+    active_index: int | None = None
+    files: list[NlpFileContextItem] | None = Field(default=None, max_length=100)
 
 
 class JobSettingsUpdateRequest(BaseModel):

@@ -342,6 +342,29 @@ header {
     box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35);
 }
 
+.file-chip.clarify-highlight {
+    background: rgba(255, 85, 0, 0.14);
+    border-color: #FF5500;
+    box-shadow: 0 0 0 1px #FF5500;
+}
+
+.file-chip.clarify-highlight .file-chip-index {
+    color: #FF5500;
+    border-color: #FF5500;
+}
+
+.file-chip-index {
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.08rem 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-grid);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
 .file-chip-main {
     display: flex;
     flex-direction: column;
@@ -807,6 +830,83 @@ header {
     background: var(--color-danger-dim);
     border-color: var(--color-danger);
     color: var(--color-danger);
+}
+
+.nlp-clarification-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: #111317;
+    border: 1px solid #FF5500;
+}
+
+.nlp-clarification-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.nlp-clarification-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.35;
+}
+
+.nlp-clarification-tag {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.14rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(255, 85, 0, 0.16);
+    border: 1px solid #FF5500;
+    color: #FF5500;
+    flex-shrink: 0;
+}
+
+.nlp-clarification-cancel {
+    background: transparent;
+    border: 1px solid #242832;
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    padding: 0.25rem 0.55rem;
+    font-size: 0.72rem;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.nlp-clarification-candidates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.nlp-clarification-btn {
+    min-height: 40px;
+    padding: 0.4rem 0.75rem;
+    border-radius: var(--radius-md);
+    border: 1px solid #FF5500;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.nlp-clarification-btn:hover,
+.nlp-clarification-btn:active {
+    background: #FF5500;
+    color: #0A0B0D;
 }
 
 /* CamScanner Panel & Toolbar */

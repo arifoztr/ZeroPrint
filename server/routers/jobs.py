@@ -1150,8 +1150,8 @@ async def update_kiosk_job_settings_route(
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    # If a natural language prompt is included, parse it as base settings
-    nlp_parsed: dict[str, Any] = {}
+    # If a natural language prompt is included, parse it with job context and apply sparse delta
+    nlp_delta: dict[str, Any] = {}
     if body.prompt is not None and body.prompt.strip():
         from core.nlp_parser import parse_print_command_async
 
@@ -1161,33 +1161,72 @@ async def update_kiosk_job_settings_route(
                 status_code=400,
                 detail="Komut metni çok uzun (maksimum 500 karakter).",
             )
-        nlp_parsed = await parse_print_command_async(clean_prompt)
+        job_file_type = (getattr(job, "file_type", "") or "").lower()
+        is_image = job_file_type in {
+            "png",
+            "jpg",
+            "jpeg",
+            "webp",
+        } or job.filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+        file_ctx = [
+            {
+                "index": 0,
+                "id": getattr(job, "job_id", job_id),
+                "filename": job.filename,
+                "is_image": is_image,
+                "current_settings": {
+                    "copies": job.copies,
+                    "color": job.color,
+                    "duplex": getattr(job, "duplex", True),
+                    "page_range": getattr(job, "page_range", "all"),
+                    "orientation": getattr(job, "orientation", "auto"),
+                    "paper_size": getattr(job, "paper_size", "A4"),
+                    "nup": getattr(job, "nup", 1),
+                },
+            }
+        ]
+        nlp_parsed = await parse_print_command_async(
+            clean_prompt,
+            files=file_ctx,
+            active_index=0,
+        )
+        ops = nlp_parsed.get("operations") or []
+        if (
+            ops
+            and isinstance(ops[0], dict)
+            and isinstance(ops[0].get("settings"), dict)
+        ):
+            nlp_delta = ops[0]["settings"]
+        elif nlp_parsed.get("ambiguous") and isinstance(
+            nlp_parsed.get("clarification"), dict
+        ):
+            nlp_delta = nlp_parsed["clarification"].get("pending_settings") or {}
 
     new_copies = (
-        body.copies if body.copies is not None else nlp_parsed.get("copies", job.copies)
+        body.copies if body.copies is not None else nlp_delta.get("copies", job.copies)
     )
     if new_copies < 1 or new_copies > 99:
         raise HTTPException(status_code=400, detail="Copies must be between 1 and 99")
 
     new_color = (
-        body.color if body.color is not None else nlp_parsed.get("color", job.color)
+        body.color if body.color is not None else nlp_delta.get("color", job.color)
     )
     new_duplex = (
         body.duplex
         if body.duplex is not None
-        else nlp_parsed.get("duplex", getattr(job, "duplex", True))
+        else nlp_delta.get("duplex", getattr(job, "duplex", True))
     )
     new_page_range = (
         body.page_range
         if body.page_range is not None
-        else nlp_parsed.get("page_range", getattr(job, "page_range", "all"))
+        else nlp_delta.get("page_range", getattr(job, "page_range", "all"))
     )
     new_page_range = (new_page_range or "all").strip()
 
     raw_orientation = (
         body.orientation
         if body.orientation is not None
-        else nlp_parsed.get("orientation", getattr(job, "orientation", "auto"))
+        else nlp_delta.get("orientation", getattr(job, "orientation", "auto"))
     )
     new_orientation = (raw_orientation or "auto").strip().lower()
     if new_orientation not in {"auto", "portrait", "landscape"}:
@@ -1199,7 +1238,7 @@ async def update_kiosk_job_settings_route(
     raw_paper_size = (
         body.paper_size
         if body.paper_size is not None
-        else getattr(job, "paper_size", "A4")
+        else nlp_delta.get("paper_size", getattr(job, "paper_size", "A4"))
     )
     new_paper_size = (raw_paper_size or "A4").strip().upper()
     if new_paper_size not in {"A4", "A3"}:
@@ -1208,7 +1247,11 @@ async def update_kiosk_job_settings_route(
             detail=f"Unsupported paper_size: {raw_paper_size}",
         )
 
-    raw_nup = body.nup if body.nup is not None else getattr(job, "nup", 1)
+    raw_nup = (
+        body.nup
+        if body.nup is not None
+        else nlp_delta.get("nup", getattr(job, "nup", 1))
+    )
     try:
         new_nup = int(raw_nup)
     except (ValueError, TypeError):

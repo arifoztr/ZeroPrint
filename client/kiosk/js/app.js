@@ -121,6 +121,8 @@ const btnRefillAll = document.getElementById("btnRefillAll");
 // Operator NLP Command Console & Auto-Pilot Elements
 const nlpTargetJobSelect = document.getElementById("nlp-target-job-select");
 const nlpCommandInput = document.getElementById("nlp-command-input");
+const nlpClarificationBox = document.getElementById("nlp-clarification-box");
+let kioskClarifyCandidateJobIds = new Set();
 const btnNlpApply = document.getElementById("btn-nlp-apply");
 const nlpStatusBadge = document.getElementById("nlp-status-badge");
 const nlpEngineBadge = document.getElementById("nlp-engine-badge");
@@ -1007,7 +1009,7 @@ function renderBundleCard(group) {
         if (job.page_range && job.page_range !== "all") extraBadges.push(`<span class="bundle-file-badge">${escapeHtml(job.page_range)}</span>`);
 
         return `
-            <div class="bundle-file-row" id="job-${safeJobId}" data-job-id="${safeJobId}">
+            <div class="bundle-file-row ${kioskClarifyCandidateJobIds.has(String(job.job_id)) ? "clarify-highlight" : ""}" id="job-${safeJobId}" data-job-id="${safeJobId}">
                 <div class="bundle-file-info">
                     <span class="bundle-file-index">${idx + 1}.</span>
                     <span class="bundle-file-name" title="${safeFilename}">${safeFilename}</span>
@@ -1107,7 +1109,7 @@ function renderBundleCard(group) {
 function renderSingleJobRow(job) {
     const isNlpTargeted = selectedNlpJobId !== "AUTO" && String(selectedNlpJobId) === String(job.job_id);
     const row = document.createElement("div");
-    row.className = `spool-row job-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
+    row.className = `spool-row job-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""} ${kioskClarifyCandidateJobIds.has(String(job.job_id)) ? "clarify-highlight" : ""}`.trim();
     row.id = `job-${escapeHtml(job.job_id)}`;
     row.setAttribute("data-job-id", job.job_id);
     row.setAttribute("draggable", "true");
@@ -1537,6 +1539,322 @@ async function checkAutopilotStatus() {
     }
 }
 
+function isKioskJobImage(job) {
+    if (!job) return false;
+    const ft = String(job.file_type || "").toLowerCase();
+    if (["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"].includes(ft)) return true;
+    const fn = String(job.filename || "").toLowerCase();
+    return /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(fn);
+}
+
+function buildKioskNlpFilesPayload(jobsList) {
+    if (!Array.isArray(jobsList) || jobsList.length === 0) return [];
+    return jobsList.map((job, idx) => ({
+        index: idx,
+        id: String(job.job_id),
+        filename: job.filename || `belge_${idx + 1}.pdf`,
+        is_image: isKioskJobImage(job),
+        current_settings: {
+            copies: Math.max(1, parseInt(job.copies ?? 1, 10) || 1),
+            color: Boolean(job.color),
+            duplex: job.duplex !== undefined ? Boolean(job.duplex) : true,
+            page_range: String(job.page_range || "all").trim() || "all",
+            orientation: String(job.orientation || "auto").toLowerCase(),
+            paper_size: String(job.paper_size || "A4").toUpperCase() === "A3" ? "A3" : "A4",
+            nup: [1, 2, 4].includes(parseInt(job.nup ?? 1, 10)) ? parseInt(job.nup, 10) : 1,
+            rotation: parseInt(job.rotation ?? 0, 10) || 0,
+            image_filter: String(job.image_filter || "original")
+        }
+    }));
+}
+
+function applyKioskClarifyHighlights() {
+    document.querySelectorAll(".job-row[data-job-id], .bundle-file-row[data-job-id]").forEach((el) => {
+        const jId = el.getAttribute("data-job-id");
+        el.classList.toggle("clarify-highlight", Boolean(jId && kioskClarifyCandidateJobIds.has(String(jId))));
+    });
+}
+
+function clearKioskNlpClarification() {
+    kioskClarifyCandidateJobIds.clear();
+    if (nlpClarificationBox) {
+        nlpClarificationBox.style.display = "none";
+        nlpClarificationBox.innerHTML = "";
+    }
+    applyKioskClarifyHighlights();
+}
+
+function formatKioskDeltaSummary(delta) {
+    if (!delta || typeof delta !== "object") return "Güncellendi";
+    const parts = [];
+    if (typeof delta.copies === "number" && !isNaN(delta.copies)) {
+        parts.push(`${Math.max(1, Math.min(99, Math.round(delta.copies)))} kopya`);
+    }
+    if (typeof delta.color === "boolean") {
+        parts.push(delta.color ? "Renkli" : "S/B");
+    }
+    if (typeof delta.duplex === "boolean") {
+        parts.push(delta.duplex ? "Arkalı Önlü" : "Tek Yüz");
+    }
+    if (typeof delta.paper_size === "string" && delta.paper_size.trim()) {
+        parts.push(delta.paper_size.trim().toUpperCase());
+    }
+    if (delta.nup !== undefined && delta.nup !== null) {
+        const n = parseInt(delta.nup, 10);
+        if (n === 1 || n === 2 || n === 4) parts.push(`${n}-up`);
+    }
+    if (typeof delta.page_range === "string" && delta.page_range.trim()) {
+        const r = delta.page_range.trim().toLowerCase();
+        if (r === "all") parts.push("Tümü");
+        else if (r === "odd") parts.push("Tek Sayfalar");
+        else if (r === "even") parts.push("Çift Sayfalar");
+        else parts.push(`Sayfa: ${delta.page_range.trim()}`);
+    }
+    if (typeof delta.orientation === "string" && delta.orientation.trim()) {
+        const o = delta.orientation.trim().toLowerCase();
+        if (o === "portrait") parts.push("Dikey");
+        else if (o === "landscape") parts.push("Yatay");
+        else if (o === "auto") parts.push("Otomatik");
+    }
+    return parts.length > 0 ? parts.join(" · ") : "Güncellendi";
+}
+
+function buildKioskPatchPayload(settingsObj) {
+    const payload = {};
+    if (!settingsObj || typeof settingsObj !== "object") return payload;
+    if (typeof settingsObj.copies === "number" && !isNaN(settingsObj.copies)) {
+        payload.copies = Math.max(1, Math.min(99, Math.round(settingsObj.copies)));
+    }
+    if (typeof settingsObj.color === "boolean") {
+        payload.color = settingsObj.color;
+    }
+    if (typeof settingsObj.duplex === "boolean") {
+        payload.duplex = settingsObj.duplex;
+    }
+    if (typeof settingsObj.page_range === "string" && settingsObj.page_range.trim()) {
+        payload.page_range = settingsObj.page_range.trim();
+    }
+    if (typeof settingsObj.orientation === "string" && settingsObj.orientation.trim()) {
+        const orient = settingsObj.orientation.trim().toLowerCase();
+        if (orient === "auto" || orient === "portrait" || orient === "landscape") {
+            payload.orientation = orient;
+        }
+    }
+    if (typeof settingsObj.paper_size === "string" && settingsObj.paper_size.trim()) {
+        const ps = settingsObj.paper_size.trim().toUpperCase();
+        if (ps === "A3" || ps === "A4") {
+            payload.paper_size = ps;
+        }
+    }
+    if (settingsObj.nup !== undefined && settingsObj.nup !== null) {
+        const n = parseInt(settingsObj.nup, 10);
+        if (n === 1 || n === 2 || n === 4) {
+            payload.nup = n;
+        }
+    }
+    return payload;
+}
+
+async function patchKioskJobSettings(job, patchPayload, kioskToken) {
+    const patchRes = await fetch(`/api/kiosk/jobs/${encodeURIComponent(job.job_id)}/settings`, {
+        method: "PATCH",
+        headers: {
+            "Content-Type": "application/json",
+            "X-Kiosk-Token": kioskToken
+        },
+        body: JSON.stringify(patchPayload)
+    });
+    if (!patchRes.ok) {
+        const errPatch = await patchRes.json().catch(() => ({}));
+        throw new Error(errPatch.detail || `İş ayarları güncellenemedi (${patchRes.status})`);
+    }
+    return patchRes.json().catch(() => ({}));
+}
+
+async function printKioskSingleJob(job, targetPrinter, kioskToken) {
+    markLocallyPrinted(job.job_id);
+    const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(job.job_id)}/print`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-Kiosk-Token": kioskToken
+        },
+        body: JSON.stringify({ printer: targetPrinter, payment_method: getSelectedPaymentMethod() })
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Yazdırma hatası (${res.status})`);
+    }
+    const printData = await res.json().catch(() => ({}));
+    if (Array.isArray(printData.alerts) && printData.alerts.length > 0) {
+        ingestRuntimeAlerts(printData.alerts, true);
+    }
+    sessionPrintedCount++;
+    sessionWipedCount++;
+    updateTelemetryCounters();
+    return printData;
+}
+
+function resolveKioskOperationJobs(op) {
+    const resolved = [];
+    const seen = new Set();
+    const addJob = (job) => {
+        if (job && !seen.has(String(job.job_id))) {
+            seen.add(String(job.job_id));
+            resolved.push(job);
+        }
+    };
+    const hasExplicitIds = Array.isArray(op.target_ids) && op.target_ids.length > 0;
+    const hasExplicitIndices = Array.isArray(op.target_indices) && op.target_indices.length > 0;
+
+    if (hasExplicitIds) {
+        op.target_ids.forEach((tid) => {
+            const found = (cachedJobs || []).find((j) => String(j.job_id) === String(tid));
+            if (found) addJob(found);
+        });
+    }
+    if (hasExplicitIndices) {
+        op.target_indices.forEach((rawIdx) => {
+            const idx = parseInt(rawIdx, 10);
+            if (!isNaN(idx) && idx >= 0 && idx < (cachedJobs || []).length) {
+                addJob(cachedJobs[idx]);
+            }
+        });
+    }
+    if (!hasExplicitIds && !hasExplicitIndices) {
+        const t = op.target;
+        if (t === "all") {
+            (cachedJobs || []).forEach(addJob);
+        } else if (t === "next" || t === "first") {
+            if (cachedJobs && cachedJobs.length > 0) addJob(cachedJobs[0]);
+        } else if (typeof t === "string" && t.startsWith("#")) {
+            const tagUpper = t.toUpperCase();
+            (cachedJobs || []).filter((j) => String(j.tag || "").toUpperCase() === tagUpper).forEach(addJob);
+        } else if (t === "job_id" && selectedNlpJobId && selectedNlpJobId !== "AUTO") {
+            const found = (cachedJobs || []).find((j) => String(j.job_id) === String(selectedNlpJobId));
+            if (found) addJob(found);
+        }
+    }
+    return resolved;
+}
+
+function renderKioskNlpClarification(clarification, parsed, kioskToken, targetPrinter) {
+    clearKioskNlpClarification();
+    if (!clarification || typeof clarification !== "object") return;
+
+    const candidates = Array.isArray(clarification.candidates) ? clarification.candidates : [];
+    candidates.forEach((cand) => {
+        let matchedJob = null;
+        if (cand.id) {
+            matchedJob = (cachedJobs || []).find((j) => String(j.job_id) === String(cand.id));
+        }
+        if (!matchedJob && typeof cand.index === "number" && cand.index >= 0 && cand.index < (cachedJobs || []).length) {
+            matchedJob = cachedJobs[cand.index];
+        }
+        if (matchedJob) {
+            kioskClarifyCandidateJobIds.add(String(matchedJob.job_id));
+        }
+    });
+    applyKioskClarifyHighlights();
+
+    if (!nlpClarificationBox) return;
+    const messageText = clarification.message || "Birden fazla iş eşleşti. Hangisini kastettiniz?";
+
+    const header = document.createElement("div");
+    header.className = "nlp-clarification-header";
+    header.innerHTML = `
+        <div class="nlp-clarification-title">
+            <span class="nlp-clarification-tag">[SECIM]</span>
+            <span>${escapeHtml(messageText)}</span>
+        </div>
+        <button type="button" class="nlp-clarification-cancel">İptal</button>
+    `;
+    const cancelBtn = header.querySelector(".nlp-clarification-cancel");
+    if (cancelBtn) {
+        cancelBtn.addEventListener("click", () => {
+            clearKioskNlpClarification();
+            if (nlpStatusBadge) {
+                nlpStatusBadge.style.display = "none";
+                nlpStatusBadge.textContent = "";
+            }
+        });
+    }
+
+    const candRow = document.createElement("div");
+    candRow.className = "nlp-clarification-candidates";
+    candidates.forEach((cand, listIdx) => {
+        let targetJob = null;
+        if (cand.id) {
+            targetJob = (cachedJobs || []).find((j) => String(j.job_id) === String(cand.id));
+        }
+        const candIdx = typeof cand.index === "number" ? cand.index : listIdx;
+        if (!targetJob && candIdx >= 0 && candIdx < (cachedJobs || []).length) {
+            targetJob = cachedJobs[candIdx];
+        }
+        if (!targetJob) return;
+
+        const tagPrefix = targetJob.tag ? `${targetJob.tag} · ` : "";
+        const candName = cand.filename || targetJob.filename || `İş ${candIdx + 1}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "nlp-clarification-btn";
+        btn.textContent = `[${candIdx + 1}] ${tagPrefix}${candName}`;
+        btn.addEventListener("click", async () => {
+            clearKioskNlpClarification();
+            try {
+                const pendingAction = clarification.pending_action || parsed.action || "set_settings";
+                if (pendingAction === "print_job") {
+                    const printData = await printKioskSingleJob(targetJob, targetPrinter, kioskToken);
+                    await fetchJobs();
+                    await fetchAccountingReport();
+                    await fetchSupplies();
+                    await fetchPrinters();
+                    const msg = formatRoutingToast(targetJob.tag || candName, printData, "yazıcıya gönderildi");
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = `[NLP v2] ${msg}`;
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast(msg, "success");
+                } else {
+                    const pendingSettings = (clarification.pending_settings && typeof clarification.pending_settings === "object")
+                        ? clarification.pending_settings
+                        : parsed;
+                    const patchPayload = buildKioskPatchPayload(pendingSettings);
+                    await patchKioskJobSettings(targetJob, patchPayload, kioskToken);
+                    await fetchJobs();
+                    await fetchAccountingReport();
+                    const summaryText = `${targetJob.tag || "#---"} (${candName}): ${formatKioskDeltaSummary(pendingSettings)}`;
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = `[NLP v2] Uygulandı: ${summaryText}`;
+                        nlpStatusBadge.className = "kiosk-nlp-status visible";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast(`Ayarlar güncellendi: ${summaryText}`, "success");
+                }
+            } catch (err) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = `Komut hatası: ${err.message || "Bilinmeyen hata"}`;
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast(`NLP Komut Hatası: ${err.message}`, "error");
+            }
+        });
+        candRow.appendChild(btn);
+    });
+
+    nlpClarificationBox.innerHTML = "";
+    nlpClarificationBox.appendChild(header);
+    nlpClarificationBox.appendChild(candRow);
+    nlpClarificationBox.style.display = "flex";
+    if (nlpStatusBadge) {
+        nlpStatusBadge.textContent = "[NLP v2] Hedef iş seçimi bekleniyor";
+        nlpStatusBadge.className = "kiosk-nlp-status visible";
+        nlpStatusBadge.style.display = "block";
+    }
+}
+
 function formatKioskNlpSummary(parsed, targetTag) {
     const copiesNum = Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1);
     const colorLabel = parsed.color ? "Renkli" : "S/B";
@@ -1554,7 +1872,13 @@ function formatKioskNlpSummary(parsed, targetTag) {
 
     const srcLabel = parsed.source === "ollama" ? "Ollama LLM" : "Kural Motoru";
     const tagPrefix = targetTag ? `Hedef: ${targetTag} • ` : "";
-    return `${tagPrefix}${copiesNum} Kopya • ${colorLabel} • ${duplexLabel} • Sayfa: ${rangeLabel} • ${orientLabel} (${srcLabel})`;
+    const paperSize = String(parsed.paper_size || "A4").toUpperCase();
+    const nupVal = parseInt(parsed.nup ?? 1, 10) || 1;
+    const extraParts = [];
+    if (paperSize === "A3") extraParts.push("A3");
+    if (nupVal > 1) extraParts.push(`${nupVal}-up`);
+    const extraStr = extraParts.length > 0 ? ` · ${extraParts.join(" · ")}` : "";
+    return `${tagPrefix}${copiesNum} Kopya · ${colorLabel} · ${duplexLabel} · Sayfa: ${rangeLabel} · ${orientLabel}${extraStr} (${srcLabel})`;
 }
 
 async function submitKioskNlpCommand(rawPrompt) {
@@ -1569,7 +1893,17 @@ async function submitKioskNlpCommand(rawPrompt) {
         return;
     }
 
+    clearKioskNlpClarification();
     let targetJob = null;
+    let activeIndex = 0;
+    let reqJobId = null;
+    if (selectedNlpJobId && selectedNlpJobId !== "AUTO") {
+        const foundIdx = (cachedJobs || []).findIndex(j => String(j.job_id) === String(selectedNlpJobId));
+        if (foundIdx >= 0) {
+            activeIndex = foundIdx;
+            reqJobId = String(cachedJobs[foundIdx].job_id);
+        }
+    }
     if (selectedNlpJobId && selectedNlpJobId !== "AUTO") {
         targetJob = cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId));
     }
@@ -1587,7 +1921,7 @@ async function submitKioskNlpCommand(rawPrompt) {
         const parseRes = await fetch("/api/smart/nlp-parse", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: promptText })
+            body: JSON.stringify({ prompt: promptText, job_id: reqJobId, active_index: activeIndex, files: buildKioskNlpFilesPayload(cachedJobs) })
         });
 
         if (!parseRes.ok) {
@@ -1598,10 +1932,18 @@ async function submitKioskNlpCommand(rawPrompt) {
         const parsed = await parseRes.json();
 
         if (nlpEngineBadge) {
-            nlpEngineBadge.textContent = "✨ Hızlı Komut";
+            nlpEngineBadge.textContent = "[NLP v2]";
         }
 
         const kioskToken = currentToken || localStorage.getItem("zeroprint_kiosk_token") || "kiosk-operator";
+
+        const rawPrinter = (queuePrinterSelect && queuePrinterSelect.value) || (printerSelect && printerSelect.value) || selectedPrinter || "auto";
+        const targetPrinter = normalizePrinterValue(rawPrinter);
+
+        if (parsed.ambiguous && parsed.clarification) {
+            renderKioskNlpClarification(parsed.clarification, parsed, kioskToken, targetPrinter);
+            return;
+        }
 
         // Resolve NLP action (start_autopilot, stop_autopilot, print_job, set_settings)
         let action = parsed.action;
@@ -1693,6 +2035,117 @@ async function submitKioskNlpCommand(rawPrompt) {
         // =============================================================
         // ACTION 3: PRINT QUEUE JOB(S)
         // =============================================================
+        const ops = Array.isArray(parsed.operations) ? parsed.operations : [];
+        if (ops.length > 0) {
+            if (!cachedJobs || cachedJobs.length === 0) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = "[NLP v2] Kuyrukta uygulanacak iş yok";
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast("Kuyrukta uygulanacak iş yok", "info");
+                return;
+            }
+
+            let updatedSettingsCount = 0;
+            let printedJobsCount = 0;
+            let unmatchedOpsCount = 0;
+            let emptySettingsCount = 0;
+            const opLogs = [];
+
+            for (const op of ops) {
+                if (!op || typeof op !== "object") continue;
+                const opAction = op.action || action || "set_settings";
+
+                if (opAction === "print_job") {
+                    const hasExplicitIds = Array.isArray(op.target_ids) && op.target_ids.length > 0;
+                    const hasExplicitIdx = Array.isArray(op.target_indices) && op.target_indices.length > 0;
+                    if (op.target === "all" && !hasExplicitIds && !hasExplicitIdx) {
+                        const batchRes = await fetch("/api/kiosk/jobs/print-batch", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-Kiosk-Token": kioskToken
+                            },
+                            body: JSON.stringify({ target: "all", printer: targetPrinter })
+                        });
+                        if (!batchRes.ok) {
+                            const errData = await batchRes.json().catch(() => ({}));
+                            throw new Error(errData.detail || `Toplu yazdırma hatası (${batchRes.status})`);
+                        }
+                        const batchData = await batchRes.json();
+                        const sc = batchData.printed_count || 0;
+                        sessionPrintedCount += sc;
+                        sessionWipedCount += sc;
+                        updateTelemetryCounters();
+                        printedJobsCount += sc;
+                        opLogs.push(`Tüm kuyruk yazdırıldı (${sc} iş)`);
+                    } else {
+                        const targets = resolveKioskOperationJobs(op);
+                        if (targets.length === 0) {
+                            unmatchedOpsCount++;
+                            continue;
+                        }
+                        for (const j of targets) {
+                            await printKioskSingleJob(j, targetPrinter, kioskToken);
+                            printedJobsCount++;
+                            opLogs.push(`${j.tag || j.filename} yazdırıldı`);
+                        }
+                    }
+                } else {
+                    const targets = resolveKioskOperationJobs(op);
+                    if (targets.length === 0) {
+                        unmatchedOpsCount++;
+                        continue;
+                    }
+                    const delta = (op.settings && typeof op.settings === "object") ? op.settings : {};
+                    const patchPayload = buildKioskPatchPayload(delta);
+                    if (Object.keys(patchPayload).length === 0) {
+                        emptySettingsCount++;
+                        continue;
+                    }
+                    for (const j of targets) {
+                        await patchKioskJobSettings(j, patchPayload, kioskToken);
+                        updatedSettingsCount++;
+                    }
+                    const targetLabels = targets.map((j) => j.tag || j.filename).join(",");
+                    opLogs.push(`${targetLabels}: ${formatKioskDeltaSummary(delta)}`);
+                }
+            }
+
+            if (updatedSettingsCount === 0 && printedJobsCount === 0) {
+                const errMsg = unmatchedOpsCount > 0
+                    ? "[NLP v2] Eşleşen hedef iş bulunamadı"
+                    : "[NLP v2] Uygulanacak ayar değişikliği bulunamadı";
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = errMsg;
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast(errMsg, "error");
+                return;
+            }
+
+            await fetchJobs();
+            await fetchAccountingReport();
+            if (printedJobsCount > 0) {
+                await fetchSupplies();
+                await fetchPrinters();
+            }
+
+            const partialNote = unmatchedOpsCount > 0 ? ` (${unmatchedOpsCount} hedef eşleşmedi)` : "";
+            const statusMsg = opLogs.length > 0
+                ? `[NLP v2] ${opLogs.join(" · ")}${partialNote}`
+                : `[NLP v2] ${updatedSettingsCount} iş güncellendi, ${printedJobsCount} iş yazdırıldı${partialNote}`;
+            if (nlpStatusBadge) {
+                nlpStatusBadge.textContent = statusMsg;
+                nlpStatusBadge.className = "kiosk-nlp-status visible";
+                nlpStatusBadge.style.display = "block";
+            }
+            showToast(statusMsg, "success");
+            return;
+        }
+
         if (action === "print_job") {
             const rawPrinter = (queuePrinterSelect && queuePrinterSelect.value) || (printerSelect && printerSelect.value) || selectedPrinter || "auto";
             const targetPrinter = normalizePrinterValue(rawPrinter);
@@ -1733,6 +2186,35 @@ async function submitKioskNlpCommand(rawPrompt) {
                     nlpStatusBadge.style.display = "block";
                 }
                 showToast(`Tüm kuyruk yazdırıldı (${successCount} iş)`, "success");
+                return;
+            }
+
+            if (typeof parsed.target === "string" && parsed.target.startsWith("#")) {
+                const tagUpper = parsed.target.toUpperCase();
+                const tagMatches = (cachedJobs || []).filter((j) => String(j.tag || "").toUpperCase() === tagUpper);
+                if (tagMatches.length === 0) {
+                    if (nlpStatusBadge) {
+                        nlpStatusBadge.textContent = `${parsed.target} etiketli iş bulunamadı`;
+                        nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                        nlpStatusBadge.style.display = "block";
+                    }
+                    showToast(`${parsed.target} bulunamadı`, "error");
+                    return;
+                }
+                for (const j of tagMatches) {
+                    await printKioskSingleJob(j, targetPrinter, kioskToken);
+                }
+                await fetchJobs();
+                await fetchAccountingReport();
+                await fetchSupplies();
+                await fetchPrinters();
+                const msg = `${parsed.target} yazıcıya gönderildi (${tagMatches.length} iş)`;
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = msg;
+                    nlpStatusBadge.className = "kiosk-nlp-status visible";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast(msg, "success");
                 return;
             }
 
@@ -1783,7 +2265,7 @@ async function submitKioskNlpCommand(rawPrompt) {
 
             if (parsed.target === "job_id") {
                 const targetId = parsed.job_id || parsed.target_job_id || selectedNlpJobId;
-                const target = (cachedJobs || []).find(j => String(j.job_id) === String(targetId)) || (cachedJobs && cachedJobs[0]);
+                const target = (cachedJobs || []).find(j => String(j.job_id) === String(targetId));
                 if (!target) {
                     if (nlpStatusBadge) {
                         nlpStatusBadge.textContent = "Hedef iş bulunamadı";
@@ -1838,8 +2320,17 @@ async function submitKioskNlpCommand(rawPrompt) {
                 return;
             }
             const target = (selectedNlpJobId && selectedNlpJobId !== "AUTO")
-                ? (cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId)) || cachedJobs[0])
-                : cachedJobs[0];
+                ? cachedJobs.find(j => String(j.job_id) === String(selectedNlpJobId))
+                : null;
+            if (!target) {
+                if (nlpStatusBadge) {
+                    nlpStatusBadge.textContent = "[NLP v2] Eşleşen hedef iş bulunamadı";
+                    nlpStatusBadge.className = "kiosk-nlp-status visible error";
+                    nlpStatusBadge.style.display = "block";
+                }
+                showToast("Eşleşen hedef iş bulunamadı", "error");
+                return;
+            }
             markLocallyPrinted(target.job_id);
             const res = await fetch(`/api/kiosk/jobs/${encodeURIComponent(target.job_id)}/print`, {
                 method: "POST",
@@ -1895,6 +2386,13 @@ async function submitKioskNlpCommand(rawPrompt) {
             page_range: String(parsed.page_range || "all").trim(),
             orientation: String(parsed.orientation || "portrait").toLowerCase()
         };
+
+        if (typeof parsed.paper_size === "string" && (parsed.paper_size.toUpperCase() === "A3" || parsed.paper_size.toUpperCase() === "A4")) {
+            patchPayload.paper_size = parsed.paper_size.toUpperCase();
+        }
+        if (parsed.nup !== undefined && [1, 2, 4].includes(parseInt(parsed.nup, 10))) {
+            patchPayload.nup = parseInt(parsed.nup, 10);
+        }
 
         const patchRes = await fetch(`/api/kiosk/jobs/${encodeURIComponent(targetJob.job_id)}/settings`, {
             method: "PATCH",
