@@ -3,417 +3,390 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ZeroPrint — Baskı &amp; Kasa Paneli</title>
+    <title>ZeroPrint — Kasa ve Baskı Paneli</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
-    <style>
-        /* Spool Table Grid Alignment and Anti-Overlap Protection */
-        .spool-table-header,
-        .spool-row {
-            grid-template-columns: 48px 76px 1fr 100px 115px auto;
-            gap: 0.85rem;
-            min-width: 960px;
-        }
-        .spool-price-cell {
-            white-space: nowrap;
-            min-width: 0;
-        }
-        .spool-actions-cell {
-            min-width: 0;
-            flex-wrap: nowrap;
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=20261112b">
 </head>
 <body>
-    <!-- TOP TELEMETRY BAR -->
-    <header class="telemetry-bar">
-        <div class="telemetry-group left">
-            <div class="telemetry-cell brand-cell">
-                <div class="sys-mark">ZP</div>
-                <div class="sys-title-block">
-                    <h1 class="sys-title">ZeroPrint</h1>
-                    <span class="sys-subtitle">Kasa &amp; Baskı Paneli</span>
+    <div class="app-shell">
+        <!-- SOL MENÜ (216px) -->
+        <aside class="sidebar" aria-label="Ana menü">
+            <div class="sidebar-brand">
+                <div class="brand-logo" aria-hidden="true">ZP</div>
+                <div class="brand-text">
+                    <span class="brand-name">ZeroPrint</span>
+                    <span class="brand-sub">Kasa paneli</span>
                 </div>
             </div>
-            <div class="telemetry-cell conn-cell">
-                <div class="conn-module" id="connBadgeWrap">
-                    <span id="connBadge" class="led-indicator"></span>
-                    <span id="ws-dot" style="display:none;"></span>
-                    <span id="connText">Bağlı</span>
-                    <span id="ws-status" style="display:none;"></span>
-                </div>
-            </div>
-        </div>
 
-        <div class="telemetry-group center">
-            <!-- Mini POS Telemetry Counter -->
-            <div class="telemetry-cell pos-cell" title="Günlük Kasa / Ciro Özeti">
-                <div class="pos-summary-bar">
-                    <span class="pos-badge">Bugünkü Kasa</span>
-                    <span class="pos-revenue-wrap"><b id="posRevenue" class="pos-val highlight">₺0.00</b></span>
-                    <span class="pos-sep">•</span>
-                    <span class="pos-meta-item">S/B: <b id="posMono" class="pos-val">0</b></span>
-                    <span class="pos-sep">•</span>
-                    <span class="pos-meta-item">Renk: <b id="posColor" class="pos-val">0</b></span>
-                </div>
-            </div>
-        </div>
-
-        <div class="telemetry-group right">
-            <!-- Sarf Malzeme & Telemetri Göstergesi -->
-            <div class="telemetry-cell" id="suppliesTelemetryCell" title="Kâğıt &amp; Toner Durumu">
-                <button type="button" id="btnSuppliesModal" class="hw-btn supplies-widget-btn" title="Kâğıt ve Toner Seviyeleri, Yazıcı Uyarıları">
-                    <svg class="svg-icon" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                    <span class="supplies-widget-title">Sarf Malzemesi</span>
-                    <span class="supply-item-chip" id="hdrSupplyPaper" title="Kâğıt Kaseti">Kâğıt <span id="hdrSupplyPaperPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyMono" title="Siyah/Beyaz Toner">S/B <span id="hdrSupplyMonoPct">--%</span></span>
-                    <span class="supply-item-chip" id="hdrSupplyColor" title="Renkli Toner">Renk <span id="hdrSupplyColorPct">--%</span></span>
-                    <span class="supply-alarm-badge" id="hdrSupplyAlarm" style="display: none;">Uyarı</span>
+            <nav class="sidebar-nav">
+                <button type="button" class="nav-item active" data-page="queue" id="nav-queue">
+                    <span class="nav-label">Baskı kuyruğu</span>
+                    <span class="nav-badge" id="sidebarQueueBadge" style="display: none;">0</span>
                 </button>
-            </div>
-
-            <!-- Hardware Printer Selector -->
-            <div class="telemetry-cell printer-cell">
-                <div class="printer-module">
-                    <label for="printerSelect" class="printer-label">Yazıcı:</label>
-                    <select id="printerSelect" class="hw-select">
-                        <option value="">Taranıyor...</option>
-                    </select>
-                    <select id="printer-select" style="display:none;"></select>
-                    <button type="button" id="btnRefreshPrinters" class="hw-btn hw-btn-sm" title="Yazıcı Listesini Yenile">
-                        <svg class="svg-icon" viewBox="0 0 24 24">
-                            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                            <polyline points="21 3 21 9 15 9" />
-                        </svg>
-                        <span class="btn-refresh-text">Yenile</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Audio Alert Switch -->
-            <div class="telemetry-cell sound-cell">
-                <button type="button" id="btnSoundToggle" class="hw-btn sound-toggle active" title="Yeni iş geldiğinde sesli uyarı ver">
-                    Ses: Açık
+                <button type="button" class="nav-item" data-page="history" id="nav-history">
+                    <span class="nav-label">Geçmiş işler</span>
                 </button>
-                <button type="button" id="btn-sound-toggle" style="display:none;"></button>
-            </div>
-
-            <!-- Kasa & Birim Fiyat İşlemleri (Açılır Menü) -->
-            <div class="telemetry-cell settings-cell">
-                <button type="button" id="btnHeaderMenu" class="hw-btn hw-btn-menu" title="Kasa ve Birim Fiyat Ayarları">
-                    <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/></svg>
-                    <span>İşlemler</span>
+                <button type="button" class="nav-item" data-page="reports" id="nav-reports">
+                    <span class="nav-label">Özet ve raporlar</span>
                 </button>
-                <div id="headerMenuDropdown" class="header-menu-dropdown">
-                    <div class="menu-section">
-                        <span class="menu-section-title">Birim Fiyatlar</span>
-                        <div class="price-matrix">
-                            <div class="price-field">
-                                <label for="priceBwInput">S/B (₺):</label>
-                                <input type="number" id="priceBwInput" class="hw-num-input" step="0.25" min="0" value="1.50">
-                                <input type="hidden" id="price-bw" value="1.50">
-                            </div>
-                            <div class="price-field">
-                                <label for="priceColorInput">Renk (₺):</label>
-                                <input type="number" id="priceColorInput" class="hw-num-input" step="0.50" min="0" value="5.00">
-                                <input type="hidden" id="price-color" value="5.00">
-                            </div>
-                        </div>
-                    </div>
-                    <div class="menu-divider"></div>
-                    <div class="menu-section">
-                        <span class="menu-section-title">Kasa Yönetimi</span>
-                        <div class="menu-actions-stack">
-                            <button type="button" id="btnZReport" class="hw-btn hw-btn-zreport" title="KASA &amp; Z-RAPORU — Gün sonu Z-Raporu ve ciro dökümü">
-                                <svg class="svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                                <span>Kasa &amp; Z-Raporu</span>
-                            </button>
-                            <button type="button" id="btnResetPos" class="btn-terminal btn-reset-pos" title="Günlük kasayı sıfırla">
-                                Kasayı Sıfırla
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </header>
+                <button type="button" class="nav-item" data-page="supplies" id="nav-supplies">
+                    <span class="nav-label">Sarf malzemesi</span>
+                </button>
+                <button type="button" class="nav-item" data-page="settings" id="nav-settings">
+                    <span class="nav-label">Ayarlar</span>
+                </button>
+            </nav>
 
-    <!-- MAIN SWISS GRID WORKSPACE -->
-    <main class="workspace-grid">
-        <!-- LEFT PANEL: MÜŞTERİ BAĞLANTISI & QR -->
-        <aside class="console-panel left-gateway">
-            <div class="panel-header-bar">
-                <h2 class="panel-code-title">Müşteri Erişimi &amp; QR</h2>
-                <span class="tech-spec-tag">Güvenli</span>
-            </div>
-
-            <!-- Dynamic Optical QR Area -->
-            <div class="gateway-section">
-                <div class="section-sub-label">
-                    <span>Müşteri QR Kodu</span>
-                    <span class="sub-label-dim">45 sn</span>
-                </div>
-                <div id="qrContainer" class="optical-qr-box">
-                    <div class="qr-frame">
-                        <img id="qr-img" src="" alt="Müşteri QR Kodu">
+            <div class="sidebar-footer">
+                <div class="status-card" id="connBadgeWrap" title="Yazıcı ve sistem bağlantı durumu">
+                    <div class="status-row">
+                        <span id="connBadge" class="status-dot"></span>
+                        <span id="ws-dot" style="display: none;"></span>
+                        <span id="connText" class="status-label">Bağlı</span>
+                        <span id="ws-status" style="display: none;"></span>
                     </div>
-                    <div class="qr-progress-track">
-                        <div id="qrProgress" class="qr-progress-bar"></div>
-                        <div id="qr-timer-fill" style="display:none;"></div>
-                    </div>
-                    <div class="qr-telemetry-row">
-                        <span>Geçerlilik Süresi</span>
-                        <span id="qrTimerText" class="qr-timer-val">--s</span>
-                        <span id="qr-timer-sec" style="display:none;">--</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Network Terminal Endpoints -->
-            <div class="gateway-section">
-                <div class="section-sub-label">
-                    <span>Bağlantı Adresleri</span>
-                    <span class="sub-label-dim">Yerel Ağ</span>
-                </div>
-
-                <!-- Mobile Upload Gateway URL -->
-                <div class="terminal-block">
-                    <div class="terminal-block-header">
-                        <span>Mobil Yükleme</span>
-                        <span>Müşteri</span>
-                    </div>
-                    <div class="terminal-address-row">
-                        <span id="mobile-url-text" class="terminal-url">http://...</span>
-                        <div class="terminal-btn-group">
-                            <button type="button" id="btn-copy-url" class="hw-btn hw-btn-sm">Kopyala</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Customer Station (2nd Screen) URL -->
-                <div class="terminal-block">
-                    <div class="terminal-block-header">
-                        <span>Müşteri Ekranı (2. Ekran)</span>
-                        <span>E-Devlet &amp; Dosya</span>
-                    </div>
-                    <div class="terminal-address-row">
-                        <a id="stationUrlLink" href="/station/" target="_blank" rel="noopener" class="terminal-url station-link">http://.../station/</a>
-                        <span id="station-url-text" style="display:none;">http://.../station/</span>
-                        <div class="terminal-btn-group">
-                            <button type="button" id="btnCopyStationUrl" class="hw-btn hw-btn-sm" title="İstasyon Adresini Kopyala">Kopyala</button>
-                            <button type="button" id="btn-copy-station" style="display:none;"></button>
-                            <button type="button" id="btnOpenStation" class="hw-btn hw-btn-sm" title="İstasyonu Yeni Sekmede Aç">Aç ↗</button>
-                            <button type="button" id="btn-open-station" style="display:none;"></button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Session Telemetry Counters -->
-            <div class="gateway-section">
-                <div class="section-sub-label">
-                    <span>İşlem İstatistikleri</span>
-                    <span class="sub-label-dim">Bugün</span>
-                </div>
-                <div class="telemetry-counters-grid">
-                    <div class="counter-module">
-                        <span class="counter-label">Basılan Belge</span>
-                        <span id="statPrinted" class="counter-value printed">0</span>
-                    </div>
-                    <div class="counter-module">
-                        <span class="counter-label">Tamamlanan İşler</span>
-                        <span id="statWiped" class="counter-value wiped">0</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Operator Protocol Reference -->
-            <div class="gateway-section protocol-section">
-                <div class="section-sub-label">
-                    <span>Nasıl Çalışır?</span>
-                    <span class="sub-label-dim">Sıfır-İz İlkesi</span>
-                </div>
-                <div class="protocol-steps">
-                    <div class="protocol-row">
-                        <span class="protocol-idx">1.</span>
-                        <span>Müşteri QR kodu telefonla okutur veya müşteri ekranını kullanır.</span>
-                    </div>
-                    <div class="protocol-row">
-                        <span class="protocol-idx">2.</span>
-                        <span>Belge doğrudan sisteme aktarılır, kesinlikle diske kaydedilmez.</span>
-                    </div>
-                    <div class="protocol-row">
-                        <span class="protocol-idx">3.</span>
-                        <span>Baskı alındığında veya 3 dakika sonra belge kalıcı olarak silinir.</span>
-                    </div>
+                    <div class="status-printer" id="sidebarPrinterName">Yazıcı taranıyor...</div>
+                    <div class="status-supplies" id="sidebarSuppliesSummary">Kağıt --% · Toner --%</div>
+                    <span id="hdrSupplyPaper" style="display: none;"><span id="hdrSupplyPaperPct">--%</span></span>
+                    <span id="hdrSupplyMono" style="display: none;"><span id="hdrSupplyMonoPct">--%</span></span>
+                    <span id="hdrSupplyColor" style="display: none;"><span id="hdrSupplyColorPct">--%</span></span>
+                    <span id="hdrSupplyAlarm" style="display: none;"></span>
                 </div>
             </div>
         </aside>
 
-        <!-- RIGHT PANEL: BASKI KUYRUĞU & GEÇMİŞ İŞLER -->
-        <section class="console-panel spool-panel">
-            <div class="panel-header-bar">
-                <div class="panel-tab-nav">
-                    <button type="button" id="tab-btn-queue" class="panel-tab-btn active" title="Aktif Baskı Kuyruğu">
-                        <span class="tab-title">Baskı Kuyruğu</span>
-                        <span id="queueCountBadge" class="spool-count-tag">0 İş</span>
-                    </button>
-                    <button type="button" id="tab-btn-history" class="panel-tab-btn" title="Yazdırılan Geçmiş İşler">
-                        <span class="tab-title">Geçmiş İşler</span>
-                        <span id="historyCountBadge" class="spool-count-tag history-tag">0 İş</span>
-                    </button>
-                    <span id="queue-badge" style="display:none;">0 İş</span>
+        <!-- SAĞ ANA ÇALIŞMA ALANI -->
+        <div class="main-shell">
+            <!-- ÜST BAR (72px) -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <h1 class="page-title" id="pageTitle">Baskı kuyruğu</h1>
                 </div>
-                <div style="display: flex; align-items: center; gap: 0.5rem;">
-                    <button type="button" id="btn-refresh-queue" class="hw-btn hw-btn-sm" title="Listeyi Yenile">
-                        <svg class="svg-icon" viewBox="0 0 24 24">
-                            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                            <polyline points="21 3 21 9 15 9" />
+
+                <div class="topbar-right">
+                    <div class="kasa-summary" title="Günlük toplam kasa tutarı">
+                        <span class="kasa-label">Bugünkü kasa</span>
+                        <span id="posRevenue" class="kasa-amount">₺0,00</span>
+                    </div>
+                    <!-- Legacy hidden counters kept for JS sync -->
+                    <span id="posMono" style="display: none;">0</span>
+                    <span id="posColor" style="display: none;">0</span>
+
+                    <button type="button" id="btnSoundToggle" class="btn btn-ghost btn-icon sound-toggle active" aria-label="Ses açık" title="Ses açık — Yeni işlerde sesli uyarı">
+                        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
                         </svg>
-                        <span id="btn-refresh-text">Kuyruğu Yenile</span>
                     </button>
-                </div>
-            </div>
+                    <button type="button" id="btn-sound-toggle" style="display: none;"></button>
 
-            <!-- VIEW 1: AKTİF BASKI KUYRUĞU -->
-            <div id="view-active-queue" class="spool-view-container">
-                <!-- Auto-Pilot Telemetry Ribbon (#kiosk-autopilot-bar) -->
-                <div id="kiosk-autopilot-bar" class="kiosk-autopilot-bar" style="display: none;">
-                    <div class="autopilot-left-group">
-                        <span id="autopilot-status-badge" class="autopilot-status-badge">
-                            <span class="led-indicator" style="width:6px;height:6px;"></span>
-                            <span id="autopilot-status-text">Seri Baskı Modu Aktif | Kalan: 60:00 | Otomatik Baskı Devrede</span>
-                        </span>
-                        <span id="autopilot-printed-badge" class="autopilot-count-badge">Yazdırılan: <span id="autopilot-printed-count">0</span> İş</span>
-                    </div>
-                    <button type="button" id="btn-autopilot-stop" class="btn-autopilot-abort">Seri Baskıyı Durdur</button>
-                </div>
-
-                <!-- Industrial Data Table Column Header -->
-                <div class="spool-table-header">
-                    <div class="col-center">Sıra</div>
-                    <div>Kod</div>
-                    <div>Belge ve Tercihler</div>
-                    <div>Kalan Süre</div>
-                    <div class="col-right">Tutar</div>
-                    <div class="col-right">İşlem &amp; Öncelik</div>
-                </div>
-
-                <!-- Empty Queue State -->
-                <div id="emptyState" class="empty-spool-state">
-                    <div id="empty-queue-view" class="empty-spool-box">
-                        <h3 class="empty-spool-title">Bekleyen Baskı İşi Yok</h3>
-                        <p class="empty-spool-desc">
-                            Henüz bekleyen belge yok. Müşterilerin gönderdiği belgeler anlık olarak burada listelenir.
-                        </p>
+                    <div class="actions-menu-wrap">
+                        <button type="button" id="btnHeaderMenu" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false">
+                            <span>İşlemler</span>
+                            <svg class="icon-dots" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1.75"/>
+                                <circle cx="12" cy="12" r="1.75"/>
+                                <circle cx="19" cy="12" r="1.75"/>
+                            </svg>
+                        </button>
+                        <div id="headerMenuDropdown" class="dropdown-menu" role="menu">
+                            <button type="button" id="btnZReport" class="dropdown-item" role="menuitem" title="KASA &amp; Z-RAPORU">
+                                Kasa &amp; Z-Raporu
+                            </button>
+                            <button type="button" id="btnSuppliesModal" class="dropdown-item" role="menuitem">
+                                Kağıt &amp; toner durumu
+                            </button>
+                            <div class="dropdown-divider"></div>
+                            <button type="button" id="btnResetPos" class="dropdown-item dropdown-item-danger" role="menuitem">
+                                Kasayı sıfırla
+                            </button>
+                        </div>
                     </div>
                 </div>
+            </header>
 
-                <!-- Active Spooler Rows -->
-                <div id="jobList" class="spool-rows-container" style="display: none;"></div>
-                <div id="jobs-list" style="display: none;"></div>
+            <!-- SAYFA 1: BASKI KUYRUĞU -->
+            <main class="content-area page-view active" id="page-queue">
+                <div class="queue-layout">
+                    <!-- SOL/ANA SÜTUN -->
+                    <div class="queue-main">
+                        <!-- Tek Satırlık Komut Çubuğu -->
+                        <div id="nlp-terminal-panel" class="command-bar">
+                            <div class="command-bar-row">
+                                <input
+                                    type="text"
+                                    id="nlp-command-input"
+                                    class="command-input"
+                                    placeholder="Komut yaz, örn. &quot;Sıradaki işi yazdır&quot;"
+                                    autocomplete="off"
+                                >
+                                <select id="nlp-target-job-select" class="command-target-select" title="Hedef iş seçimi">
+                                    <option value="AUTO">Sıradaki iş</option>
+                                </select>
+                                <button type="button" id="btn-nlp-apply" class="btn btn-secondary command-apply-btn">Uygula</button>
+                                <kbd class="kbd-hint" title="Odaklamak için Ctrl+K">Ctrl K</kbd>
+                            </div>
+                            <div class="command-chips-row" id="commandChipsRow">
+                                <button type="button" class="chip-btn nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
+                                <button type="button" class="chip-btn nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
+                                <button type="button" class="chip-btn nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat seri baskı</button>
+                                <span id="nlp-engine-badge" style="display: none;">Hazır</span>
+                            </div>
+                            <div id="nlp-status-badge" class="command-status" style="display: none;"></div>
+                        </div>
 
-                <!-- Operatör Doğal Dil Baskı Terminali (Operator NLP Command Bar at bottom of queue) -->
-                <div id="nlp-terminal-panel" class="kiosk-nlp-console">
-                    <div class="kiosk-nlp-top">
-                        <span class="kiosk-nlp-title">💬 Hızlı Komut Asistanı</span>
-                        <div class="kiosk-nlp-controls-right">
-                            <label for="nlp-target-job-select" class="printer-label">Hedef İş:</label>
-                            <select id="nlp-target-job-select" class="hw-select kiosk-nlp-target-select">
-                                <option value="AUTO">Sıradaki İş (Kuyruk Başı)</option>
+                        <!-- Seri Baskı (Otopilot) Durum Çubuğu -->
+                        <div id="kiosk-autopilot-bar" class="autopilot-banner" style="display: none;">
+                            <div class="autopilot-info">
+                                <span id="autopilot-status-badge" class="autopilot-badge">
+                                    <span class="status-dot active"></span>
+                                    <span id="autopilot-status-text">Seri baskı modu aktif</span>
+                                </span>
+                                <span id="autopilot-printed-badge" class="autopilot-count">Yazdırılan: <span id="autopilot-printed-count">0</span> iş</span>
+                            </div>
+                            <button type="button" id="btn-autopilot-stop" class="btn btn-danger btn-sm">Seri baskıyı durdur</button>
+                        </div>
+
+                        <!-- Kuyruk & Geçmiş Kartı -->
+                        <section class="card queue-card">
+                            <div class="card-tabs-header">
+                                <div class="tabs-group" role="tablist">
+                                    <button type="button" id="tab-btn-queue" class="tab-btn active" role="tab" aria-selected="true">
+                                        Bekleyen · <span id="queueCountBadge">0</span>
+                                    </button>
+                                    <button type="button" id="tab-btn-history" class="tab-btn" role="tab" aria-selected="false">
+                                        Geçmiş <span id="historyCountBadge" class="tab-count-muted"></span>
+                                    </button>
+                                    <span id="queue-badge" style="display: none;">0</span>
+                                </div>
+                                <button type="button" id="btn-refresh-queue" class="btn btn-ghost btn-sm" title="Listeyi yenile">
+                                    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                        <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                                        <polyline points="21 3 21 9 15 9"/>
+                                    </svg>
+                                    <span id="btn-refresh-text">Yenile</span>
+                                </button>
+                            </div>
+
+                            <!-- Aktif Baskı Kuyruğu -->
+                            <div id="view-active-queue" class="tab-panel">
+                                <div id="emptyState" class="empty-state">
+                                    <div id="empty-queue-view" class="empty-state-inner">
+                                        <p class="empty-title">Yeni iş bekleniyor</p>
+                                        <p class="empty-desc">Müşteri QR kodu okutarak belge gönderebilir.</p>
+                                    </div>
+                                </div>
+
+                                <div id="jobList" class="job-list" style="display: none;"></div>
+                                <div id="jobs-list" style="display: none;"></div>
+                            </div>
+
+                            <!-- Sekme İçindeki Geçmiş Listesi -->
+                            <div id="view-history" class="tab-panel" style="display: none;">
+                                <div id="emptyHistoryState" class="empty-state">
+                                    <div class="empty-state-inner">
+                                        <p class="empty-title">Henüz tamamlanan iş yok</p>
+                                        <p class="empty-desc">Yazdırılan işler burada listelenir.</p>
+                                    </div>
+                                </div>
+                                <div id="historyList" class="history-list" style="display: none;"></div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- SAĞ PANEL (280px) -->
+                    <aside class="queue-aside">
+                        <!-- Müşteri QR Kodu Kartı -->
+                        <section class="card qr-card">
+                            <h2 class="card-title">Müşteri QR kodu</h2>
+                            <div id="qrContainer" class="qr-box">
+                                <div class="qr-white-frame">
+                                    <img id="qr-img" src="" alt="Müşteri QR kodu">
+                                </div>
+                                <div class="qr-progress-track">
+                                    <div id="qrProgress" class="qr-progress-fill"></div>
+                                    <div id="qr-timer-fill" style="display: none;"></div>
+                                </div>
+                                <div class="qr-timer-caption">
+                                    <span id="qrTimerText">Yenilenmesine -- sn</span>
+                                    <span id="qr-timer-sec" style="display: none;">--</span>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- Katlanabilir Bağlantı Bilgileri Kartı (Kapalı başlar) -->
+                        <section class="card collapsible-card" id="connectionCard">
+                            <button type="button" class="collapsible-trigger" id="btnToggleConnection" aria-expanded="false" aria-controls="connectionCardBody">
+                                <span class="card-title">Bağlantı bilgileri</span>
+                                <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <polyline points="6 9 12 15 18 9"/>
+                                </svg>
+                            </button>
+                            <div class="collapsible-body" id="connectionCardBody" hidden>
+                                <div class="conn-field">
+                                    <div class="conn-field-label">Mobil yükleme adresi</div>
+                                    <div class="conn-field-row">
+                                        <span id="mobile-url-text" class="mono-url">http://...</span>
+                                        <button type="button" id="btn-copy-url" class="btn btn-secondary btn-xs">Kopyala</button>
+                                    </div>
+                                </div>
+                                <div class="conn-field">
+                                    <div class="conn-field-label">Müşteri ekranı adresi</div>
+                                    <div class="conn-field-row">
+                                        <a id="stationUrlLink" href="/station/" target="_blank" rel="noopener" class="mono-url">http://.../station/</a>
+                                        <span id="station-url-text" style="display: none;">http://.../station/</span>
+                                    </div>
+                                    <div class="conn-field-actions">
+                                        <button type="button" id="btnCopyStationUrl" class="btn btn-secondary btn-xs">Kopyala</button>
+                                        <button type="button" id="btn-copy-station" style="display: none;"></button>
+                                        <button type="button" id="btnOpenStation" class="btn btn-secondary btn-xs">Aç</button>
+                                        <button type="button" id="btn-open-station" style="display: none;"></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- Küçük İstatistik Kartı -->
+                        <section class="card stats-card">
+                            <div class="stats-grid">
+                                <div class="stat-item">
+                                    <span class="stat-label">Basılan belge</span>
+                                    <span id="statPrinted" class="stat-value">0</span>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-label">Tamamlanan</span>
+                                    <span id="statWiped" class="stat-value">0</span>
+                                </div>
+                            </div>
+                        </section>
+                    </aside>
+                </div>
+            </main>
+
+            <!-- SAYFA 2: GEÇMİŞ İŞLER -->
+            <main class="content-area page-view" id="page-history" hidden>
+                <section class="card full-page-card">
+                    <div class="card-header-row">
+                        <div>
+                            <h2 class="card-title">Tamamlanan baskı işleri</h2>
+                            <p class="card-subtitle">Bugün yazdırılan belgelerin sıfır-iz işlem dökümü</p>
+                        </div>
+                        <div class="card-header-actions">
+                            <button type="button" id="btnPageHistoryRefresh" class="btn btn-secondary btn-sm">Yenile</button>
+                            <button type="button" id="btnPageHistoryZReport" class="btn btn-secondary btn-sm">Z-Raporu</button>
+                        </div>
+                    </div>
+                    <div id="pageHistoryEmpty" class="empty-state">
+                        <div class="empty-state-inner">
+                            <p class="empty-title">Henüz tamamlanan iş yok</p>
+                            <p class="empty-desc">Yazdırılan işler burada tarih ve tutar bilgisiyle listelenir.</p>
+                        </div>
+                    </div>
+                    <div id="pageHistoryList" class="history-list" style="display: none;"></div>
+                </section>
+            </main>
+
+            <!-- SAYFA 3: ÖZET VE RAPORLAR (YAKINDA) -->
+            <main class="content-area page-view" id="page-reports" hidden>
+                <section class="card placeholder-card">
+                    <span class="placeholder-badge">Yakında</span>
+                    <h2 class="placeholder-title">Özet ve raporlar hazırlanıyor</h2>
+                    <p class="placeholder-desc">
+                        Günlük grafikler, saatlik yoğunluk analizi ve dönem sonu raporları bir sonraki güncellemede burada yer alacak.
+                        Şimdilik gün sonu dökümü için Z-Raporu penceresini kullanabilirsiniz.
+                    </p>
+                    <button type="button" id="btnPlaceholderZReport" class="btn btn-accent">Kasa &amp; Z-Raporunu aç</button>
+                </section>
+            </main>
+
+            <!-- SAYFA 4: SARF MALZEMESİ (YAKINDA) -->
+            <main class="content-area page-view" id="page-supplies" hidden>
+                <section class="card placeholder-card">
+                    <span class="placeholder-badge">Yakında</span>
+                    <h2 class="placeholder-title">Sarf malzemesi yönetimi hazırlanıyor</h2>
+                    <p class="placeholder-desc">
+                        Kağıt ve toner takip ekranı yeni arayüze taşınıyor. Anlık doluluk durumunu ve ikmal işlemlerini
+                        şimdilik sarf malzemesi penceresinden yönetebilirsiniz.
+                    </p>
+                    <button type="button" id="btnPlaceholderSupplies" class="btn btn-accent">Kağıt &amp; toner durumunu aç</button>
+                </section>
+            </main>
+
+            <!-- SAYFA 5: AYARLAR -->
+            <main class="content-area page-view" id="page-settings" hidden>
+                <div class="settings-grid">
+                    <section class="card settings-card">
+                        <h2 class="card-title">Birim fiyatlar</h2>
+                        <p class="card-subtitle">Kuyruktaki iş tutarları bu birim fiyatlara göre otomatik hesaplanır.</p>
+                        <div class="settings-fields">
+                            <div class="field-group">
+                                <label for="priceBwInput" class="field-label">Siyah / Beyaz sayfa (₺)</label>
+                                <input type="number" id="priceBwInput" class="input-field" step="0.25" min="0" value="1.50">
+                                <input type="hidden" id="price-bw" value="1.50">
+                            </div>
+                            <div class="field-group">
+                                <label for="priceColorInput" class="field-label">Renkli sayfa (₺)</label>
+                                <input type="number" id="priceColorInput" class="input-field" step="0.50" min="0" value="5.00">
+                                <input type="hidden" id="price-color" value="5.00">
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="card settings-card">
+                        <h2 class="card-title">Yazıcı seçimi</h2>
+                        <p class="card-subtitle">Varsayılan hedef yazıcıyı seçin veya bağlı yazıcıları yeniden tarayın.</p>
+                        <div class="settings-printer-row">
+                            <select id="printerSelect" class="input-field">
+                                <option value="">Taranıyor...</option>
                             </select>
-                            <span id="nlp-engine-badge" class="tech-spec-tag">✨ Hızlı Komut</span>
+                            <select id="printer-select" style="display: none;"></select>
+                            <button type="button" id="btnRefreshPrinters" class="btn btn-secondary">
+                                Yazıcıları yenile
+                            </button>
                         </div>
-                    </div>
-                    <div class="kiosk-nlp-input-row">
-                        <div class="kiosk-nlp-input-wrap">
-                            <span class="kiosk-nlp-prefix">💬</span>
-                            <input type="text" id="nlp-command-input" class="kiosk-nlp-input" placeholder="Örn: Sıradaki işi yazdır | ⚡ 1 saat otopilot aç | İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al" autocomplete="off">
-                        </div>
-                        <button type="button" id="btn-nlp-apply" class="btn-kiosk-nlp-apply">Uygula</button>
-                    </div>
-                    <div class="kiosk-nlp-bottom">
-                        <div class="kiosk-nlp-chips">
-                            <span class="kiosk-nlp-chips-label">Hızlı Komut:</span>
-                            <button type="button" class="nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
-                            <button type="button" class="nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
-                            <button type="button" class="nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">⚡ 1 Saat Seri Baskı</button>
-                        </div>
-                        <div id="nlp-status-badge" class="kiosk-nlp-status" style="display: none;"></div>
-                    </div>
+                    </section>
                 </div>
-            </div>
+            </main>
+        </div>
+    </div>
 
-            <!-- VIEW 2: GEÇMİŞ İŞLER (PRINT HISTORY) -->
-            <div id="view-history" class="spool-view-container" style="display: none;">
-                <div class="spool-table-header history-table-header">
-                    <div>Kod</div>
-                    <div>Baskı Türü</div>
-                    <div>Sayfa / Yaprak</div>
-                    <div>İşlem Zamanı</div>
-                    <div class="col-right">Tutar</div>
-                </div>
-
-                <div id="emptyHistoryState" class="empty-spool-state">
-                    <div class="empty-spool-box">
-                        <h3 class="empty-spool-title">Henüz Geçmiş Baskı İşi Yok</h3>
-                        <p class="empty-spool-desc">
-                            Yazdırılan ve tamamlanan işler sıfır-iz güvenlik ilkesiyle burada listelenir.
-                        </p>
-                    </div>
-                </div>
-
-                <div id="historyList" class="spool-rows-container" style="display: none;"></div>
-            </div>
-        </section>
-    </main>
-
-    <!-- TOAST NOTIFICATIONS -->
+    <!-- BİLDİRİMLER -->
     <div id="toastContainer" class="toast-stack"></div>
-    <div id="toast-container" class="toast-stack" style="display:none;"></div>
+    <div id="toast-container" class="toast-stack" style="display: none;"></div>
 
     <!-- Z-RAPORU & KASA MODAL PENCERESİ -->
-    <div id="zReportModal" style="display: none;">
-        <div class="z-modal-card">
-            <div class="z-modal-header">
-                <div class="z-header-left">
-                    <span class="z-header-code">ZeroPrint Kasa • KASA &amp; Z-RAPORU</span>
-                    <h2 class="z-header-title">Gün Sonu Kasa &amp; Z-Raporu</h2>
-                    <span id="zRepHeaderTime" class="z-header-time">Tarih: -- • Saat: --</span>
+    <div id="zReportModal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title">Gün sonu kasa ve Z-Raporu</h2>
+                    <span id="zRepHeaderTime" class="modal-subtitle">Tarih: -- · Saat: --</span>
                 </div>
-                <div class="z-header-right">
-                    <span class="tech-spec-tag status-ok">
-                        <span class="led-indicator" style="width:6px;height:6px;"></span>
-                        Kasa Aktif
-                    </span>
-                    <button type="button" id="btnZReportClose" class="hw-btn hw-btn-sm" style="font-size: 1rem; padding: 0 0.6rem;" title="Kapat">&times;</button>
-                </div>
+                <button type="button" id="btnZReportClose" class="btn btn-ghost btn-icon" title="Kapat" aria-label="Kapat">&times;</button>
             </div>
 
-            <!-- 3 Ana İstatistik Kartı -->
             <div class="z-stats-grid">
-                <!-- 1. Toplam Ciro -->
                 <div class="z-stat-card">
-                    <span class="z-stat-label">Toplam Ciro</span>
-                    <div id="zStatRevenue" class="z-stat-val highlight">₺0.00</div>
-                    <div id="zStatPaymentBreakdown" class="z-stat-sub">Nakit: ₺0.00</div>
+                    <span class="z-stat-label">Toplam ciro</span>
+                    <div id="zStatRevenue" class="z-stat-val">₺0,00</div>
+                    <div id="zStatPaymentBreakdown" class="z-stat-sub">Nakit: ₺0,00</div>
                 </div>
 
-                <!-- 2. Toplam İş -->
                 <div class="z-stat-card">
-                    <span class="z-stat-label">Toplam İş Adedi</span>
-                    <div class="z-stat-val"><span id="zStatJobs">0</span> <small class="z-unit">Adet</small></div>
-                    <div class="z-stat-sub">Tamamlanan Baskı İşleri</div>
+                    <span class="z-stat-label">Toplam iş adedi</span>
+                    <div class="z-stat-val"><span id="zStatJobs">0</span> <small class="z-unit">adet</small></div>
+                    <div class="z-stat-sub">Tamamlanan baskı işleri</div>
                 </div>
 
-                <!-- 3. Toplam Yaprak -->
                 <div class="z-stat-card">
-                    <span class="z-stat-label">Basılan Yaprak</span>
-                    <div class="z-stat-val"><span id="zStatSheets">0</span> <small class="z-unit">Yaprak</small></div>
+                    <span class="z-stat-label">Basılan yaprak</span>
+                    <div class="z-stat-val"><span id="zStatSheets">0</span> <small class="z-unit">yaprak</small></div>
                     <div class="z-stat-sub">
-                        S/B: <strong id="zStatMonoSheets">0</strong> (%<span id="zStatMonoPct">0</span>) • Renkli: <strong id="zStatColorSheets">0</strong> (%<span id="zStatColorPct">0</span>)
+                        S/B: <strong id="zStatMonoSheets">0</strong> (%<span id="zStatMonoPct">0</span>) · Renkli: <strong id="zStatColorSheets">0</strong> (%<span id="zStatColorPct">0</span>)
                     </div>
                     <div class="z-ratio-bar">
                         <div id="zRatioFillMono" class="z-ratio-mono" style="width: 100%;"></div>
@@ -422,16 +395,13 @@
                 </div>
             </div>
 
-            <!-- Saatlik Baskı Yoğunluğu Grafiği (00:00 - 23:00) -->
-            <div>
-                <div class="z-section-title">
-                    <span>Saatlik Baskı Yoğunluğu Grafiği (00:00 - 23:00)</span>
-                    <span id="zChartPeakLabel" class="z-peak-label">Zirve: 0 İş</span>
+            <div class="modal-section">
+                <div class="modal-section-header">
+                    <span>Saatlik baskı yoğunluğu (00:00 - 23:00)</span>
+                    <span id="zChartPeakLabel" class="modal-section-meta">Zirve: 0 iş</span>
                 </div>
                 <div class="z-chart-box">
-                    <div id="hourlyBarsGrid" class="hourly-bars-grid">
-                        <!-- 24 saat sütunları JS tarafından dinamik oluşturulur -->
-                    </div>
+                    <div id="hourlyBarsGrid" class="hourly-bars-grid"></div>
                     <div class="hourly-labels-grid">
                         <span>00:00</span>
                         <span>04:00</span>
@@ -444,28 +414,19 @@
                 </div>
             </div>
 
-            <!-- Termal Fiş Dökümü Önizlemesi -->
-            <div>
-                <div class="z-section-title">
-                    <span>Termal Fiş Dökümü Önizlemesi</span>
-                    <span class="z-format-label">Termal Fiş Formatı</span>
+            <div class="modal-section">
+                <div class="modal-section-header">
+                    <span>Termal fiş dökümü önizlemesi</span>
                 </div>
                 <div class="z-receipt-box">
                     <pre id="zReceiptText" class="z-receipt-pre">Z-Raporu yükleniyor...</pre>
                 </div>
             </div>
 
-            <!-- Alt Aksiyon Butonları -->
-            <div class="z-actions-bar">
-                <button type="button" id="btnPrintZReport" class="btn-z-action btn-z-print">
-                    Z-Raporu Yazdır
-                </button>
-                <button type="button" id="btnExportCsv" class="btn-z-action btn-z-csv">
-                    CSV / Excel İndir
-                </button>
-                <button type="button" id="btnZReportCancel" class="btn-z-action btn-z-close">
-                    Kapat
-                </button>
+            <div class="modal-footer">
+                <button type="button" id="btnPrintZReport" class="btn btn-accent">Z-Raporu yazdır</button>
+                <button type="button" id="btnExportCsv" class="btn btn-secondary">CSV indir</button>
+                <button type="button" id="btnZReportCancel" class="btn btn-ghost">Kapat</button>
             </div>
         </div>
     </div>
@@ -475,104 +436,78 @@
         <pre id="zReportPrintPre" style="font-family: monospace; white-space: pre-wrap; margin: 0;"></pre>
     </div>
 
-    <!-- SARF MALZEME İKMAL & TELEMETRİ MODAL PENCERESİ -->
-    <div id="suppliesModal" style="display: none;">
-        <div class="z-modal-card supplies-modal-card">
-            <div class="z-modal-header">
-                <div class="z-header-left">
-                    <span class="z-header-code">ZeroPrint • Kâğıt &amp; Toner Durumu</span>
-                    <h2 class="z-header-title">Kâğıt &amp; Toner Durumu</h2>
-                    <span id="suppliesHeaderTime" class="z-header-time">Son Güncelleme: --:--:--</span>
+    <!-- SARF MALZEME MODAL PENCERESİ -->
+    <div id="suppliesModal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title">Kağıt ve toner durumu</h2>
+                    <span id="suppliesHeaderTime" class="modal-subtitle">Son güncelleme: --:--:--</span>
                 </div>
-                <div class="z-header-right">
-                    <button type="button" id="btnRefreshSupplies" class="hw-btn hw-btn-sm" title="Telemetri Verilerini Yenile">
-                        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-                        Yenile
-                    </button>
-                    <button type="button" id="btnSuppliesClose" class="hw-btn hw-btn-sm" style="font-size: 1rem; padding: 0 0.6rem;" title="Kapat">&times;</button>
+                <div class="modal-header-actions">
+                    <button type="button" id="btnRefreshSupplies" class="btn btn-secondary btn-sm">Yenile</button>
+                    <button type="button" id="btnSuppliesClose" class="btn btn-ghost btn-icon" title="Kapat" aria-label="Kapat">&times;</button>
                 </div>
             </div>
 
-            <!-- 3 Sarf Malzeme Seviye Kartı -->
             <div class="z-stats-grid">
-                <!-- 1. Kâğıt Kaseti -->
-                <div class="z-stat-card supply-gauge-card" id="cardSupplyPaper">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">Kâğıt Kaseti (A4/A3)</span>
-                        <span id="modalPaperStatusBadge" class="tech-spec-tag status-ok">Normal</span>
+                <div class="z-stat-card" id="cardSupplyPaper">
+                    <div class="supply-card-top">
+                        <span class="z-stat-label">Kağıt kaseti (A4/A3)</span>
+                        <span id="modalPaperStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
                     <div class="z-stat-val" id="modalPaperPctVal">%100.0</div>
-                    <div class="z-stat-sub" id="modalPaperCapacity">500 / 500 Yaprak</div>
-                    <div class="z-ratio-bar" style="height: 8px; margin-top: 0.5rem; background: var(--bg-base); border-radius: 4px;">
-                        <div id="modalPaperBar" class="supply-bar-fill fill-paper" style="width: 100%; height: 100%; transition: width 0.3s ease; border-radius: 4px;"></div>
+                    <div class="z-stat-sub" id="modalPaperCapacity">500 / 500 yaprak</div>
+                    <div class="supply-bar-track">
+                        <div id="modalPaperBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <div style="margin-top: 0.85rem;">
-                        <button type="button" id="btnRefillPaper" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            +500 Kâğıt Ekle
-                        </button>
-                    </div>
+                    <button type="button" id="btnRefillPaper" class="btn btn-secondary btn-sm supply-refill-btn">+500 kağıt ekle</button>
                 </div>
 
-                <!-- 2. S/B Toner Kartuşu -->
-                <div class="z-stat-card supply-gauge-card" id="cardSupplyMono">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">Siyah/Beyaz Toner</span>
-                        <span id="modalMonoStatusBadge" class="tech-spec-tag status-ok">Normal</span>
+                <div class="z-stat-card" id="cardSupplyMono">
+                    <div class="supply-card-top">
+                        <span class="z-stat-label">Siyah/Beyaz toner</span>
+                        <span id="modalMonoStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
                     <div class="z-stat-val" id="modalMonoPctVal">%100.0</div>
-                    <div class="z-stat-sub" id="modalMonoCapacity">2500 / 2500 Sayfa</div>
-                    <div class="z-ratio-bar" style="height: 8px; margin-top: 0.5rem; background: var(--bg-base); border-radius: 4px;">
-                        <div id="modalMonoBar" class="supply-bar-fill fill-mono" style="width: 100%; height: 100%; transition: width 0.3s ease; border-radius: 4px;"></div>
+                    <div class="z-stat-sub" id="modalMonoCapacity">2500 / 2500 sayfa</div>
+                    <div class="supply-bar-track">
+                        <div id="modalMonoBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <div style="margin-top: 0.85rem;">
-                        <button type="button" id="btnRefillMono" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            S/B Toner Yenilendi
-                        </button>
-                    </div>
+                    <button type="button" id="btnRefillMono" class="btn btn-secondary btn-sm supply-refill-btn">S/B toner yenilendi</button>
                 </div>
 
-                <!-- 3. Renkli Toner Kartuşu -->
-                <div class="z-stat-card supply-gauge-card" id="cardSupplyColor">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="z-stat-label">Renkli Toner</span>
-                        <span id="modalColorStatusBadge" class="tech-spec-tag status-ok">Normal</span>
+                <div class="z-stat-card" id="cardSupplyColor">
+                    <div class="supply-card-top">
+                        <span class="z-stat-label">Renkli toner</span>
+                        <span id="modalColorStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
                     <div class="z-stat-val" id="modalColorPctVal">%100.0</div>
-                    <div class="z-stat-sub" id="modalColorCapacity">1500 / 1500 Sayfa</div>
-                    <div class="z-ratio-bar" style="height: 8px; margin-top: 0.5rem; background: var(--bg-base); border-radius: 4px;">
-                        <div id="modalColorBar" class="supply-bar-fill fill-color" style="width: 100%; height: 100%; transition: width 0.3s ease; border-radius: 4px;"></div>
+                    <div class="z-stat-sub" id="modalColorCapacity">1500 / 1500 sayfa</div>
+                    <div class="supply-bar-track">
+                        <div id="modalColorBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <div style="margin-top: 0.85rem;">
-                        <button type="button" id="btnRefillColor" class="hw-btn hw-btn-sm btn-supply-action" style="width: 100%;">
-                            Renkli Toner Yenilendi
-                        </button>
-                    </div>
+                    <button type="button" id="btnRefillColor" class="btn btn-secondary btn-sm supply-refill-btn">Renkli toner yenilendi</button>
                 </div>
             </div>
 
-            <!-- Varsa Donanım Uyarıları (Windows Spooler) -->
-            <div>
-                <div class="z-section-title">
-                    <span>Yazıcı Donanım ve Uyarı Durumu</span>
-                    <span id="hardwareAlertsCount" class="z-format-label">0 Alarm</span>
+            <div class="modal-section">
+                <div class="modal-section-header">
+                    <span>Yazıcı donanım ve uyarı durumu</span>
+                    <span id="hardwareAlertsCount" class="modal-section-meta">0 alarm</span>
                 </div>
                 <div id="hardwareAlertsList" class="hardware-alerts-container">
                     <div class="alert-empty-text">Aktif donanım arızası veya alarmı yok. Yazıcı hazır.</div>
                 </div>
             </div>
 
-            <!-- Alt Aksiyon Çubuğu -->
-            <div class="z-actions-bar">
-                <button type="button" id="btnRefillAll" class="btn-z-action btn-z-print">
-                    Tümünü Sıfırla (%100)
-                </button>
-                <button type="button" id="btnSuppliesCancel" class="btn-z-action btn-z-close">
-                    Kapat
-                </button>
+            <div class="modal-footer">
+                <button type="button" id="btnRefillAll" class="btn btn-accent">Tümünü sıfırla (%100)</button>
+                <button type="button" id="btnSuppliesCancel" class="btn btn-ghost">Kapat</button>
             </div>
         </div>
     </div>
 
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=20261112b"></script>
 </body>
 </html>

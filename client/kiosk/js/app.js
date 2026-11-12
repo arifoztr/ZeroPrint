@@ -140,12 +140,19 @@ function updateTelemetryCounters() {
 updateTelemetryCounters();
 
 function updateSoundButtonUI() {
+    if (!btnSoundToggle) return;
     if (soundEnabled) {
-        btnSoundToggle.textContent = "Ses: Açık";
+        btnSoundToggle.innerHTML = `<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+        btnSoundToggle.setAttribute("aria-label", "Ses açık");
+        btnSoundToggle.setAttribute("title", "Ses açık — Yeni işlerde sesli uyarı");
         btnSoundToggle.classList.add("active");
+        btnSoundToggle.classList.remove("muted");
     } else {
-        btnSoundToggle.textContent = "Ses: Kapalı";
+        btnSoundToggle.innerHTML = `<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+        btnSoundToggle.setAttribute("aria-label", "Ses kapalı");
+        btnSoundToggle.setAttribute("title", "Ses kapalı — Yeni işlerde sesli uyarı");
         btnSoundToggle.classList.remove("active");
+        btnSoundToggle.classList.add("muted");
     }
 }
 updateSoundButtonUI();
@@ -331,6 +338,7 @@ async function fetchPrinters() {
         printerSelect.value = selectedPrinter;
         if (legacySelect) legacySelect.value = selectedPrinter;
         localStorage.setItem("zeroprint_selected_printer", selectedPrinter);
+        updateSidebarPrinterName();
 
         // Re-render queue rows so per-job printer selectors stay in sync
         if (cachedJobs.length > 0) {
@@ -343,11 +351,23 @@ async function fetchPrinters() {
 }
 const loadPrinters = fetchPrinters;
 
+function updateSidebarPrinterName() {
+    const el = document.getElementById("sidebarPrinterName");
+    if (!el) return;
+    if (selectedPrinter && selectedPrinter !== "AUTO") {
+        el.textContent = selectedPrinter;
+    } else {
+        const idle = findIdlePrinter(availablePrinters);
+        el.textContent = idle || (availablePrinters[0] ? availablePrinters[0].name : "Yazıcı bulunamadı");
+    }
+}
+
 printerSelect.addEventListener("change", (e) => {
     selectedPrinter = e.target.value;
     const legacySelect = document.getElementById("printer-select");
     if (legacySelect) legacySelect.value = selectedPrinter;
     localStorage.setItem("zeroprint_selected_printer", e.target.value);
+    updateSidebarPrinterName();
     if (cachedJobs.length > 0) {
         renderQueue(cachedJobs);
     }
@@ -378,8 +398,9 @@ async function fetchQR(forceRetryOnSameToken = false) {
         qrTimeRemaining = Math.max(1, Number(data.seconds_remaining) || 45);
         qrExpiresAt = Date.now() + (qrTimeRemaining * 1000);
 
-        qrImg.src = `data:image/png;base64,${data.qr_png_base64}`;
-        qrTimerText.textContent = `${qrTimeRemaining}s`;
+        const qrSrc = `data:image/png;base64,${data.qr_png_base64}`;
+        qrImg.src = qrSrc;
+        qrTimerText.textContent = `Yenilenmesine ${qrTimeRemaining} sn`;
         if (qrTimerSec) qrTimerSec.textContent = String(qrTimeRemaining);
 
         const pct = Math.max(0, Math.min(100, (qrTimeRemaining / qrStepTotal) * 100));
@@ -444,7 +465,7 @@ function startQRCountdown() {
         if (rem <= 0) {
             fetchQR(true);
         } else {
-            qrTimerText.textContent = `${rem}s`;
+            qrTimerText.textContent = `Yenilenmesine ${rem} sn`;
             if (qrTimerSec) qrTimerSec.textContent = String(rem);
             const pct = Math.max(0, Math.min(100, (rem / qrStepTotal) * 100));
             if (qrProgress) qrProgress.style.width = `${pct}%`;
@@ -499,12 +520,7 @@ function syncNlpTargetSelector(jobsList) {
 
     const autoOpt = document.createElement("option");
     autoOpt.value = "AUTO";
-    if (Array.isArray(jobsList) && jobsList.length > 0) {
-        const topJob = jobsList[0];
-        autoOpt.textContent = `Otomatik (Sıradaki: ${topJob.tag || "#---"} — ${topJob.filename || "belge.pdf"})`;
-    } else {
-        autoOpt.textContent = "Otomatik (Sıradaki Aktif İş)";
-    }
+    autoOpt.textContent = "Sıradaki iş";
     nlpTargetJobSelect.appendChild(autoOpt);
 
     if (Array.isArray(jobsList)) {
@@ -541,8 +557,13 @@ function selectNlpTargetJob(jobId, focusInput = true) {
 
 function renderQueue(jobs) {
     cachedJobs = Array.isArray(jobs) ? jobs : [];
-    queueCountBadge.textContent = `${cachedJobs.length} İş`;
+    queueCountBadge.textContent = String(cachedJobs.length);
     if (queueBadge) queueBadge.textContent = `${cachedJobs.length} İş`;
+    const sidebarQueueBadge = document.getElementById("sidebarQueueBadge");
+    if (sidebarQueueBadge) {
+        sidebarQueueBadge.textContent = String(cachedJobs.length);
+        sidebarQueueBadge.style.display = cachedJobs.length > 0 ? "inline-flex" : "none";
+    }
     syncNlpTargetSelector(cachedJobs);
 
     if (cachedJobs.length === 0) {
@@ -561,7 +582,7 @@ function renderQueue(jobs) {
     cachedJobs.forEach(job => {
         const isNlpTargeted = selectedNlpJobId !== "AUTO" && String(selectedNlpJobId) === String(job.job_id);
         const row = document.createElement("div");
-        row.className = `spool-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
+        row.className = `spool-row job-row ${job.is_vip ? "vip-row" : ""} ${isNlpTargeted ? "nlp-target-selected" : ""}`.trim();
         row.id = `job-${escapeHtml(job.job_id)}`;
         row.setAttribute("data-job-id", job.job_id);
         row.setAttribute("draggable", "true");
@@ -656,57 +677,50 @@ function renderQueue(jobs) {
             return `<option value="${safePName}">${safePName}${isBusy}</option>`;
         }).join("");
 
+        const cleanCode = safeTag.replace(/^#/, "");
+        const metaParts = [
+            `<span class="job-code">Kod ${cleanCode}</span>`,
+            `${pagesCount} sayfa`,
+            colorSpec
+        ];
+        if (job.duplex) metaParts.push("çift yüz");
+        if (copiesCount > 1) metaParts.push(`${copiesCount} kopya`);
+        if (paperSize === "A3") metaParts.push("A3");
+        if (orientSpec) metaParts.push(orientSpec.toLowerCase());
+        const formattedPrice = `₺${totalPrice.replace(".", ",")}`;
+
         row.innerHTML = `
-            <div class="spool-order-cell">
-                <div class="drag-handle" title="Kuyruk sırasını değiştirmek için sürükleyin" draggable="false">⠿</div>
-                <div class="order-move-btns">
-                    <button type="button" class="btn-move btn-move-up" data-job-id="${safeJobId}" title="Bir yukarı taşı">▲</button>
-                    <button type="button" class="btn-move btn-move-down" data-job-id="${safeJobId}" title="Bir aşağı taşı">▼</button>
+            <div class="job-info drag-handle">
+                <div class="job-title-line">
+                    <div class="job-filename" title="${safeFilename}">${safeFilename}</div>
+                    ${job.is_vip ? '<span class="vip-tag vip-badge">Öncelikli</span>' : ''}
                 </div>
+                <div class="job-meta">${metaParts.join(" · ")}</div>
             </div>
-            <div class="spool-tag-cell">
-                <div class="spool-tag-block ${job.is_vip ? 'vip-tag' : ''}">${safeTag}</div>
-            </div>
-            <div class="spool-doc-cell">
-                <div class="spool-title-line">
-                    <div class="spool-filename" title="${safeFilename}">${safeFilename}</div>
-                    ${job.is_vip ? '<span class="vip-badge">VIP Öncelikli</span>' : ''}
-                </div>
-                <div class="spool-specs-bar">
-                    <span class="spec-chip ${colorChipClass}">${colorSpec}</span>
-                    <span class="spec-chip ${job.duplex ? 'duplex' : ''}">${duplexSpec}</span>
-                    <span class="spec-chip">${paperSpec}</span>
-                    ${orientSpec ? `<span class="spec-chip">${orientSpec}</span>` : ""}
-                    ${nupSpec ? `<span class="spec-chip">${nupSpec}</span>` : ""}
-                    <span class="spec-chip">${pagesLabel} &times; ${copiesCount} Kopya = ${printedSheets} Yaprak${job.duplex ? ` (${totalFaces} Yüz)` : ""}</span>
-                    <span class="spec-chip">${rangeSpec}</span>
-                </div>
-            </div>
-            <div class="spool-ttl-cell">
-                <span class="ttl-badge ${ttlClass}">Kalan: ${ttlRemaining}s</span>
-                <span class="ttl-sub">${ageSec}s önce</span>
-            </div>
-            <div class="spool-price-cell">
-                <span class="pos-amount">₺${totalPrice}</span>
-                <span class="pos-formula">${formulaHtml}</span>
-            </div>
-            <div class="spool-actions-cell">
-                <button type="button" class="btn-nlp-target ${isNlpTargeted ? 'active' : ''}" data-job-id="${safeJobId}" title="Bu işi Akıllı Asistan ile ayarlamak için seç">
-                    ⚡ Hızlı Ayarla
-                </button>
-                <button type="button" class="btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'VIP Önceliğini Kaldır' : 'VIP Öncelikli Sıraya Al'}">
-                    ${job.is_vip ? 'VIP Öncelikli' : '+ Öncelik'}
-                </button>
-                <select class="hw-select job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin">
+            <div class="job-ttl ${ttlClass}">Kalan süre ${formatRemainingTime(ttlRemaining)}</div>
+            <div class="job-actions">
+                <span class="job-amount" title="${formulaHtml}">${formattedPrice}</span>
+                <select class="job-printer-select" data-job-id="${safeJobId}" title="Bu iş için yazıcı seçin">
                     <option value="AUTO">Otomatik (${escapeHtml(idlePrinterName || "Boş Yazıcı")})</option>
                     ${printerOptionsHtml}
                 </select>
-                <button type="button" class="btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
+                <button type="button" class="btn btn-accent btn-print" data-job-id="${safeJobId}" data-job-tag="${safeTag}">
                     Yazdır
                 </button>
-                <button type="button" class="btn-cancel" data-job-id="${safeJobId}" title="İptal Et ve Listeden Kaldır">
-                    İptal
-                </button>
+                <div class="job-secondary-actions">
+                    <button type="button" class="icon-action-btn btn-vip ${job.is_vip ? 'active' : ''}" data-job-id="${safeJobId}" title="${job.is_vip ? 'Önceliği kaldır' : 'Öncelik ver'}" aria-label="Öncelik">
+                        <svg viewBox="0 0 24 24" fill="${job.is_vip ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    </button>
+                    <button type="button" class="icon-action-btn btn-move-up" data-job-id="${safeJobId}" title="Yukarı taşı" aria-label="Yukarı taşı">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+                    </button>
+                    <button type="button" class="icon-action-btn btn-move-down" data-job-id="${safeJobId}" title="Aşağı taşı" aria-label="Aşağı taşı">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <button type="button" class="icon-action-btn danger btn-cancel" data-job-id="${safeJobId}" title="İşi iptal et" aria-label="İşi iptal et">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
             </div>
         `;
 
@@ -1437,7 +1451,7 @@ function renderPosStats() {
     const elRevenue = document.getElementById("posRevenue");
     if (elMono) elMono.textContent = String(posStats.mono_pages);
     if (elColor) elColor.textContent = String(posStats.color_pages);
-    if (elRevenue) elRevenue.textContent = `₺${posStats.ciro.toFixed(2)}`;
+    if (elRevenue) elRevenue.textContent = `₺${posStats.ciro.toFixed(2).replace(".", ",")}`;
 }
 
 function resetPosStats() {
@@ -1617,12 +1631,10 @@ async function fetchHistory(showToastFeedback = false) {
         cachedHistory = Array.isArray(data) ? data : [];
 
         if (historyCountBadge) {
-            historyCountBadge.textContent = `${cachedHistory.length} İŞ`;
+            historyCountBadge.textContent = cachedHistory.length > 0 ? `· ${cachedHistory.length}` : "";
         }
 
-        if (currentSpoolTab === "history") {
-            renderHistory(cachedHistory);
-        }
+        renderHistory(cachedHistory);
 
         if (showToastFeedback) {
             showToast("Baskı geçmişi güncellendi", "info");
@@ -1632,74 +1644,60 @@ async function fetchHistory(showToastFeedback = false) {
     }
 }
 
+function buildHistoryRow(item) {
+    const row = document.createElement("div");
+    row.className = "history-row";
+
+    const colTag = document.createElement("div");
+    colTag.className = "history-code";
+    colTag.textContent = item.tag || "#---";
+
+    const colMode = document.createElement("div");
+    colMode.className = "history-type";
+    colMode.textContent = item.color_label || "Siyah-Beyaz";
+
+    const colSheets = document.createElement("div");
+    colSheets.className = "history-sheets";
+    const totalSheets = item.total_sheets || 1;
+    const pages = item.pages || totalSheets;
+    colSheets.textContent = `${totalSheets} yaprak (${pages} sayfa)`;
+
+    const colTime = document.createElement("div");
+    colTime.className = "history-time";
+    colTime.textContent = [item.date, item.time].filter(Boolean).join(" ");
+
+    const colPrice = document.createElement("div");
+    colPrice.className = "history-price";
+    colPrice.textContent = `₺${Number(item.price || 0).toFixed(2).replace(".", ",")}`;
+
+    row.appendChild(colTag);
+    row.appendChild(colMode);
+    row.appendChild(colSheets);
+    row.appendChild(colTime);
+    row.appendChild(colPrice);
+    return row;
+}
+
 function renderHistory(items) {
-    if (!historyList || !emptyHistoryState) return;
+    const pageHistoryList = document.getElementById("pageHistoryList");
+    const pageHistoryEmpty = document.getElementById("pageHistoryEmpty");
 
-    if (!items || items.length === 0) {
-        emptyHistoryState.style.display = "flex";
-        historyList.style.display = "none";
-        historyList.innerHTML = "";
-        return;
-    }
-
-    emptyHistoryState.style.display = "none";
-    historyList.style.display = "flex";
-    historyList.innerHTML = "";
-
-    items.forEach((item) => {
-        const row = document.createElement("div");
-        row.className = "history-row";
-
-        // 1. Sıra Kodu (İş Numarası: #01, #02 vb.)
-        const colTag = document.createElement("div");
-        const tagBadge = document.createElement("span");
-        tagBadge.className = "history-tag-badge";
-        tagBadge.textContent = item.tag || "#---";
-        colTag.appendChild(tagBadge);
-
-        // 2. Baskı Türü (Renkli / Siyah-Beyaz)
-        const colMode = document.createElement("div");
-        const modeBadge = document.createElement("span");
-        if (item.color_label === "Renkli") {
-            modeBadge.className = "history-badge history-badge-color";
-            modeBadge.innerHTML = "● Renkli";
-        } else if (item.color_label === "Renkli + S/B") {
-            modeBadge.className = "history-badge history-badge-mixed";
-            modeBadge.innerHTML = "◐ Renkli + S/B";
-        } else {
-            modeBadge.className = "history-badge history-badge-mono";
-            modeBadge.innerHTML = "○ Siyah-Beyaz";
+    const populate = (listEl, emptyEl) => {
+        if (!listEl || !emptyEl) return;
+        if (!items || items.length === 0) {
+            emptyEl.style.display = "flex";
+            listEl.style.display = "none";
+            listEl.innerHTML = "";
+            return;
         }
-        colMode.appendChild(modeBadge);
+        emptyEl.style.display = "none";
+        listEl.style.display = "flex";
+        listEl.innerHTML = "";
+        items.forEach((item) => listEl.appendChild(buildHistoryRow(item)));
+    };
 
-        // 3. Sayfa & Yaprak Bilgisi
-        const colSheets = document.createElement("div");
-        colSheets.className = "history-sheets-info";
-        const totalSheets = item.total_sheets || 1;
-        const pages = item.pages || totalSheets;
-        colSheets.innerHTML = `<strong>${totalSheets}</strong> Yaprak <small>(${pages} Syf)</small>`;
-
-        // 4. İşlem Zamanı (Saat & Tarih)
-        const colTime = document.createElement("div");
-        colTime.className = "history-time-cell";
-        const timeText = item.time || "";
-        const dateText = item.date || "";
-        colTime.innerHTML = `<span>${dateText}</span><span class="history-clock">${timeText}</span>`;
-
-        // 5. Tutar (₺)
-        const colPrice = document.createElement("div");
-        colPrice.className = "history-price-cell";
-        const priceVal = Number(item.price || 0).toFixed(2);
-        colPrice.textContent = `₺${priceVal}`;
-
-        row.appendChild(colTag);
-        row.appendChild(colMode);
-        row.appendChild(colSheets);
-        row.appendChild(colTime);
-        row.appendChild(colPrice);
-
-        historyList.appendChild(row);
-    });
+    populate(historyList, emptyHistoryState);
+    populate(pageHistoryList, pageHistoryEmpty);
 }
 
 btnRefreshQueue.addEventListener("click", () => {
@@ -1818,7 +1816,7 @@ async function fetchAccountingReport(openModalAfter = false) {
             const elRevenue = document.getElementById("posRevenue");
             if (elMono) elMono.textContent = String(data.mono_sheets || 0);
             if (elColor) elColor.textContent = String(data.color_sheets || 0);
-            if (elRevenue) elRevenue.textContent = `₺${Number(data.total_revenue || 0).toFixed(2)}`;
+            if (elRevenue) elRevenue.textContent = `₺${Number(data.total_revenue || 0).toFixed(2).replace(".", ",")}`;
         }
 
         renderZReportModal(data);
@@ -1980,6 +1978,19 @@ function renderSupplies(data) {
     if (hdrPaperPct) hdrPaperPct.textContent = `%${paper.percent ?? "--"}`;
     if (hdrMonoPct) hdrMonoPct.textContent = `%${mono.percent ?? "--"}`;
     if (hdrColorPct) hdrColorPct.textContent = `%${color.percent ?? "--"}`;
+
+    const sidebarSupplies = document.getElementById("sidebarSuppliesSummary");
+    if (sidebarSupplies) {
+        const pPct = paper.percent !== undefined ? `%${Math.round(paper.percent)}` : "--%";
+        const mPct = mono.percent !== undefined ? `%${Math.round(mono.percent)}` : "--%";
+        sidebarSupplies.textContent = `Kağıt ${pPct} · Toner ${mPct}`;
+        sidebarSupplies.classList.remove("is-warning", "is-danger");
+        if (paper.status === "critical" || mono.status === "critical" || color.status === "critical") {
+            sidebarSupplies.classList.add("is-danger");
+        } else if (paper.status === "warning" || mono.status === "warning" || color.status === "warning") {
+            sidebarSupplies.classList.add("is-warning");
+        }
+    }
 
     const applyChipStatus = (el, status) => {
         if (!el) return;
@@ -2193,4 +2204,101 @@ window.addEventListener("DOMContentLoaded", async () => {
     setInterval(fetchAccountingReport, 10000);
     setInterval(fetchSupplies, 10000);
     setInterval(checkAutopilotStatus, 5000);
+
+    // Sidebar Navigation
+    const pageTitles = {
+        queue: "Baskı kuyruğu",
+        history: "Geçmiş işler",
+        reports: "Özet ve raporlar",
+        supplies: "Sarf malzemesi",
+        settings: "Ayarlar"
+    };
+    const pageTitleEl = document.getElementById("pageTitle");
+    const navItems = document.querySelectorAll(".sidebar-nav .nav-item");
+    const pageViews = document.querySelectorAll(".page-view");
+
+    function switchSidebarPage(page) {
+        navItems.forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.page === page);
+        });
+        pageViews.forEach((view) => {
+            view.hidden = view.id !== `page-${page}`;
+        });
+        if (pageTitleEl && pageTitles[page]) {
+            pageTitleEl.textContent = pageTitles[page];
+        }
+        if (page === "history") {
+            fetchHistory(false);
+        }
+        if (headerMenuDropdown) {
+            headerMenuDropdown.classList.remove("open");
+        }
+    }
+
+    navItems.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            switchSidebarPage(btn.dataset.page || "queue");
+        });
+    });
+
+    // Collapsible Connection Card (closed by default)
+    const connectionCard = document.getElementById("connectionCard");
+    const btnToggleConnection = document.getElementById("btnToggleConnection");
+    const connectionCardBody = document.getElementById("connectionCardBody");
+    if (connectionCard && btnToggleConnection && connectionCardBody) {
+        btnToggleConnection.addEventListener("click", () => {
+            const isOpen = connectionCard.classList.toggle("open");
+            btnToggleConnection.setAttribute("aria-expanded", String(isOpen));
+            connectionCardBody.hidden = !isOpen;
+        });
+    }
+
+    // Command Bar: Ctrl+K shortcut & chip reveal on focus
+    const nlpPanel = document.getElementById("nlp-terminal-panel");
+    if (nlpPanel && nlpCommandInput) {
+        nlpCommandInput.addEventListener("focus", () => {
+            nlpPanel.classList.add("expanded");
+        });
+        document.addEventListener("click", (e) => {
+            if (!nlpPanel.contains(e.target)) {
+                nlpPanel.classList.remove("expanded");
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                switchSidebarPage("queue");
+                nlpPanel.classList.add("expanded");
+                nlpCommandInput.focus();
+                nlpCommandInput.select();
+            }
+        });
+    }
+
+    // Placeholder & History Page shortcuts
+    const btnPlaceholderZReport = document.getElementById("btnPlaceholderZReport");
+    if (btnPlaceholderZReport && btnZReport) {
+        btnPlaceholderZReport.addEventListener("click", () => btnZReport.click());
+    }
+    const btnPlaceholderSupplies = document.getElementById("btnPlaceholderSupplies");
+    if (btnPlaceholderSupplies && btnSuppliesModal) {
+        btnPlaceholderSupplies.addEventListener("click", () => btnSuppliesModal.click());
+    }
+    const btnPageHistoryRefresh = document.getElementById("btnPageHistoryRefresh");
+    if (btnPageHistoryRefresh) {
+        btnPageHistoryRefresh.addEventListener("click", () => fetchHistory(true));
+    }
+    const btnPageHistoryZReport = document.getElementById("btnPageHistoryZReport");
+    if (btnPageHistoryZReport && btnZReport) {
+        btnPageHistoryZReport.addEventListener("click", () => btnZReport.click());
+    }
+
+    // Close actions dropdown when any item inside it is clicked
+    if (headerMenuDropdown) {
+        headerMenuDropdown.querySelectorAll(".dropdown-item").forEach((item) => {
+            item.addEventListener("click", () => {
+                headerMenuDropdown.classList.remove("open");
+            });
+        });
+    }
 });
