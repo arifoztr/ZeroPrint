@@ -51,6 +51,60 @@ def _make_pdf(num_pages: int = 6) -> bytes:
 class TestTurkishNlpFallback:
     """Tests for deterministic Turkish rule-based NLP fallback parser."""
 
+    def test_default_duplex_is_double_sided_when_unspecified(self) -> None:
+        """Verify that duplex defaults to True (Arkalı Önlü) when not specified in NLP commands."""
+        # Unspecified duplex commands must default to True (Arkalı Önlü)
+        assert parse_turkish_print_command_fallback("")["duplex"] is True
+        assert parse_turkish_print_command_fallback("2 kopya")["duplex"] is True
+        assert parse_turkish_print_command_fallback("renkli bas")["duplex"] is True
+        assert parse_turkish_print_command_fallback("yatay 3 kopya")["duplex"] is True
+        assert (
+            parse_turkish_print_command_fallback("tek sayfalar 1 kopya")["duplex"]
+            is True
+        )
+        assert parse_turkish_print_command_fallback("çift sayfalar")["duplex"] is True
+
+        # Explicit single-sided commands must yield False (Tek Yüz)
+        assert parse_turkish_print_command_fallback("tek yüz")["duplex"] is False
+        assert parse_turkish_print_command_fallback("tek taraflı")["duplex"] is False
+        assert parse_turkish_print_command_fallback("tek taraf")["duplex"] is False
+        assert parse_turkish_print_command_fallback("tek yön")["duplex"] is False
+        assert parse_turkish_print_command_fallback("tek yönlü")["duplex"] is False
+        assert parse_turkish_print_command_fallback("simplex")["duplex"] is False
+        assert (
+            parse_turkish_print_command_fallback("arkalı önlü olmasın")["duplex"]
+            is False
+        )
+        assert (
+            parse_turkish_print_command_fallback("çift taraflı olmasın")["duplex"]
+            is False
+        )
+
+        # Explicit double-sided commands must yield True
+        assert parse_turkish_print_command_fallback("arkalı önlü")["duplex"] is True
+        assert parse_turkish_print_command_fallback("çift taraflı")["duplex"] is True
+        assert parse_turkish_print_command_fallback("duplex")["duplex"] is True
+        assert parse_turkish_print_command_fallback("dubleks")["duplex"] is True
+        assert parse_turkish_print_command_fallback("tek yüz olmasın")["duplex"] is True
+
+        # normalize_print_settings defaults to True when duplex is omitted
+        assert normalize_print_settings({})["duplex"] is True
+        assert normalize_print_settings({"copies": 3})["duplex"] is True
+
+        # LLM guard: if prompt did not request single-sided, LLM outputting false is corrected to True
+        corrected = normalize_print_settings(
+            {"copies": 2, "color": True, "duplex": False},
+            fallback_prompt="2 kopya renkli bas",
+        )
+        assert corrected["duplex"] is True
+
+        # But if user explicitly said single-sided, False is honored
+        honored_false = normalize_print_settings(
+            {"copies": 2, "color": True, "duplex": False},
+            fallback_prompt="2 kopya renkli tek yüz bas",
+        )
+        assert honored_false["duplex"] is False
+
     def test_system_prompt_contains_schema_keys(self) -> None:
         """SYSTEM_PROMPT must specify all 5 schema fields and JSON-only constraint."""
         for key in ("copies", "color", "duplex", "page_range", "orientation"):
@@ -92,7 +146,7 @@ class TestTurkishNlpFallback:
                 {
                     "copies": 3,
                     "color": True,
-                    "duplex": False,
+                    "duplex": True,
                     "page_range": "odd",
                     "orientation": "portrait",
                 },
@@ -112,7 +166,7 @@ class TestTurkishNlpFallback:
                 {
                     "copies": 4,
                     "color": False,
-                    "duplex": False,
+                    "duplex": True,
                     "page_range": "2-7",
                     "orientation": "landscape",
                 },
@@ -122,7 +176,7 @@ class TestTurkishNlpFallback:
                 {
                     "copies": 2,
                     "color": True,
-                    "duplex": False,
+                    "duplex": True,
                     "page_range": "3",
                     "orientation": "portrait",
                 },
@@ -152,9 +206,39 @@ class TestTurkishNlpFallback:
                 {
                     "copies": 10,
                     "color": False,
-                    "duplex": False,
+                    "duplex": True,
                     "page_range": "even",
                     "orientation": "landscape",
+                },
+            ),
+            (
+                "2 kopya renkli bas",
+                {
+                    "copies": 2,
+                    "color": True,
+                    "duplex": True,
+                    "page_range": "all",
+                    "orientation": "portrait",
+                },
+            ),
+            (
+                "tek taraflı 3 kopya",
+                {
+                    "copies": 3,
+                    "color": False,
+                    "duplex": False,
+                    "page_range": "all",
+                    "orientation": "portrait",
+                },
+            ),
+            (
+                "tek yüz olmasın 2 kopya",
+                {
+                    "copies": 2,
+                    "color": False,
+                    "duplex": True,
+                    "page_range": "all",
+                    "orientation": "portrait",
                 },
             ),
         ],

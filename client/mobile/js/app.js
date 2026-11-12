@@ -491,7 +491,7 @@ function applyNlpParsedConfig(data) {
     }
 
     const colorLabel = isColor ? "Renkli" : "S/B";
-    const duplexLabel = isDuplex ? "Çift Yüz" : "Tek Yüz";
+    const duplexLabel = isDuplex ? "Arkalı Önlü" : "Tek Yüz";
     const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
     let rangeLabel = rangeVal.toUpperCase();
     if (rangeVal === "all") rangeLabel = "Tümü";

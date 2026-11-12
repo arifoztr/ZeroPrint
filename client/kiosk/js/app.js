@@ -653,7 +653,7 @@ function renderQueue(jobs) {
         }
         const nupSpec = (nup > 1) ? `1 Kağıda ${nup} Syf` : "";
 
-        const duplexSpec = job.duplex ? "Çift Yön" : "Tek Yön";
+        const duplexSpec = job.duplex ? "Arkalı Önlü" : "Tek Yüz";
         const rangeSpec = job.page_range && job.page_range !== "all"
             ? `Aralık: ${escapeHtml(job.page_range)}`
             : "Tüm Sayfalar";
@@ -995,7 +995,7 @@ async function checkAutopilotStatus() {
 function formatKioskNlpSummary(parsed, targetTag) {
     const copiesNum = Math.max(1, parseInt(parsed.copies ?? 1, 10) || 1);
     const colorLabel = parsed.color ? "Renkli" : "S/B";
-    const duplexLabel = parsed.duplex ? "Çift Yön" : "Tek Yön";
+    const duplexLabel = parsed.duplex ? "Arkalı Önlü" : "Tek Yüz";
     const rawRange = String(parsed.page_range || "all").trim().toLowerCase();
     let rangeLabel = "Tümü";
     if (rawRange === "odd") rangeLabel = "Tek Sayfalar";

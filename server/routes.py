@@ -1594,7 +1594,7 @@ async def update_kiosk_job_settings_route(
     new_duplex = (
         body.duplex
         if body.duplex is not None
-        else nlp_parsed.get("duplex", getattr(job, "duplex", False))
+        else nlp_parsed.get("duplex", getattr(job, "duplex", True))
     )
     new_page_range = (
         body.page_range

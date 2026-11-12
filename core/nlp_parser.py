@@ -40,7 +40,7 @@ JSON Şeması:
   "duration_minutes": int veya null (otopilot süresi dakika cinsinden, örn: 60),
   "copies": int (varsayılan: 1),
   "color": bool (renkli mi? varsayılan: false),
-  "duplex": bool (arkalı önlü / çift taraflı mı? varsayılan: false),
+  "duplex": bool (arkalı önlü / çift taraflı mı? varsayılan: true),
   "page_range": str ("all", "odd", "even" veya "1-5" gibi aralık, varsayılan: "all"),
   "orientation": str ("portrait" veya "landscape", varsayılan: "portrait")
 }
@@ -52,6 +52,7 @@ Kurallar:
 - "Önümüzdeki 1 saat boyunca kuyruğa gelen işleri yazdır", "30 dakika boyunca gelen tüm işleri otomatik bas", "1 saat otomatik yazdır" -> action: "start_autopilot", duration_minutes: 60 (veya dakika)
 - "Otopilotu durdur", "Otomatik yazdırmayı kapat" -> action: "stop_autopilot"
 - Belirli yazdırma ayarları ("2 kopya renkli arkalı önlü", vs.) -> action: "set_settings"
+- Baskı yüzü (duplex) belirtilmemişse varsayılan olarak HER ZAMAN true (arkalı önlü) olmalıdır. Yalnızca kullanıcı açıkça "tek yüz", "tek taraflı", "tek yönlü", "simplex", "ön yüz" veya "arkalı önlü olmasın" dediğinde false yapılmalıdır.
 """
 
 # Turkish number words mapped to integer values
@@ -124,7 +125,7 @@ def normalize_print_settings(
     - duration_minutes: int | None (1..720 or None)
     - copies: int (1..99, default 1)
     - color: bool (default False)
-    - duplex: bool (default False)
+    - duplex: bool (default True)
     - page_range: str ("all", "odd", "even", or valid numeric spec, default "all")
     - orientation: str ("portrait" or "landscape", default "portrait")
     """
@@ -137,7 +138,7 @@ def normalize_print_settings(
             "duration_minutes": None,
             "copies": 1,
             "color": False,
-            "duplex": False,
+            "duplex": True,
             "page_range": "all",
             "orientation": "portrait",
         }
@@ -248,6 +249,11 @@ def normalize_print_settings(
     else:
         duplex = fallback["duplex"]
 
+    # When fallback_prompt is provided and user did not specify simplex,
+    # maintain default True (Arkalı Önlü) even if external LLM output was false
+    if fallback_prompt.strip() and not duplex and fallback.get("duplex") is True:
+        duplex = True
+
     # 7. page_range (str)
     raw_range = raw.get("page_range", fallback["page_range"])
     page_range = fallback["page_range"]
@@ -320,7 +326,7 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
     - duration_minutes: int | None (for autopilot)
     - copies: int (1..99, default 1)
     - color: bool (default False)
-    - duplex: bool (default False)
+    - duplex: bool (default True)
     - page_range: str ("all", "odd", "even", "1-N", "A-B", "N", "1,3,5", default "all")
     - orientation: str ("portrait" or "landscape", default "portrait")
     - source: "fallback"
@@ -332,7 +338,7 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
     duration_minutes: int | None = None
     copies = 1
     color = False
-    duplex = False
+    duplex = True
     page_range = "all"
     orientation = "portrait"
 
@@ -535,25 +541,29 @@ def parse_turkish_print_command_fallback(prompt: str) -> dict[str, Any]:
     # --- 3. DUPLEX ---
     has_simplex = bool(
         re.search(
-            r"\b(?:tek\s+(?:yüz(?:lü)?|yuz(?:lu)?|taraflı|tarafli|yön(?:lü)?|yon(?:lu)?)|simplex)\b"
-            r"|(?:arkalı\s+önlü|önlü\s+arkalı|çift\s+taraflı|çift\s+yüz)\s+(?:olmasın|olmasin|değil|degil)",
+            r"\b(?:tek\s+(?:yüz(?:lü)?|yuz(?:lu)?|taraf(?:lı)?|taraf(?:li)?|yön(?:lü)?|yon(?:lu)?)|simplex|(?:sadece\s+|yalnızca\s+)?ön\s+yüz(?:ü)?)\b(?!\s+(?:olmasın|olmasin|değil|degil|istemiyorum))"
+            r"|(?:arkalı\s*[\-/]?\s*önlü|önlü\s*[\-/]?\s*arkalı|çift\s+(?:taraflı|tarafli|yüz(?:lü)?|yuz(?:lu)?|taraf)|duplex|dubleks)\s+(?:olmasın|olmasin|değil|degil|istemiyorum)",
             text,
         )
     )
     has_duplex = bool(
         re.search(
             r"\b(?:arkalı\s*[\-/]?\s*önlü|arkali\s*[\-/]?\s*onlu|önlü\s*[\-/]?\s*arkalı|onlu\s*[\-/]?\s*arkali"
-            r"|çift\s+(?:taraflı|tarafli|yüz(?:lü)?|yuz(?:lu)?|yön(?:lü)?|yon(?:lu)?)"
-            r"|cift\s+(?:tarafli|yuz(?:lu)?|yon(?:lu)?)"
-            r"|iki\s+(?:taraflı|tarafli|yüz(?:lü)?|yuz(?:lu)?|yön(?:lü)?|yon(?:lu)?)"
-            r"|duplex|dubleks)\b",
+            r"|çift\s+(?:taraflı|tarafli|yüz(?:lü)?|yuz(?:lu)?|yön(?:lü)?|yon(?:lu)?|taraf)"
+            r"|cift\s+(?:tarafli|yuz(?:lu)?|yon(?:lu)?|taraf)"
+            r"|iki\s+(?:taraflı|tarafli|yüz(?:lü)?|yuz(?:lu)?|yön(?:lü)?|yon(?:lu)?|taraf)"
+            r"|duplex|dubleks)\b(?!\s+(?:olmasın|olmasin|değil|degil|istemiyorum))"
+            r"|(?:tek\s+(?:yüz(?:lü)?|yuz(?:lu)?|taraf(?:lı)?|taraf(?:li)?|yön(?:lü)?|yon(?:lu)?)|simplex)\s+(?:olmasın|olmasin|değil|degil|istemiyorum)",
             text,
         )
     )
-    if has_duplex and not has_simplex:
-        duplex = True
-    elif has_simplex:
+    if has_simplex and not has_duplex:
         duplex = False
+    elif has_duplex:
+        duplex = True
+    else:
+        # Default is duplex (Arkalı Önlü) when print face is not specified
+        duplex = True
 
     # --- 4. ORIENTATION ---
     if re.search(r"\b(?:yatay|yan(?:dan)?|landscape|enine)\b", text):

@@ -190,7 +190,7 @@ function updateSelectionSummary() {
     }
 
     const colorLabel = isColor ? "Renkli" : "Siyah/Beyaz";
-    const duplexLabel = isDuplex ? "Arkalı önlü" : "Tek yüz";
+    const duplexLabel = isDuplex ? "Arkalı Önlü" : "Tek Yüz";
     selectionSummary.textContent = `${colorLabel} · ${duplexLabel} · ${selectedPaperSize} · ${copies} kopya`;
     selectionHint.textContent = selectedFiles.length > 1
         ? `${selectedFiles.length} dosya gönderime hazır`
@@ -686,7 +686,7 @@ function applyNlpParsedConfig(data) {
     }
 
     const colorLabel = isColor ? "Renkli" : "S/B";
-    const duplexLabel = isDuplex ? "Arkalı önlü" : "Tek yüz";
+    const duplexLabel = isDuplex ? "Arkalı Önlü" : "Tek Yüz";
     const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
     let rangeLabel = rangeVal;
     if (rangeVal === "all") rangeLabel = "Tümü";
