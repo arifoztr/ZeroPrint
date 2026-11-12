@@ -92,12 +92,13 @@ let selectedPaperSize = "A4";
 let selectedOrientation = "auto";
 let selectedNup = 1;
 let autoResetTimer = null;
+let isCustomRangeMode = false;
 
 // CamScanner & Belge Filtresi State
 let isImageFile = false;
-let selectedImageFilter = "bw_binarize"; // Varsayılan önerilen filtre: S/B Belge Tarama
+let selectedImageFilter = "bw_binarize";
 let selectedRotation = 0;
-let selectedCropBox = null; // null veya [left, top, right, bottom]
+let selectedCropBox = null;
 
 // Elements
 const qrImg = document.getElementById("qr-img");
@@ -106,6 +107,13 @@ const qrTimerSec = document.getElementById("qr-timer-sec");
 const dropArea = document.getElementById("drop-area");
 const fileInput = document.getElementById("file-input");
 const fileBadge = document.getElementById("file-badge");
+const fileSelectedRow = document.getElementById("file-selected-row");
+const btnRemoveFile = document.getElementById("btn-remove-file");
+const settingsPlaceholder = document.getElementById("settings-placeholder");
+const settingsWorkspace = document.getElementById("settings-workspace");
+const selectionSummary = document.getElementById("selection-summary");
+const selectionHint = document.getElementById("selection-hint");
+
 const btnMinus = document.getElementById("btn-minus");
 const btnPlus = document.getElementById("btn-plus");
 const copiesVal = document.getElementById("copies-val");
@@ -122,6 +130,8 @@ const btnNup1 = document.getElementById("btn-nup-1");
 const btnNup2 = document.getElementById("btn-nup-2");
 const btnNup4 = document.getElementById("btn-nup-4");
 const pageRangeInput = document.getElementById("page-range-input");
+const pageRangeCustomWrap = document.getElementById("page-range-custom-wrap");
+const btnRangeCustom = document.getElementById("btn-range-custom");
 const btnSubmit = document.getElementById("btn-submit");
 const uploadView = document.getElementById("upload-view");
 const resultView = document.getElementById("result-view");
@@ -171,6 +181,22 @@ const zoomImg = document.getElementById("zoom-img");
 const zoomCaption = document.getElementById("zoom-caption");
 const btnCloseZoom = document.getElementById("btn-close-zoom");
 
+function updateSelectionSummary() {
+    if (!selectionSummary || !selectionHint) return;
+    if (!selectedFiles || selectedFiles.length === 0) {
+        selectionSummary.textContent = "Henüz belge seçilmedi";
+        selectionHint.textContent = "Önce bir belge seçin";
+        return;
+    }
+
+    const colorLabel = isColor ? "Renkli" : "Siyah/Beyaz";
+    const duplexLabel = isDuplex ? "Arkalı önlü" : "Tek yüz";
+    selectionSummary.textContent = `${colorLabel} · ${duplexLabel} · ${selectedPaperSize} · ${copies} kopya`;
+    selectionHint.textContent = selectedFiles.length > 1
+        ? `${selectedFiles.length} dosya gönderime hazır`
+        : `${selectedFiles[0].name} gönderime hazır`;
+}
+
 function openZoomModal(imgSrc, caption) {
     if (previewZoomModal && zoomImg) {
         zoomImg.src = imgSrc;
@@ -204,7 +230,7 @@ async function fetchPreview() {
     previewAbortController = new AbortController();
     const currentSignal = previewAbortController.signal;
 
-    if (previewSection) previewSection.style.display = "block";
+    if (previewSection) previewSection.style.display = "flex";
     if (previewSummaryBadge) previewSummaryBadge.textContent = "Önizleme hazırlanıyor...";
 
     try {
@@ -248,6 +274,7 @@ async function fetchPreview() {
 
         const data = await res.json();
         if (currentSignal.aborted) return;
+
         const totalDocPages = data.total_document_pages || data.total_sheets;
         const totalSheets = data.total_sheets;
         const totalFaces = data.total_faces || (isDuplex ? totalSheets * 2 : totalSheets);
@@ -263,14 +290,14 @@ async function fetchPreview() {
             breakdown = " (Tümü S/B)";
         }
 
-        const summaryText = `${totalDocPages} Sayfa → ${totalSheets} Yaprak${isDuplex ? ` (${totalFaces} Yüz)` : ""}${breakdown}`;
+        const summaryText = `${totalDocPages} Sayfa -> ${totalSheets} Yaprak${isDuplex ? ` (${totalFaces} Yüz)` : ""}${breakdown}`;
         if (previewSummaryBadge) previewSummaryBadge.textContent = summaryText;
 
         if (previewGallery) {
             previewGallery.innerHTML = "";
             const previews = data.previews || [];
             if (previews.length === 0) {
-                previewGallery.innerHTML = `<div style="font-family:var(--font-sans);font-size:0.85rem;color:var(--text-secondary);padding:0.75rem;">Önizleme bulunamadı.</div>`;
+                previewGallery.innerHTML = `<div style="font-size:15px;color:var(--text-muted);padding:8px;">Önizleme bulunamadı.</div>`;
             } else {
                 previews.forEach((p) => {
                     const card = document.createElement("div");
@@ -291,7 +318,7 @@ async function fetchPreview() {
     } catch (err) {
         if (err.name === "AbortError") return;
         console.warn("Preview error:", err);
-        if (previewSummaryBadge) previewSummaryBadge.textContent = "Önizleme Alınamadı";
+        if (previewSummaryBadge) previewSummaryBadge.textContent = "Önizleme alınamadı";
     }
 }
 
@@ -372,6 +399,13 @@ setInterval(() => fetchQR(false), 15000);
 
 // Dosya Seçimi & Sürükle-Bırak
 dropArea.addEventListener("click", () => fileInput.click());
+dropArea.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+    }
+});
+
 fileInput.addEventListener("change", (e) => {
     if (e.target.files && e.target.files.length > 0) {
         handleFiles(e.target.files);
@@ -419,7 +453,7 @@ function handleFiles(files) {
 
     isImageFile = (selectedFiles.length === 1 && containsImage);
     if (isImageFile) {
-        if (camscannerPanel) camscannerPanel.style.display = "block";
+        if (camscannerPanel) camscannerPanel.style.display = "flex";
         selectedImageFilter = "bw_binarize";
     } else {
         if (camscannerPanel) camscannerPanel.style.display = "none";
@@ -432,10 +466,19 @@ function handleFiles(files) {
         const singleMb = (selectedFiles[0].size / (1024 * 1024)).toFixed(2);
         fileBadge.textContent = `${selectedFiles[0].name} (${singleMb} MB)`;
     }
-    fileBadge.style.display = "block";
-    dropArea.classList.add("has-file");
+
+    dropArea.style.display = "none";
+    if (settingsPlaceholder) settingsPlaceholder.style.display = "none";
+    if (fileSelectedRow) fileSelectedRow.style.display = "flex";
+    if (settingsWorkspace) settingsWorkspace.style.display = "flex";
+
     btnSubmit.disabled = false;
+    updateSelectionSummary();
     schedulePreview();
+}
+
+if (btnRemoveFile) {
+    btnRemoveFile.addEventListener("click", resetStationForm);
 }
 
 // Form Kontrolleri
@@ -443,12 +486,14 @@ btnMinus.addEventListener("click", () => {
     if (copies > 1) {
         copies--;
         copiesVal.textContent = copies;
+        updateSelectionSummary();
     }
 });
 btnPlus.addEventListener("click", () => {
     if (copies < 99) {
         copies++;
         copiesVal.textContent = copies;
+        updateSelectionSummary();
     }
 });
 
@@ -456,12 +501,14 @@ btnColorBw.addEventListener("click", () => {
     isColor = false;
     btnColorBw.classList.add("active");
     btnColorColor.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 btnColorColor.addEventListener("click", () => {
     isColor = true;
     btnColorColor.classList.add("active");
     btnColorBw.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 
@@ -469,12 +516,14 @@ btnDuplexSingle.addEventListener("click", () => {
     isDuplex = false;
     btnDuplexSingle.classList.add("active");
     btnDuplexDouble.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 btnDuplexDouble.addEventListener("click", () => {
     isDuplex = true;
     btnDuplexDouble.classList.add("active");
     btnDuplexSingle.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 
@@ -482,12 +531,14 @@ btnPaperA4.addEventListener("click", () => {
     selectedPaperSize = "A4";
     btnPaperA4.classList.add("active");
     btnPaperA3.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 btnPaperA3.addEventListener("click", () => {
     selectedPaperSize = "A3";
     btnPaperA3.classList.add("active");
     btnPaperA4.classList.remove("active");
+    updateSelectionSummary();
     schedulePreview();
 });
 
@@ -543,82 +594,87 @@ function validatePageRange(val) {
     return /^(\d+(-\d+)?)(,\d+(-\d+)?)*$/.test(clean);
 }
 
-function syncPageRangeQuickBar() {
+function syncPageRangeQuickBar(forceCustom = false) {
     const val = (pageRangeInput.value || "").trim().toLowerCase();
+    const isPreset = !forceCustom && (val === "all" || val === "odd" || val === "even");
+    isCustomRangeMode = !isPreset;
+
     const valid = validatePageRange(val);
     if (valid) {
         pageRangeInput.classList.remove("input-invalid");
     } else {
         pageRangeInput.classList.add("input-invalid");
     }
+
+    if (pageRangeCustomWrap) {
+        pageRangeCustomWrap.style.display = isCustomRangeMode ? "block" : "none";
+    }
+
     document.querySelectorAll(".btn-range-preset").forEach(btn => {
-        if (btn.dataset.range === val) btn.classList.add("active");
-        else btn.classList.remove("active");
+        if (isCustomRangeMode) {
+            btn.classList.toggle("active", btn.dataset.range === "custom");
+        } else {
+            btn.classList.toggle("active", btn.dataset.range === val);
+        }
     });
 }
 
 pageRangeInput.addEventListener("input", () => {
-    syncPageRangeQuickBar();
+    syncPageRangeQuickBar(true);
     schedulePreview();
 });
 
 document.querySelectorAll(".btn-range-preset").forEach(btn => {
     btn.addEventListener("click", () => {
-        pageRangeInput.value = btn.dataset.range;
-        syncPageRangeQuickBar();
-        schedulePreview();
+        const range = btn.dataset.range;
+        if (range === "custom") {
+            const current = (pageRangeInput.value || "").trim().toLowerCase();
+            if (current === "all" || current === "odd" || current === "even") {
+                pageRangeInput.value = "";
+            }
+            syncPageRangeQuickBar(true);
+            pageRangeInput.focus();
+        } else {
+            pageRangeInput.value = range;
+            syncPageRangeQuickBar(false);
+            schedulePreview();
+        }
     });
 });
 
 // =========================================================================
-// NLP Akıllı Asistan Console (Natural Language Print Parser)
+// Doğal Dil Baskı Komut Çubuğu
 // =========================================================================
 const nlpCommandInput = document.getElementById("nlp-command-input");
 const btnNlpApply = document.getElementById("btn-nlp-apply");
 const nlpStatusBadge = document.getElementById("nlp-status-badge");
-const nlpEngineBadge = document.getElementById("nlp-engine-badge");
 const nlpChips = document.querySelectorAll(".nlp-chip");
 
 function applyNlpParsedConfig(data) {
     if (!data || typeof data !== "object") return;
 
-    // 1. Copies (1..99)
     if (typeof data.copies === "number" && !isNaN(data.copies)) {
         copies = Math.max(1, Math.min(99, Math.round(data.copies)));
         copiesVal.textContent = String(copies);
     }
 
-    // 2. Color (boolean)
     if (typeof data.color === "boolean") {
         isColor = data.color;
-        if (isColor) {
-            btnColorColor.classList.add("active");
-            btnColorBw.classList.remove("active");
-        } else {
-            btnColorBw.classList.add("active");
-            btnColorColor.classList.remove("active");
-        }
+        btnColorColor.classList.toggle("active", isColor);
+        btnColorBw.classList.toggle("active", !isColor);
     }
 
-    // 3. Duplex (boolean)
     if (typeof data.duplex === "boolean") {
         isDuplex = data.duplex;
-        if (isDuplex) {
-            btnDuplexDouble.classList.add("active");
-            btnDuplexSingle.classList.remove("active");
-        } else {
-            btnDuplexSingle.classList.add("active");
-            btnDuplexDouble.classList.remove("active");
-        }
+        btnDuplexDouble.classList.toggle("active", isDuplex);
+        btnDuplexSingle.classList.toggle("active", !isDuplex);
     }
 
-    // 4. Page Range (all / odd / even / numeric range)
     if (typeof data.page_range === "string" && data.page_range.trim()) {
         pageRangeInput.value = data.page_range.trim().toLowerCase();
-        syncPageRangeQuickBar();
+        syncPageRangeQuickBar(false);
     }
 
-    // 5. Orientation (portrait / landscape / auto)
     if (typeof data.orientation === "string") {
         const orient = data.orientation.trim().toLowerCase();
         if (orient === "portrait" || orient === "landscape" || orient === "auto") {
@@ -629,30 +685,25 @@ function applyNlpParsedConfig(data) {
         }
     }
 
-    // Build status badge feedback
     const colorLabel = isColor ? "Renkli" : "S/B";
-    const duplexLabel = isDuplex ? "Çift Yüz" : "Tek Yüz";
+    const duplexLabel = isDuplex ? "Arkalı önlü" : "Tek yüz";
     const rangeVal = (pageRangeInput.value || "all").trim().toLowerCase();
     let rangeLabel = rangeVal;
     if (rangeVal === "all") rangeLabel = "Tümü";
-    else if (rangeVal === "odd") rangeLabel = "Tek Sayfalar";
-    else if (rangeVal === "even") rangeLabel = "Çift Sayfalar";
+    else if (rangeVal === "odd") rangeLabel = "Tek sayfalar";
+    else if (rangeVal === "even") rangeLabel = "Çift sayfalar";
 
     let orientLabel = "Otomatik";
     if (selectedOrientation === "portrait") orientLabel = "Dikey";
     else if (selectedOrientation === "landscape") orientLabel = "Yatay";
 
-    const src = String(data.source || "fallback").toLowerCase();
-    if (nlpEngineBadge) {
-        nlpEngineBadge.textContent = "✨ Akıllı Asistan";
-    }
-
     if (nlpStatusBadge) {
         nlpStatusBadge.classList.remove("error");
-        nlpStatusBadge.textContent = `${copies} kopya • ${colorLabel} • ${duplexLabel} • Sayfa: ${rangeLabel} • ${orientLabel}`;
+        nlpStatusBadge.textContent = `${copies} kopya · ${colorLabel} · ${duplexLabel} · Sayfa: ${rangeLabel} · ${orientLabel}`;
         nlpStatusBadge.style.display = "block";
     }
 
+    updateSelectionSummary();
     updatePreview();
 }
 
@@ -689,7 +740,7 @@ async function submitNlpPrompt(rawPrompt) {
     } catch (err) {
         if (nlpStatusBadge) {
             nlpStatusBadge.classList.add("error");
-            nlpStatusBadge.textContent = `Komut Hatası: ${err.message}`;
+            nlpStatusBadge.textContent = `Komut hatası: ${err.message}`;
             nlpStatusBadge.style.display = "block";
         }
     } finally {
@@ -736,8 +787,13 @@ function resetStationForm() {
     selectedFiles = [];
     selectedFile = null;
     fileInput.value = "";
-    fileBadge.style.display = "none";
-    dropArea.classList.remove("has-file");
+    if (fileBadge) fileBadge.textContent = "";
+
+    dropArea.style.display = "flex";
+    if (settingsPlaceholder) settingsPlaceholder.style.display = "block";
+    if (fileSelectedRow) fileSelectedRow.style.display = "none";
+    if (settingsWorkspace) settingsWorkspace.style.display = "none";
+
     copies = 1;
     copiesVal.textContent = "1";
     isColor = false;
@@ -758,14 +814,14 @@ function resetStationForm() {
     btnNup2.classList.remove("active");
     btnNup4.classList.remove("active");
     pageRangeInput.value = "all";
-    syncPageRangeQuickBar();
+    syncPageRangeQuickBar(false);
+
     if (nlpCommandInput) nlpCommandInput.value = "";
     if (nlpStatusBadge) {
         nlpStatusBadge.style.display = "none";
         nlpStatusBadge.textContent = "";
         nlpStatusBadge.classList.remove("error");
     }
-    if (nlpEngineBadge) nlpEngineBadge.textContent = "✨ Akıllı Asistan";
     btnSubmit.disabled = true;
 
     // CamScanner Sıfırla
@@ -785,6 +841,7 @@ function resetStationForm() {
 
     resultView.style.display = "none";
     uploadView.style.display = "flex";
+    updateSelectionSummary();
 }
 
 btnReset.addEventListener("click", resetStationForm);
@@ -948,8 +1005,8 @@ btnSubmit.addEventListener("click", async () => {
         // 3. Belgeyi kuyruğa yükle
         modalStatus.textContent = "Belge gönderiliyor...";
         modalSub.textContent = selectedFiles.length > 1
-            ? `${selectedFiles.length} dosya güvenli aktarılıyor`
-            : "Güvenli aktarım yapılıyor";
+            ? `${selectedFiles.length} dosya aktarılıyor`
+            : "Belge aktarılıyor";
 
         const formData = new FormData();
         selectedFiles.forEach((f) => {
@@ -1010,6 +1067,7 @@ btnSubmit.addEventListener("click", async () => {
 });
 
 window.addEventListener("DOMContentLoaded", async () => {
+    updateSelectionSummary();
     await fetchQR();
     startQRCountdown();
 });

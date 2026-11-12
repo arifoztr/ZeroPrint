@@ -6,62 +6,43 @@
     <title>ZeroPrint — Müşteri Belge Gönderim İstasyonu</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=20261112">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=20261112b">
 </head>
 <body>
-    <header>
+    <header class="station-header">
         <div class="brand-container">
             <div class="brand-mark">ZP</div>
             <div class="brand-meta">
-                <span class="brand-eyebrow">Müşteri İstasyonu</span>
-                <h1 class="brand-title">ZeroPrint — Müşteri Belge Gönderim İstasyonu</h1>
-                <div class="brand-subtitle">Kişisel hesap açmadan, dosyalarınız diske kaydedilmeden güvenle baskı alın</div>
+                <h1 class="brand-title">ZeroPrint</h1>
+                <p class="brand-subtitle">Belgenizi gönderin, kasada ödeyip çıktınızı alın</p>
             </div>
         </div>
-        <div class="header-telemetry">
-            <span class="tech-tag status-online">
-                <span class="led-dot"></span>
+        <div class="header-right">
+            <span class="privacy-note">Dosyalarınız kaydedilmez, işlem sonrası otomatik silinir.</span>
+            <span class="status-pill">
+                <span class="status-dot"></span>
                 Çevrimiçi
             </span>
-            <span class="tech-tag">Güvenli Aktarım</span>
-            <span class="tech-tag">Otomatik Silme</span>
         </div>
     </header>
 
-    <main>
-        <!-- SOL MODÜL: MOBİL AKTARIM & DİNAMİK QR -->
-        <section class="module-panel">
-            <div class="module-header">
-                <div class="module-title-group">
-                    <span class="module-code">Mobil Aktarım</span>
-                    <h2 class="module-title">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <rect x="3" y="3" width="7" height="7"/>
-                            <rect x="14" y="3" width="7" height="7"/>
-                            <rect x="3" y="14" width="7" height="7"/>
-                            <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 19h2v2h-2zM19 14h2v2h-2z"/>
-                        </svg>
-                        Mobil Cihazdan Kablosuz Aktarım
-                    </h2>
-                </div>
-                <span class="module-badge">Dinamik QR</span>
+    <main class="station-main">
+        <!-- SOL SÜTUN: TELEFONLA GÖNDER -->
+        <section class="panel panel-qr" aria-labelledby="qr-panel-title">
+            <div class="panel-header">
+                <h2 id="qr-panel-title" class="panel-title">Telefonla gönder</h2>
             </div>
 
-            <div class="module-body qr-station-body">
-                <div class="qr-reticle-stage">
-                    <span class="qr-corner tl"></span>
-                    <span class="qr-corner tr"></span>
-                    <span class="qr-corner bl"></span>
-                    <span class="qr-corner br"></span>
-
+            <div class="panel-body qr-body">
+                <div class="qr-stage">
                     <div class="qr-frame">
-                        <img id="qr-img" src="" alt="QR Kod Yükleniyor">
+                        <img id="qr-img" src="" alt="Mobil aktarım QR kodu">
                     </div>
 
                     <div class="qr-timer-wrap">
                         <div class="qr-timer-header">
-                            <span>Kalan Geçerlilik Süresi</span>
+                            <span>Kod yenilenme süresi</span>
                             <span class="qr-timer-val"><span id="qr-timer-sec">--</span> sn</span>
                         </div>
                         <div class="qr-timer-bar">
@@ -70,231 +51,195 @@
                     </div>
                 </div>
 
-                <div class="steps-box">
-                    <div class="steps-header">Nasıl Kullanılır? (3 Adımda Baskı)</div>
-                    <div class="step-row">
-                        <span class="step-num">01</span>
-                        <span>Telefonunuzun kamerasıyla yukarıdaki <strong>QR Kodu</strong> taratın.</span>
-                    </div>
-                    <div class="step-row">
-                        <span class="step-num">02</span>
-                        <span>Açılan sayfada belgenizi seçip <strong>Baskıya Gönder</strong>'e dokunun.</span>
-                    </div>
-                    <div class="step-row">
-                        <span class="step-num">03</span>
-                        <span>Ekrana gelen <strong>Sıra Kodunu</strong> kasadaki görevliye bildirin.</span>
-                    </div>
-                </div>
+                <ol class="steps-list">
+                    <li class="step-item">
+                        <span class="step-num">1</span>
+                        <span>Telefonunuzun kamerasıyla yukarıdaki QR kodu okutun.</span>
+                    </li>
+                    <li class="step-item">
+                        <span class="step-num">2</span>
+                        <span>Açılan sayfada belgenizi seçip baskı ayarlarını yapın.</span>
+                    </li>
+                    <li class="step-item">
+                        <span class="step-num">3</span>
+                        <span>Ekrana gelen sıra kodunu kasadaki görevliye söyleyin.</span>
+                    </li>
+                </ol>
             </div>
         </section>
 
-        <!-- SAĞ MODÜL: BU BİLGİSAYARDAN GÖNDER -->
-        <section class="module-panel">
-            <div class="module-header">
-                <div class="module-title-group">
-                    <span class="module-code">Doğrudan Gönderim</span>
-                    <h2 class="module-title">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="12" y1="18" x2="12" y2="12"/>
-                            <polyline points="9 15 12 12 15 15"/>
-                        </svg>
-                        Bu Bilgisayardan / E-Devlet'ten Gönder
-                    </h2>
-                </div>
-                <span class="module-badge">Belge &amp; E-Devlet</span>
+        <!-- SAĞ SÜTUN: BU BİLGİSAYARDAN GÖNDER -->
+        <section class="panel panel-upload" aria-labelledby="upload-panel-title">
+            <div class="panel-header">
+                <h2 id="upload-panel-title" class="panel-title">Bu bilgisayardan gönder</h2>
             </div>
 
-            <div class="module-body">
-                <!-- Yükleme Formu -->
-                <div id="upload-view" class="upload-container">
-                    <div id="drop-area" class="drop-area">
-                        <svg class="drop-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <div class="panel-body upload-body">
+                <!-- Yükleme ve Ayarlar Görünümü -->
+                <div id="upload-view" class="upload-view">
+                    <!-- Dosya Seçilmeden Önce: Büyük Bırakma Alanı -->
+                    <div id="drop-area" class="drop-area" role="button" tabindex="0" aria-label="Belge seç veya buraya bırak">
+                        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                             <polyline points="17 8 12 3 7 8"/>
                             <line x1="12" y1="3" x2="12" y2="15"/>
                         </svg>
-                        <span class="drop-spec-tag">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB)</span>
-                        <div class="drop-title">E-Devlet Belgesini veya Dosyayı Buraya Bırakın</div>
-                        <div class="drop-subtitle">veya dosya gezgininden seçmek için bu alana tıklayın</div>
+                        <div class="drop-title">Belgenizi buraya bırakın veya seçin</div>
+                        <div class="drop-subtitle">PDF / DOCX / PPTX / JPG / PNG (Maks. 30 MB)</div>
                         <input type="file" id="file-input" multiple accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
-                        <div id="file-badge" class="file-selected-badge"></div>
                     </div>
 
-                    <!-- CamScanner & Belge Filtresi Araç Çubuğu (Görseller için Otomatik Açılır) -->
-                    <div id="camscanner-panel" class="camscanner-box" style="display: none;">
-                        <div class="camscanner-header">
-                            <div class="camscanner-badge">
-                                <span>📸 Belge Filtresi &amp; Netleştirme</span>
+                    <!-- Dosya Seçilmeden Önce: Sönük Ayar Yer Tutucusu -->
+                    <div id="settings-placeholder" class="settings-placeholder">
+                        <div class="placeholder-title">Baskı ayarları</div>
+                        <div class="placeholder-desc">Ayarlar, bir belge seçtikten sonra açılır.</div>
+                    </div>
+
+                    <!-- Dosya Seçilince: Kompakt Dosya Satırı -->
+                    <div id="file-selected-row" class="file-selected-row" style="display: none;">
+                        <div class="file-selected-info">
+                            <svg class="file-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                <polyline points="14 2 14 8 20 8"/>
+                            </svg>
+                            <div id="file-badge" class="file-badge-text"></div>
+                        </div>
+                        <button type="button" id="btn-remove-file" class="btn-remove-file">Kaldır</button>
+                    </div>
+
+                    <!-- Dosya Seçilince Açılan Ayarlar Alanı -->
+                    <div id="settings-workspace" class="settings-workspace" style="display: none;">
+                        <!-- Tek Satırlık Doğal Dil Komut Çubuğu -->
+                        <div id="nlp-terminal-panel" class="nlp-bar">
+                            <div class="nlp-input-row">
+                                <input type="text" id="nlp-command-input" class="nlp-command-input" placeholder="İstediğinizi yazın, örn. ilk 5 sayfayı arkalı önlü 2 kopya" autocomplete="off">
+                                <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">Uygula</button>
                             </div>
-                            <span class="camscanner-status">Fotoğraf Belgesi Algılandı</span>
+                            <div id="nlp-chips-bar" class="nlp-chips-bar">
+                                <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 sayfa arkalı önlü 2 kopya</button>
+                                <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz</button>
+                                <button type="button" class="nlp-chip" data-prompt="Tümünü renkli 3 kopya bas">Tümü renkli 3 kopya</button>
+                            </div>
+                            <div id="nlp-status-badge" class="nlp-status-badge" style="display: none;"></div>
                         </div>
 
-                        <!-- Filtre Seçenekleri -->
-                        <div class="form-group" style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
-                            <label class="form-label">
-                                <span>Belge Filtresi</span>
-                                <span style="color: var(--accent-primary);">Önerilen: S/B</span>
-                            </label>
-                            <div class="toggle-group" id="filter-toggle-group">
-                                <button type="button" class="toggle-btn active" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge Tarama</button>
-                                <button type="button" class="toggle-btn" data-filter="grayscale" id="btn-filter-gray">Net Gri Tonlama</button>
+                        <!-- Görsel Filtre & Kırpma (Yalnızca Tek Görsel Seçilince Açılır) -->
+                        <div id="camscanner-panel" class="camscanner-box" style="display: none;">
+                            <div class="camscanner-header">
+                                <span class="camscanner-title">Fotoğraf iyileştirme</span>
+                                <span class="camscanner-hint">Önerilen: S/B Belge</span>
+                            </div>
+                            <div class="toggle-group cols-4" id="filter-toggle-group">
+                                <button type="button" class="toggle-btn active" data-filter="bw_binarize" id="btn-filter-bw">S/B Belge</button>
+                                <button type="button" class="toggle-btn" data-filter="grayscale" id="btn-filter-gray">Gri Ton</button>
                                 <button type="button" class="toggle-btn" data-filter="color_enhanced" id="btn-filter-color">Canlı Renkli</button>
                                 <button type="button" class="toggle-btn" data-filter="original" id="btn-filter-orig">Orijinal</button>
                             </div>
+                            <div class="camscanner-actions">
+                                <button type="button" id="btn-rotate-img" class="btn-secondary-action">
+                                    <span>90° Döndür</span>
+                                    <strong id="rotate-angle-badge" class="action-badge">0°</strong>
+                                </button>
+                                <button type="button" id="btn-crop-open" class="btn-secondary-action">
+                                    <span>Köşe Kırpma</span>
+                                    <strong id="crop-status-badge" class="action-badge">Tam</strong>
+                                </button>
+                            </div>
                         </div>
 
-                        <!-- Döndürme & Kırpma Araç Çubuğu -->
-                        <div class="camscanner-actions">
-                            <button type="button" id="btn-rotate-img" class="camscanner-action-btn">
-                                <span>90° Döndür</span>
-                                <strong id="rotate-angle-badge" class="angle-badge">0°</strong>
-                            </button>
-                            <button type="button" id="btn-crop-open" class="camscanner-action-btn">
-                                <span>Köşe Kırpma</span>
-                                <strong id="crop-status-badge" class="crop-badge">Tam</strong>
-                            </button>
+                        <!-- Baskı Ayarları -->
+                        <div class="options-grid">
+                            <div class="form-group">
+                                <label class="form-label">Renk</label>
+                                <div class="toggle-group">
+                                    <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah / Beyaz</button>
+                                    <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Baskı yüzü</label>
+                                <div class="toggle-group">
+                                    <button type="button" class="toggle-btn" id="btn-duplex-single">Tek Yüz</button>
+                                    <button type="button" class="toggle-btn active" id="btn-duplex-double">Arkalı Önlü</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Kopya adedi</label>
+                                <div class="stepper-wrap">
+                                    <button type="button" class="btn-stepper" id="btn-minus" aria-label="Kopya azalt">-</button>
+                                    <div class="stepper-val" id="copies-val">1</div>
+                                    <button type="button" class="btn-stepper" id="btn-plus" aria-label="Kopya artır">+</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Kağıt boyutu</label>
+                                <div class="toggle-group">
+                                    <button type="button" class="toggle-btn active" id="btn-paper-a4">A4</button>
+                                    <button type="button" class="toggle-btn" id="btn-paper-a3">A3</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group form-group-full">
+                                <label class="form-label" for="page-range-input">Sayfa seçimi</label>
+                                <div class="segmented-4">
+                                    <button type="button" class="btn-range-preset active" data-range="all">Tümü</button>
+                                    <button type="button" class="btn-range-preset" data-range="odd">Tek</button>
+                                    <button type="button" class="btn-range-preset" data-range="even">Çift</button>
+                                    <button type="button" class="btn-range-preset" data-range="custom" id="btn-range-custom">Aralık</button>
+                                </div>
+                                <div id="page-range-custom-wrap" class="page-range-custom-wrap" style="display: none;">
+                                    <input type="text" id="page-range-input" class="input-text" value="all" placeholder="Örn: 1-5, 8">
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Yönlendirme</label>
+                                <div class="toggle-group cols-3">
+                                    <button type="button" class="toggle-btn active" id="btn-orient-auto">Otomatik</button>
+                                    <button type="button" class="toggle-btn" id="btn-orient-portrait">Dikey</button>
+                                    <button type="button" class="toggle-btn" id="btn-orient-landscape">Yatay</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Sayfa birleştirme</label>
+                                <div class="toggle-group cols-3">
+                                    <button type="button" class="toggle-btn active" id="btn-nup-1">1 Sayfa</button>
+                                    <button type="button" class="toggle-btn" id="btn-nup-2">2 Sayfa</button>
+                                    <button type="button" class="toggle-btn" id="btn-nup-4">4 Sayfa</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Canlı Önizleme -->
+                        <div id="preview-section" class="preview-section" style="display: none;">
+                            <div class="preview-header">
+                                <div class="preview-title-wrap">
+                                    <span class="preview-title">Baskı önizleme</span>
+                                    <span id="preview-summary-badge" class="preview-summary-badge">Analiz ediliyor...</span>
+                                </div>
+                                <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">Yenile</button>
+                            </div>
+                            <div id="preview-gallery" class="preview-gallery"></div>
                         </div>
                     </div>
-
-                    <!-- Doğal Dil Baskı Terminali (NLP Print Console) -->
-                    <div id="nlp-terminal-panel" class="nlp-terminal-box">
-                        <div class="nlp-terminal-header">
-                            <span class="nlp-terminal-title">💬 Akıllı Baskı Asistanı (Yazıyla Ayarla)</span>
-                            <span id="nlp-engine-badge" class="nlp-engine-tag">✨ Akıllı Asistan</span>
-                        </div>
-                        <div class="nlp-input-row">
-                            <div class="nlp-input-wrap">
-                                <span class="nlp-prompt-prefix">💬</span>
-                                <input type="text" id="nlp-command-input" class="nlp-command-input" placeholder="Örn: İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya yatay al" autocomplete="off">
-                            </div>
-                            <button type="button" id="btn-nlp-apply" class="btn-nlp-apply">Uygula</button>
-                        </div>
-                        <div class="nlp-chips-bar">
-                            <span class="nlp-chips-label">Hızlı Komutlar:</span>
-                            <button type="button" class="nlp-chip" data-prompt="İlk 5 sayfayı arkalı önlü siyah-beyaz 2 kopya al">İlk 5 syf S/B çift yüz 2 kopya</button>
-                            <button type="button" class="nlp-chip" data-prompt="Tek sayfaları renkli tek yüz yatay bas">Tek sayfalar renkli tek yüz yatay</button>
-                            <button type="button" class="nlp-chip" data-prompt="Çift sayfaları siyah-beyaz arkalı önlü dikey al">Çift sayfalar S/B çift yüz dikey</button>
-                            <button type="button" class="nlp-chip" data-prompt="Tümünü renkli 3 kopya bas">Tümü renkli 3 kopya</button>
-                        </div>
-                        <div id="nlp-status-badge" class="nlp-status-badge" style="display: none;"></div>
-                    </div>
-
-                    <div class="options-grid">
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Kopya Adedi</span>
-                                <span class="label-hint">1-99</span>
-                            </label>
-                            <div class="stepper-wrap">
-                                <button type="button" class="btn-stepper" id="btn-minus">-</button>
-                                <div class="stepper-val" id="copies-val">1</div>
-                                <button type="button" class="btn-stepper" id="btn-plus">+</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Sayfa Seçimi</span>
-                                <span class="label-hint">Tümü, Tek, Çift...</span>
-                            </label>
-                            <input type="text" id="page-range-input" class="input-text" value="all" placeholder="Örn: 1-5 veya 3, 7-10">
-                            <div class="page-range-quick-bar">
-                                <button type="button" class="btn-range-preset active" data-range="all">Tüm Sayfalar</button>
-                                <button type="button" class="btn-range-preset" data-range="odd">Tek Sayfalar</button>
-                                <button type="button" class="btn-range-preset" data-range="even">Çift Sayfalar</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Renk Seçeneği</span>
-                            </label>
-                            <div class="toggle-group">
-                                <button type="button" class="toggle-btn active" id="btn-color-bw">Siyah / Beyaz</button>
-                                <button type="button" class="toggle-btn" id="btn-color-color">Renkli</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Baskı Yüzü</span>
-                            </label>
-                            <div class="toggle-group">
-                                <button type="button" class="toggle-btn" id="btn-duplex-single">Tek Yüz</button>
-                                <button type="button" class="toggle-btn active" id="btn-duplex-double">Arkalı Önlü</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Kağıt Boyutu</span>
-                            </label>
-                            <div class="toggle-group">
-                                <button type="button" class="toggle-btn active" id="btn-paper-a4">A4</button>
-                                <button type="button" class="toggle-btn" id="btn-paper-a3">A3</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Yönlendirme</span>
-                            </label>
-                            <div class="toggle-group cols-3">
-                                <button type="button" class="toggle-btn active" id="btn-orient-auto">Otomatik</button>
-                                <button type="button" class="toggle-btn" id="btn-orient-portrait">Dikey</button>
-                                <button type="button" class="toggle-btn" id="btn-orient-landscape">Yatay</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="form-label">
-                                <span>Sayfa Birleştirme (N-Up)</span>
-                            </label>
-                            <div class="toggle-group cols-3">
-                                <button type="button" class="toggle-btn active" id="btn-nup-1">1 Sayfa</button>
-                                <button type="button" class="toggle-btn" id="btn-nup-2">2 Sayfa</button>
-                                <button type="button" class="toggle-btn" id="btn-nup-4">4 Sayfa</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Live Visual Preview Section -->
-                    <div id="preview-section" class="preview-section">
-                        <div class="preview-header">
-                            <div class="preview-title-wrap">
-                                <span class="preview-title">Baskı Önizleme ve Sayfa Sayısı</span>
-                                <span id="preview-summary-badge" class="preview-summary-badge">Analiz Ediliyor...</span>
-                            </div>
-                            <button type="button" id="btn-refresh-preview" class="btn-refresh-preview">Yenile</button>
-                        </div>
-                        <div id="preview-gallery" class="preview-gallery"></div>
-                    </div>
-
-                    <button type="button" id="btn-submit" class="btn-submit" disabled>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="22" y1="2" x2="11" y2="13"/>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                        </svg>
-                        Kasaya Gönder
-                    </button>
                 </div>
 
-                <!-- Başarılı Gönderim / Müşteri Dijital Sıra Fişi -->
-                <div id="result-view" data-overlay="stationSuccessOverlay">
+                <!-- Başarılı Gönderim / Sıra Fişi -->
+                <div id="result-view" data-overlay="stationSuccessOverlay" style="display: none;">
                     <div class="thermal-ticket">
                         <div class="ticket-top-meta">
                             <span class="ticket-brand">ZeroPrint</span>
-                            <span class="ticket-type">Dijital Sıra Fişi</span>
+                            <span class="ticket-type">Sıra Fişi</span>
                         </div>
-                        <div class="ticket-status-line">
-                            Belgeniz Sıraya Alındı
-                        </div>
-                        <div class="ticket-label">Sıra Kodunuz</div>
+                        <div class="ticket-status-line">Belgeniz sıraya alındı</div>
+                        <div class="ticket-label">Sıra kodunuz</div>
                         <div id="tag-number" class="ticket-code" data-role="successTagCode">#---</div>
                         <div class="ticket-instruction">
-                            Belgeniz sıraya alındı. Lütfen bu sıra kodunu kasadaki görevliye ileterek baskınızı teslim alın.
+                            Lütfen bu sıra kodunu kasadaki görevliye ileterek baskınızı teslim alın.
                         </div>
                     </div>
 
@@ -303,90 +248,92 @@
                         <strong><span id="reset-countdown">15</span> sn</strong>
                     </div>
 
-                    <button type="button" id="btn-reset" class="btn-reset">
-                        + Yeni Belge Gönder
-                    </button>
+                    <button type="button" id="btn-reset" class="btn-reset">Yeni belge gönder</button>
                 </div>
             </div>
         </section>
     </main>
 
-    <!-- Progress Modal -->
-    <div id="progress-modal">
+    <!-- Alt Sabit Çubuk -->
+    <footer class="station-footer-bar">
+        <div class="footer-summary-wrap">
+            <div id="selection-summary" class="selection-summary">Henüz belge seçilmedi</div>
+            <div id="selection-hint" class="selection-hint">Önce bir belge seçin</div>
+        </div>
+        <button type="button" id="btn-submit" class="btn-submit" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+            Kasaya gönder
+        </button>
+    </footer>
+
+    <!-- Gönderim İlerleme Modalı -->
+    <div id="progress-modal" class="modal-backdrop" style="display: none;">
         <div class="modal-content">
-            <span class="modal-header-tag">Güvenli Aktarım</span>
             <div class="spinner-bar"></div>
-            <div id="modal-status" class="modal-status">Belgeniz Hazırlanıyor...</div>
+            <div id="modal-status" class="modal-status">Belgeniz hazırlanıyor...</div>
             <div id="modal-sub" class="modal-sub">Lütfen bekleyin</div>
         </div>
     </div>
 
-    <!-- Preview Zoom Modal -->
-    <div id="preview-zoom-modal">
+    <!-- Önizleme Büyütme Modalı -->
+    <div id="preview-zoom-modal" class="modal-backdrop" style="display: none;">
         <div class="zoom-content">
-            <button type="button" id="btn-close-zoom" class="zoom-close">&times; Kapat</button>
-            <img id="zoom-img" src="" alt="Baskı Önizleme">
+            <button type="button" id="btn-close-zoom" class="zoom-close">Kapat</button>
+            <img id="zoom-img" src="" alt="Baskı önizleme">
             <div id="zoom-caption" class="zoom-caption">Yaprak 1</div>
         </div>
     </div>
 
-    <!-- Crop / Köşe Kırpma Modalı -->
-    <div id="crop-modal" class="crop-modal" style="display: none;">
+    <!-- Köşe Kırpma Modalı -->
+    <div id="crop-modal" class="modal-backdrop" style="display: none;">
         <div class="crop-modal-content">
             <div class="crop-modal-header">
-                <div class="crop-title-wrap">
-                    <span class="crop-code">Belge Kenar &amp; Kırpma Aracı</span>
-                    <h3 class="crop-title">Belge Kenar &amp; Köşe Kırpma</h3>
-                </div>
-                <button type="button" id="btn-crop-close" class="crop-close-btn">&times;</button>
+                <h3 class="crop-title">Kenar kırpma</h3>
+                <button type="button" id="btn-crop-close" class="crop-close-btn" aria-label="Kapat">Kapat</button>
             </div>
 
             <div class="crop-presets-bar">
-                <span class="crop-presets-label">Hazır Seçenekler:</span>
-                <button type="button" class="crop-preset-btn active" id="btn-preset-full" data-preset="full">Tam Belge</button>
-                <button type="button" class="crop-preset-btn" id="btn-preset-m5" data-preset="m5">%5 Kenar Sil</button>
-                <button type="button" class="crop-preset-btn" id="btn-preset-m10" data-preset="m10">%10 Kenar Sil</button>
+                <button type="button" class="crop-preset-btn active" id="btn-preset-full" data-preset="full">Tam belge</button>
+                <button type="button" class="crop-preset-btn" id="btn-preset-m5" data-preset="m5">%5 kenar sil</button>
+                <button type="button" class="crop-preset-btn" id="btn-preset-m10" data-preset="m10">%10 kenar sil</button>
             </div>
 
             <div class="crop-stage" id="crop-stage">
                 <div class="crop-img-wrap" id="crop-img-wrap">
-                    <img id="crop-target-img" src="" alt="Kırpılacak Görsel">
-                    <div id="crop-overlay-box" class="crop-overlay-box">
-                        <span class="crop-handle tl"></span>
-                        <span class="crop-handle tr"></span>
-                        <span class="crop-handle bl"></span>
-                        <span class="crop-handle br"></span>
-                    </div>
+                    <img id="crop-target-img" src="" alt="Kırpılacak görsel">
+                    <div id="crop-overlay-box" class="crop-overlay-box"></div>
                 </div>
             </div>
 
-            <!-- Kenar Ayar Kaydırıcıları -->
             <div class="crop-sliders-grid">
                 <div class="crop-slider-cell">
-                    <label>Sol (%<span id="crop-val-l">0</span>)</label>
+                    <label for="crop-slider-l">Sol (%<span id="crop-val-l">0</span>)</label>
                     <input type="range" id="crop-slider-l" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>Üst (%<span id="crop-val-t">0</span>)</label>
+                    <label for="crop-slider-t">Üst (%<span id="crop-val-t">0</span>)</label>
                     <input type="range" id="crop-slider-t" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>Sağ (%<span id="crop-val-r">0</span>)</label>
+                    <label for="crop-slider-r">Sağ (%<span id="crop-val-r">0</span>)</label>
                     <input type="range" id="crop-slider-r" min="0" max="45" value="0" step="1">
                 </div>
                 <div class="crop-slider-cell">
-                    <label>Alt (%<span id="crop-val-b">0</span>)</label>
+                    <label for="crop-slider-b">Alt (%<span id="crop-val-b">0</span>)</label>
                     <input type="range" id="crop-slider-b" min="0" max="45" value="0" step="1">
                 </div>
             </div>
 
             <div class="crop-footer">
                 <button type="button" id="btn-crop-reset" class="btn-crop-reset">Sıfırla</button>
-                <button type="button" id="btn-crop-apply" class="btn-crop-apply">Uygula &amp; Önizle</button>
+                <button type="button" id="btn-crop-apply" class="btn-crop-apply">Uygula</button>
             </div>
         </div>
     </div>
 
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=20261112b"></script>
 </body>
 </html>
