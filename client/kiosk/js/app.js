@@ -3431,6 +3431,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     startQRCountdown();
     await fetchJobs();
     await fetchAccountingReport();
+    await fetchClosureBannerStatus();
     await fetchHistory();
     await fetchSupplies();
     await checkAutopilotStatus();
@@ -3440,6 +3441,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     setInterval(fetchJobs, 2000);
     setInterval(fetchHistory, 5000);
     setInterval(fetchAccountingReport, 10000);
+    setInterval(fetchClosureBannerStatus, 30000);
     setInterval(fetchSupplies, 10000);
     setInterval(fetchPrinters, 15000);
     setInterval(checkAutopilotStatus, 5000);
@@ -3450,13 +3452,15 @@ window.addEventListener("DOMContentLoaded", async () => {
         history: "Geçmiş işler",
         reports: "Özet ve raporlar",
         supplies: "Sarf malzemesi",
-        settings: "Ayarlar"
+        settings: "Ayarlar",
+        closure: "Gün sonu kapanışı"
     };
     const pageTitleEl = document.getElementById("pageTitle");
+    const closureDateBadgeEl = document.getElementById("closureDateBadge");
     const navItems = document.querySelectorAll(".sidebar-nav .nav-item");
     const pageViews = document.querySelectorAll(".page-view");
 
-    function switchSidebarPage(page) {
+    function switchSidebarPage(page, options = {}) {
         navItems.forEach((btn) => {
             btn.classList.toggle("active", btn.dataset.page === page);
         });
@@ -3466,12 +3470,28 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (pageTitleEl && pageTitles[page]) {
             pageTitleEl.textContent = pageTitles[page];
         }
+        if (closureDateBadgeEl && page !== "closure") {
+            closureDateBadgeEl.hidden = true;
+        }
         if (page === "history") {
             fetchHistory(false);
+        }
+        if (page === "reports" && !options.skipLoad && typeof window.loadReportsPage === "function") {
+            window.loadReportsPage();
+        }
+        if (page === "closure" && !options.skipLoad) {
+            loadClosureStatus(options.targetDate || null);
         }
         if (headerMenuDropdown) {
             headerMenuDropdown.classList.remove("open");
         }
+    }
+    window.switchSidebarPage = switchSidebarPage;
+    if (window.location.hash === "#reports") {
+        switchSidebarPage("reports");
+    }
+    if (window.location.hash === "#closure" && typeof window.openClosurePage === "function") {
+        window.openClosurePage();
     }
 
     navItems.forEach((btn) => {
@@ -3516,8 +3536,8 @@ window.addEventListener("DOMContentLoaded", async () => {
 
     // Placeholder & History Page shortcuts
     const btnPlaceholderZReport = document.getElementById("btnPlaceholderZReport");
-    if (btnPlaceholderZReport && btnZReport) {
-        btnPlaceholderZReport.addEventListener("click", () => btnZReport.click());
+    if (btnPlaceholderZReport) {
+        btnPlaceholderZReport.addEventListener("click", () => openClosurePage());
     }
     const btnPlaceholderSupplies = document.getElementById("btnPlaceholderSupplies");
     if (btnPlaceholderSupplies && btnSuppliesModal) {
@@ -3528,8 +3548,8 @@ window.addEventListener("DOMContentLoaded", async () => {
         btnPageHistoryRefresh.addEventListener("click", () => fetchHistory(true));
     }
     const btnPageHistoryZReport = document.getElementById("btnPageHistoryZReport");
-    if (btnPageHistoryZReport && btnZReport) {
-        btnPageHistoryZReport.addEventListener("click", () => btnZReport.click());
+    if (btnPageHistoryZReport) {
+        btnPageHistoryZReport.addEventListener("click", () => openClosurePage());
     }
 
     // Close actions dropdown when any item inside it is clicked
@@ -3541,3 +3561,1076 @@ window.addEventListener("DOMContentLoaded", async () => {
         });
     }
 });
+
+
+// =========================================================================
+// GÜN SONU KAPANIŞI (END-OF-DAY CLOSURE)
+// =========================================================================
+const closureState = {
+    targetDate: null,
+    unclosedDate: null,
+    data: null,
+    isSubmitting: false
+};
+
+function getTodayIsoLocal() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+}
+
+function parseIsoDateLocal(dateStr) {
+    if (!dateStr || typeof dateStr !== "string") return new Date();
+    const parts = dateStr.trim().split("-");
+    if (parts.length !== 3) return new Date();
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    const d = Number(parts[2]);
+    if (!y || !m || !d) return new Date();
+    return new Date(y, m - 1, d);
+}
+
+function formatTrLongDate(dateStr) {
+    const dt = parseIsoDateLocal(dateStr);
+    return dt.toLocaleDateString("tr-TR", {
+        day: "numeric",
+        month: "long",
+        weekday: "long"
+    });
+}
+
+function formatTrShortDate(dateStr) {
+    const dt = parseIsoDateLocal(dateStr);
+    return dt.toLocaleDateString("tr-TR", {
+        day: "numeric",
+        month: "long"
+    });
+}
+
+function formatTrCurrency(amount) {
+    const num = Number(amount || 0);
+    const safe = Number.isFinite(num) ? num : 0;
+    return `₺${safe.toLocaleString("tr-TR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    })}`;
+}
+
+function formatTrSignedCurrency(amount) {
+    const num = Number(amount || 0);
+    const safe = Number.isFinite(num) ? num : 0;
+    if (Math.abs(safe) < 0.005) return formatTrCurrency(0);
+    const sign = safe > 0 ? "+" : "-";
+    return `${sign}₺${Math.abs(safe).toLocaleString("tr-TR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    })}`;
+}
+
+function parseTrAmount(rawValue) {
+    if (rawValue === null || rawValue === undefined) return null;
+    let cleaned = String(rawValue).replace(/[₺\s\u00A0]/g, "").trim();
+    if (!cleaned) return null;
+    if (/[^0-9.,]/.test(cleaned)) return null;
+
+    const hasComma = cleaned.includes(",");
+    const hasDot = cleaned.includes(".");
+
+    if (hasComma && hasDot) {
+        const lastComma = cleaned.lastIndexOf(",");
+        const lastDot = cleaned.lastIndexOf(".");
+        if (lastComma > lastDot) {
+            cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+        } else {
+            cleaned = cleaned.replace(/,/g, "");
+        }
+    } else if (hasComma) {
+        const parts = cleaned.split(",");
+        if (parts.length > 2) return null;
+        cleaned = cleaned.replace(",", ".");
+    } else if (hasDot) {
+        const parts = cleaned.split(".");
+        if (parts.length > 2) {
+            cleaned = cleaned.replace(/\./g, "");
+        }
+    }
+
+    const val = Number(cleaned);
+    if (!Number.isFinite(val) || val < 0) return null;
+    return Math.round(val * 100) / 100;
+}
+
+function formatClosureTime(value) {
+    if (!value) return "";
+    if (typeof value === "number" && Number.isFinite(value)) {
+        const ms = value < 1e12 ? value * 1000 : value;
+        return new Date(ms).toLocaleTimeString("tr-TR", {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+    }
+    const str = String(value).trim();
+    const hhmmMatch = str.match(/(\d{2}:\d{2})(?::\d{2})?$/);
+    if (hhmmMatch) return hhmmMatch[1];
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleTimeString("tr-TR", {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+    }
+    return str;
+}
+
+function normalizeClosurePayload(raw, fallbackDate) {
+    const src = raw || {};
+    const summaryObj = src.summary && typeof src.summary === "object" ? src.summary : {};
+    const closureObj = src.closure && typeof src.closure === "object" ? src.closure : {};
+    const date = src.date || closureObj.date_str || closureObj.date || fallbackDate || getTodayIsoLocal();
+    const completedJobs = Number(summaryObj.completed_jobs ?? src.completed_jobs ?? src.total_jobs ?? 0);
+    const bwPages = Number(summaryObj.mono_sheets ?? src.bw_pages ?? src.mono_sheets ?? src.bw_sheets ?? 0);
+    const colorPages = Number(summaryObj.color_sheets ?? src.color_pages ?? src.color_sheets ?? 0);
+    const cancelledJobs = Number(summaryObj.cancelled_jobs ?? src.cancelled_jobs ?? 0);
+    const systemRevenue = Number(summaryObj.system_revenue ?? src.total_revenue ?? src.system_revenue ?? 0);
+    const closedAt = closureObj.closed_at_str || src.closed_at_str || src.closed_at || closureObj.closed_at || "";
+    const isClosed = Boolean(src.is_closed ?? src.closed ?? (src.closure && Object.keys(closureObj).length > 0));
+    const countedRaw = src.counted_amount ?? closureObj.counted_amount;
+    const countedAmount = countedRaw !== undefined && countedRaw !== null ? Number(countedRaw) : null;
+    const note = String(src.note ?? closureObj.note ?? "");
+    const postClosureJobs = Number(src.after_closure_jobs ?? src.post_closure_jobs ?? 0);
+    const unclosedPreviousDate =
+        src.unclosed_previous_date ||
+        src.unclosed_date ||
+        src.pending_closure_date ||
+        null;
+
+    return {
+        date,
+        completedJobs,
+        bwPages,
+        colorPages,
+        cancelledJobs,
+        systemRevenue: Math.round(systemRevenue * 100) / 100,
+        isClosed,
+        closedAt,
+        countedAmount,
+        note,
+        postClosureJobs,
+        unclosedPreviousDate
+    };
+}
+
+function renderUnclosedDayBanner(unclosedDate) {
+    const banner = document.getElementById("unclosedDayBanner");
+    const bannerText = document.getElementById("unclosedDayBannerText");
+    if (!banner || !bannerText) return;
+
+    if (unclosedDate) {
+        closureState.unclosedDate = unclosedDate;
+        bannerText.textContent = `${formatTrShortDate(unclosedDate)} gününün kapanışı yapılmadı.`;
+        banner.hidden = false;
+    } else {
+        closureState.unclosedDate = null;
+        banner.hidden = true;
+    }
+}
+
+async function fetchClosureBannerStatus() {
+    try {
+        const res = await fetch(`/api/kiosk/accounting/closure/status?_=${Date.now()}`, {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache" }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const normalized = normalizeClosurePayload(data, null);
+        renderUnclosedDayBanner(normalized.unclosedPreviousDate);
+    } catch (_) {
+        // Arka plan kontrolü sessizce geçilir
+    }
+}
+
+function buildClosurePrintText(summary, counted, diff, note) {
+    const dateLabel = formatTrLongDate(summary.date);
+    const closedTime = formatClosureTime(summary.closedAt);
+    const lines = [
+        "========================================",
+        "ZEROPRINT - GUN SONU KAPANIS OZETI",
+        "========================================",
+        `Tarih            : ${dateLabel} (${summary.date})`,
+        closedTime ? `Kapanis saati    : ${closedTime}` : "Durum            : Kapatildi",
+        "----------------------------------------",
+        `Tamamlanan is    : ${summary.completedJobs}`,
+        `S/B sayfa        : ${summary.bwPages}`,
+        `Renkli sayfa     : ${summary.colorPages}`,
+        `Iptal edilen is  : ${summary.cancelledJobs}`,
+        "----------------------------------------",
+        `Sistemdeki ciro  : ${formatTrCurrency(summary.systemRevenue)}`,
+        `Cekmecedeki tutar: ${formatTrCurrency(counted)}`,
+        `Fark             : ${Math.abs(diff) >= 0.005 ? formatTrSignedCurrency(diff) : formatTrCurrency(0)}`
+    ];
+    if (note && note.trim()) {
+        lines.push(`Fark notu        : ${note.trim()}`);
+    }
+    if (summary.postClosureJobs > 0) {
+        lines.push(`Kapanis sonrasi  : ${summary.postClosureJobs} is`);
+    }
+    lines.push("========================================");
+    return lines.join("\n");
+}
+
+function updateClosureDiffUI() {
+    const inputEl = document.getElementById("closureCountedInput");
+    const diffRowEl = document.getElementById("closureDiffRow");
+    const diffValEl = document.getElementById("closureDiffValue");
+    const noteGroupEl = document.getElementById("closureNoteGroup");
+    const errorEl = document.getElementById("closureInlineError");
+    const summary = closureState.data;
+
+    if (errorEl) errorEl.hidden = true;
+    if (!inputEl || !diffRowEl || !diffValEl || !summary) {
+        return { valid: false, counted: null, diff: 0, hasDiff: false };
+    }
+
+    const counted = parseTrAmount(inputEl.value);
+    if (counted === null) {
+        diffValEl.textContent = "—";
+        diffRowEl.classList.remove("is-diff-warning");
+        if (noteGroupEl && !summary.isClosed) {
+            noteGroupEl.hidden = true;
+        }
+        return { valid: false, counted: null, diff: 0, hasDiff: false };
+    }
+
+    const diff = Math.round((counted - summary.systemRevenue) * 100) / 100;
+    const hasDiff = Math.abs(diff) >= 0.005;
+
+    diffValEl.textContent = hasDiff ? formatTrSignedCurrency(diff) : formatTrCurrency(0);
+    diffRowEl.classList.toggle("is-diff-warning", hasDiff);
+
+    if (noteGroupEl) {
+        const shouldShowNote = hasDiff || (summary.isClosed && summary.note.trim() !== "");
+        noteGroupEl.hidden = !shouldShowNote;
+    }
+
+    return { valid: true, counted, diff, hasDiff };
+}
+
+function renderClosurePage(rawData, requestedDate) {
+    const summary = normalizeClosurePayload(rawData, requestedDate);
+    closureState.data = summary;
+    closureState.targetDate = summary.date;
+
+    const dateBadge = document.getElementById("closureDateBadge");
+    if (dateBadge) {
+        dateBadge.textContent = formatTrLongDate(summary.date);
+        dateBadge.hidden = false;
+    }
+
+    const elCompleted = document.getElementById("closureCompletedJobs");
+    const elBw = document.getElementById("closureBwPages");
+    const elColor = document.getElementById("closureColorPages");
+    const elCancelled = document.getElementById("closureCancelledJobs");
+    const elTotalRev = document.getElementById("closureTotalRevenue");
+    const elSystemRev = document.getElementById("closureSystemRevenue");
+    const elPostInfo = document.getElementById("closurePostClosureInfo");
+    const elPostCount = document.getElementById("closurePostClosureCount");
+
+    if (elCompleted) elCompleted.textContent = summary.completedJobs.toLocaleString("tr-TR");
+    if (elBw) elBw.textContent = summary.bwPages.toLocaleString("tr-TR");
+    if (elColor) elColor.textContent = summary.colorPages.toLocaleString("tr-TR");
+    if (elCancelled) elCancelled.textContent = summary.cancelledJobs.toLocaleString("tr-TR");
+    if (elTotalRev) elTotalRev.textContent = formatTrCurrency(summary.systemRevenue);
+    if (elSystemRev) elSystemRev.textContent = formatTrCurrency(summary.systemRevenue);
+
+    if (elPostInfo && elPostCount) {
+        if (summary.isClosed && summary.postClosureJobs > 0) {
+            elPostCount.textContent = String(summary.postClosureJobs);
+            elPostInfo.hidden = false;
+        } else {
+            elPostInfo.hidden = true;
+        }
+    }
+
+    const inputEl = document.getElementById("closureCountedInput");
+    const noteEl = document.getElementById("closureDiffNote");
+    const noteGroupEl = document.getElementById("closureNoteGroup");
+    const closedBadgeEl = document.getElementById("closureClosedStatus");
+    const btnCloseDay = document.getElementById("btnCloseDay");
+    const btnPrintClosure = document.getElementById("btnPrintClosure");
+    const errorEl = document.getElementById("closureInlineError");
+
+    if (errorEl) errorEl.hidden = true;
+
+    if (summary.isClosed) {
+        const countedVal = summary.countedAmount !== null ? summary.countedAmount : summary.systemRevenue;
+        if (inputEl) {
+            inputEl.value = countedVal.toLocaleString("tr-TR", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+            inputEl.disabled = true;
+        }
+        if (noteEl) {
+            noteEl.value = summary.note;
+            noteEl.disabled = true;
+        }
+        if (closedBadgeEl) {
+            const timeStr = formatClosureTime(summary.closedAt);
+            closedBadgeEl.textContent = timeStr ? `Bu gün kapatıldı (${timeStr})` : "Bu gün kapatıldı";
+            closedBadgeEl.hidden = false;
+        }
+        if (btnCloseDay) btnCloseDay.hidden = true;
+        if (btnPrintClosure) btnPrintClosure.hidden = false;
+
+        const diffState = updateClosureDiffUI();
+        if (noteGroupEl) {
+            noteGroupEl.hidden = !(diffState.hasDiff || summary.note.trim() !== "");
+        }
+
+        const printPre = document.getElementById("zReportPrintPre");
+        if (printPre) {
+            printPre.textContent = buildClosurePrintText(summary, countedVal, diffState.diff, summary.note);
+        }
+    } else {
+        if (inputEl) {
+            inputEl.value = "";
+            inputEl.disabled = false;
+        }
+        if (noteEl) {
+            noteEl.value = "";
+            noteEl.disabled = false;
+        }
+        if (closedBadgeEl) closedBadgeEl.hidden = true;
+        if (btnCloseDay) btnCloseDay.hidden = false;
+        if (btnPrintClosure) btnPrintClosure.hidden = true;
+        updateClosureDiffUI();
+    }
+}
+
+async function loadClosureStatus(targetDate = null) {
+    const queryDate = targetDate ? `?date=${encodeURIComponent(targetDate)}&_=${Date.now()}` : `?_=${Date.now()}`;
+    try {
+        const res = await fetch(`/api/kiosk/accounting/closure/status${queryDate}`, {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache" }
+        });
+        if (res.ok) {
+            const data = await res.json();
+            renderClosurePage(data, targetDate);
+            if (!targetDate) {
+                const normalized = normalizeClosurePayload(data, null);
+                renderUnclosedDayBanner(normalized.unclosedPreviousDate);
+            }
+            return;
+        }
+    } catch (_) {
+        // Fallback below
+    }
+
+    // Fallback: mevcut günlük muhasebe raporuyla ekranı doldur
+    try {
+        const repUrl = targetDate
+            ? `/api/kiosk/accounting/report?date=${encodeURIComponent(targetDate)}&_=${Date.now()}`
+            : `/api/kiosk/accounting/report?_=${Date.now()}`;
+        const repRes = await fetch(repUrl, { cache: "no-store" });
+        if (repRes.ok) {
+            const repData = await repRes.json();
+            renderClosurePage(repData, targetDate);
+            return;
+        }
+    } catch (_) {
+        // Ignore
+    }
+
+    renderClosurePage(cachedAccountingData || {}, targetDate);
+}
+
+function openClosurePage(targetDate = null) {
+    if (typeof window.switchSidebarPage === "function") {
+        window.switchSidebarPage("closure", { skipLoad: true });
+    }
+    const effectiveDate = targetDate || getTodayIsoLocal();
+    const dateBadge = document.getElementById("closureDateBadge");
+    if (dateBadge) {
+        dateBadge.textContent = formatTrLongDate(effectiveDate);
+        dateBadge.hidden = false;
+    }
+    loadClosureStatus(targetDate);
+}
+window.openClosurePage = openClosurePage;
+
+function initClosureHandlers() {
+    const btnEndOfDayClosure = document.getElementById("btnEndOfDayClosure");
+    if (btnEndOfDayClosure) {
+        btnEndOfDayClosure.addEventListener("click", () => openClosurePage());
+    }
+
+    const btnUnclosedDayAction = document.getElementById("btnUnclosedDayAction");
+    if (btnUnclosedDayAction) {
+        btnUnclosedDayAction.addEventListener("click", () => {
+            openClosurePage(closureState.unclosedDate);
+        });
+    }
+
+    const inputEl = document.getElementById("closureCountedInput");
+    if (inputEl) {
+        inputEl.addEventListener("input", () => {
+            updateClosureDiffUI();
+        });
+    }
+
+    const noteEl = document.getElementById("closureDiffNote");
+    if (noteEl) {
+        noteEl.addEventListener("input", () => {
+            const errorEl = document.getElementById("closureInlineError");
+            if (errorEl) errorEl.hidden = true;
+        });
+    }
+
+    const confirmModal = document.getElementById("closureConfirmModal");
+    const btnCloseConfirm = document.getElementById("btnClosureConfirmClose");
+    const btnCancelConfirm = document.getElementById("btnClosureConfirmCancel");
+    const btnSubmitConfirm = document.getElementById("btnClosureConfirmSubmit");
+
+    function closeConfirmModal() {
+        if (confirmModal) confirmModal.style.display = "none";
+    }
+
+    if (btnCloseConfirm) btnCloseConfirm.addEventListener("click", closeConfirmModal);
+    if (btnCancelConfirm) btnCancelConfirm.addEventListener("click", closeConfirmModal);
+    if (confirmModal) {
+        confirmModal.addEventListener("click", (e) => {
+            if (e.target === confirmModal) closeConfirmModal();
+        });
+    }
+
+    const btnCloseDay = document.getElementById("btnCloseDay");
+    if (btnCloseDay) {
+        btnCloseDay.addEventListener("click", () => {
+            const summary = closureState.data;
+            if (!summary || summary.isClosed) return;
+
+            const errorEl = document.getElementById("closureInlineError");
+            const diffState = updateClosureDiffUI();
+            if (!diffState.valid) {
+                if (errorEl) {
+                    errorEl.textContent = "Lütfen çekmecedeki tutarı geçerli bir sayı olarak girin.";
+                    errorEl.hidden = false;
+                }
+                if (inputEl) inputEl.focus();
+                return;
+            }
+
+            const note = (noteEl ? noteEl.value : "").trim();
+            if (diffState.hasDiff && !note) {
+                if (errorEl) {
+                    errorEl.textContent = "Fark varken fark notu yazmanız zorunludur.";
+                    errorEl.hidden = false;
+                }
+                if (noteEl) noteEl.focus();
+                return;
+            }
+
+            const elConfirmDate = document.getElementById("closureConfirmDate");
+            const elConfirmSys = document.getElementById("closureConfirmSystem");
+            const elConfirmCounted = document.getElementById("closureConfirmCounted");
+            const elConfirmDiffRow = document.getElementById("closureConfirmDiffRow");
+            const elConfirmDiff = document.getElementById("closureConfirmDiff");
+            const elConfirmNoteWrap = document.getElementById("closureConfirmNoteWrap");
+            const elConfirmNoteText = document.getElementById("closureConfirmNoteText");
+
+            if (elConfirmDate) elConfirmDate.textContent = formatTrLongDate(summary.date);
+            if (elConfirmSys) elConfirmSys.textContent = formatTrCurrency(summary.systemRevenue);
+            if (elConfirmCounted) elConfirmCounted.textContent = formatTrCurrency(diffState.counted);
+            if (elConfirmDiff) {
+                elConfirmDiff.textContent = diffState.hasDiff
+                    ? formatTrSignedCurrency(diffState.diff)
+                    : formatTrCurrency(0);
+            }
+            if (elConfirmDiffRow) {
+                elConfirmDiffRow.classList.toggle("is-diff-warning", diffState.hasDiff);
+            }
+            if (elConfirmNoteWrap && elConfirmNoteText) {
+                if (note) {
+                    elConfirmNoteText.textContent = note;
+                    elConfirmNoteWrap.hidden = false;
+                } else {
+                    elConfirmNoteWrap.hidden = true;
+                }
+            }
+
+            if (confirmModal) confirmModal.style.display = "flex";
+        });
+    }
+
+    if (btnSubmitConfirm) {
+        btnSubmitConfirm.addEventListener("click", async () => {
+            if (closureState.isSubmitting) return;
+            const summary = closureState.data;
+            if (!summary) return;
+
+            const diffState = updateClosureDiffUI();
+            if (!diffState.valid) return;
+            const note = (noteEl ? noteEl.value : "").trim();
+
+            closureState.isSubmitting = true;
+            btnSubmitConfirm.disabled = true;
+            btnSubmitConfirm.textContent = "Kapatılıyor...";
+
+            try {
+                const res = await fetch("/api/kiosk/accounting/closure", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        date: summary.date,
+                        counted_amount: diffState.counted,
+                        note
+                    })
+                });
+
+                const resData = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    throw new Error(resData.detail || resData.message || "Gün sonu kapanışı kaydedilemedi.");
+                }
+
+                closeConfirmModal();
+
+                const merged = {
+                    ...summary,
+                    ...resData,
+                    date: resData.date || summary.date,
+                    is_closed: true,
+                    counted_amount: resData.counted_amount ?? diffState.counted,
+                    note: resData.note ?? note,
+                    closed_at: resData.closed_at || new Date().toISOString()
+                };
+                renderClosurePage(merged, merged.date);
+
+                await fetchClosureBannerStatus();
+                await fetchAccountingReport(false);
+
+                showToast("Gün sonu kapanışı tamamlandı.", "success");
+            } catch (err) {
+                showToast(err.message || "Kapanış işlemi başarısız oldu.", "error");
+            } finally {
+                closureState.isSubmitting = false;
+                btnSubmitConfirm.disabled = false;
+                btnSubmitConfirm.textContent = "Onayla ve kapat";
+            }
+        });
+    }
+
+    const btnPrintClosure = document.getElementById("btnPrintClosure");
+    if (btnPrintClosure) {
+        btnPrintClosure.addEventListener("click", () => {
+            const summary = closureState.data;
+            if (!summary) return;
+            const countedVal = summary.countedAmount !== null ? summary.countedAmount : summary.systemRevenue;
+            const diff = Math.round((countedVal - summary.systemRevenue) * 100) / 100;
+            const printPre = document.getElementById("zReportPrintPre");
+            if (printPre) {
+                printPre.textContent = buildClosurePrintText(summary, countedVal, diff, summary.note);
+            }
+            window.print();
+        });
+    }
+    if (window.location.hash === "#closure") {
+        openClosurePage();
+    }
+}
+
+window.addEventListener("DOMContentLoaded", initClosureHandlers);
+
+
+// =========================================================================
+// ÖZET VE RAPORLAR (REPORTS PAGE)
+// =========================================================================
+const reportsState = {
+    period: "week",
+    startDate: "",
+    endDate: "",
+    data: null,
+    closures: [],
+    isLoading: false
+};
+
+function formatTrDayWeekday(dateStr) {
+    const dt = parseIsoDateLocal(dateStr);
+    const dayMonth = dt.toLocaleDateString("tr-TR", {
+        day: "numeric",
+        month: "short"
+    });
+    const weekday = dt.toLocaleDateString("tr-TR", {
+        weekday: "long"
+    });
+    const capWeekday = weekday.charAt(0).toLocaleUpperCase("tr-TR") + weekday.slice(1);
+    return `${dayMonth}, ${capWeekday}`;
+}
+
+function formatTrShortWeekday(dateStr) {
+    const dt = parseIsoDateLocal(dateStr);
+    const shortName = dt.toLocaleDateString("tr-TR", { weekday: "short" }).replace(".", "");
+    return shortName.charAt(0).toLocaleUpperCase("tr-TR") + shortName.slice(1);
+}
+
+function formatReportsDelta(deltaVal, period) {
+    if (deltaVal === null || deltaVal === undefined || Number.isNaN(Number(deltaVal))) {
+        return { visible: false, text: "", cls: "" };
+    }
+    const pct = Math.round(Number(deltaVal));
+    if (!Number.isFinite(pct)) {
+        return { visible: false, text: "", cls: "" };
+    }
+    const prefixMap = {
+        today: "Düne göre",
+        week: "Geçen haftaya göre",
+        month: "Geçen aya göre",
+        custom: "Önceki döneme göre"
+    };
+    const prefix = prefixMap[period] || "Önceki döneme göre";
+    if (pct > 0) {
+        return { visible: true, text: `${prefix} %${pct} artış`, cls: "is-positive" };
+    }
+    if (pct < 0) {
+        return { visible: true, text: `${prefix} %${Math.abs(pct)} azalış`, cls: "is-negative" };
+    }
+    return { visible: true, text: `${prefix} değişim yok`, cls: "" };
+}
+
+function applyReportsDeltaEl(el, deltaVal, period) {
+    if (!el) return;
+    const info = formatReportsDelta(deltaVal, period);
+    el.classList.remove("is-positive", "is-negative");
+    if (!info.visible) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+    }
+    el.hidden = false;
+    el.textContent = info.text;
+    if (info.cls) {
+        el.classList.add(info.cls);
+    }
+}
+
+function extractReportsDelta(raw, keyCandidates) {
+    const sources = [
+        raw?.comparison,
+        raw?.deltas,
+        raw?.delta,
+        raw?.vs_previous,
+        raw
+    ];
+    for (const src of sources) {
+        if (!src || typeof src !== "object") continue;
+        for (const k of keyCandidates) {
+            if (src[k] !== undefined && src[k] !== null) {
+                return Number(src[k]);
+            }
+        }
+    }
+    return null;
+}
+
+function renderReportsDailyChart(dailyItems, period) {
+    const container = document.getElementById("repDailyChart");
+    const metaEl = document.getElementById("repDailyChartMeta");
+    if (!container) return;
+
+    const items = Array.isArray(dailyItems) ? dailyItems : [];
+    if (items.length === 0) {
+        container.innerHTML = "";
+        if (metaEl) metaEl.textContent = "";
+        return;
+    }
+
+    const normalized = items.map((item) => ({
+        date: item.date || item.date_str || "",
+        label: item.label || "",
+        revenue: Number(item.revenue ?? item.total_revenue ?? item.amount ?? 0) || 0,
+        jobs: Number(item.jobs ?? item.job_count ?? item.total_jobs ?? 0) || 0
+    }));
+
+    const maxRev = Math.max(...normalized.map((d) => d.revenue), 0);
+    if (metaEl) {
+        metaEl.textContent = maxRev > 0 ? `En yüksek: ${formatTrCurrency(maxRev)}` : "";
+    }
+
+    const useWeekday = period === "week" || normalized.length <= 10;
+    const step = normalized.length > 16 ? Math.ceil(normalized.length / 8) : 1;
+
+    container.innerHTML = normalized.map((d, idx) => {
+        const pct = maxRev > 0 ? Math.max((d.revenue / maxRev) * 100, d.revenue > 0 ? 4 : 0) : 0;
+        const isZero = d.revenue <= 0;
+        const isPeak = !isZero && d.revenue === maxRev;
+        const fillClass = [
+            "reports-bar-fill",
+            isZero ? "is-zero" : "",
+            isPeak ? "is-peak" : ""
+        ].filter(Boolean).join(" ");
+
+        let axisLabel = d.label;
+        if (!axisLabel && d.date) {
+            if (useWeekday) {
+                axisLabel = formatTrShortWeekday(d.date);
+            } else if (idx % step === 0 || idx === normalized.length - 1) {
+                axisLabel = String(parseIsoDateLocal(d.date).getDate());
+            } else {
+                axisLabel = "";
+            }
+        }
+
+        const dateTitle = d.date ? formatTrDayWeekday(d.date) : (d.label || "");
+        const titleText = `${dateTitle}: ${formatTrCurrency(d.revenue)} (${d.jobs.toLocaleString("tr-TR")} iş)`;
+
+        return `
+            <div class="reports-bar-col" title="${escapeHtml(titleText)}">
+                <div class="reports-bar-track">
+                    <div class="${fillClass}" style="height: ${pct.toFixed(1)}%;"></div>
+                </div>
+                <span class="reports-bar-label">${escapeHtml(axisLabel)}</span>
+            </div>
+        `;
+    }).join("");
+}
+
+function renderReportsHourlyChart(hourlyItems) {
+    const container = document.getElementById("repHourlyChart");
+    const metaEl = document.getElementById("repHourlyChartMeta");
+    if (!container) return;
+
+    const rawList = Array.isArray(hourlyItems) ? hourlyItems : [];
+    const byHour = new Array(24).fill(null).map((_, h) => ({
+        hour: h,
+        jobs: 0,
+        revenue: 0
+    }));
+
+    rawList.forEach((item) => {
+        const h = Number(item.hour);
+        if (Number.isInteger(h) && h >= 0 && h < 24) {
+            byHour[h].jobs = Number(item.jobs ?? item.job_count ?? item.count ?? 0) || 0;
+            byHour[h].revenue = Number(item.revenue ?? item.total_revenue ?? 0) || 0;
+        }
+    });
+
+    const maxJobs = Math.max(...byHour.map((h) => h.jobs), 0);
+    const peakHour = byHour.find((h) => maxJobs > 0 && h.jobs === maxJobs);
+    if (metaEl) {
+        metaEl.textContent = peakHour
+            ? `En yoğun: ${String(peakHour.hour).padStart(2, "0")}:00 (${peakHour.jobs.toLocaleString("tr-TR")} iş)`
+            : "";
+    }
+
+    const barsHtml = byHour.map((slot) => {
+        const pct = maxJobs > 0 ? Math.max((slot.jobs / maxJobs) * 100, slot.jobs > 0 ? 4 : 0) : 0;
+        const isZero = slot.jobs <= 0;
+        const isPeak = !isZero && slot.jobs === maxJobs;
+        const fillClass = [
+            "reports-hourly-fill",
+            isZero ? "is-zero" : "",
+            isPeak ? "is-peak" : ""
+        ].filter(Boolean).join(" ");
+        const hLabel = `${String(slot.hour).padStart(2, "0")}:00`;
+        const titleText = `${hLabel} – ${String(slot.hour).padStart(2, "0")}:59: ${slot.jobs.toLocaleString("tr-TR")} iş (${formatTrCurrency(slot.revenue)})`;
+
+        return `
+            <div class="reports-hourly-col" title="${escapeHtml(titleText)}">
+                <div class="${fillClass}" style="height: ${pct.toFixed(1)}%;"></div>
+            </div>
+        `;
+    }).join("");
+
+    const axisHtml = `
+        <div class="reports-hourly-axis" aria-hidden="true">
+            <span class="reports-hourly-tick" style="grid-column: 9 / span 3;">08:00</span>
+            <span class="reports-hourly-tick" style="grid-column: 15 / span 3;">14:00</span>
+            <span class="reports-hourly-tick" style="grid-column: 21 / span 3;">20:00</span>
+        </div>
+    `;
+
+    container.innerHTML = `
+        <div class="reports-hourly-bars">${barsHtml}</div>
+        ${axisHtml}
+    `;
+}
+
+function openClosureDetailModal(closure) {
+    const modal = document.getElementById("closureDetailModal");
+    if (!modal || !closure) return;
+
+    const dateStr = closure.date_str || closure.date || "";
+    const systemRev = Number(closure.system_revenue ?? 0) || 0;
+    const countedAmt = Number(closure.counted_amount ?? 0) || 0;
+    const diff = Number(closure.difference ?? (countedAmt - systemRev)) || 0;
+    const hasDiff = Math.abs(diff) >= 0.005;
+    const mono = Number(closure.mono_sheets ?? 0) || 0;
+    const color = Number(closure.color_sheets ?? 0) || 0;
+    const completed = Number(closure.completed_jobs ?? 0) || 0;
+    const cancelled = Number(closure.cancelled_jobs ?? 0) || 0;
+    const closedTime = closure.closed_at_str || formatClosureTime(closure.closed_at) || "--";
+    const note = (closure.note || "").trim();
+
+    const setEl = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+
+    setEl("closureDetailDate", dateStr ? formatTrLongDate(dateStr) : "--");
+    setEl("closureDetailTime", closedTime);
+    setEl("closureDetailCompleted", completed.toLocaleString("tr-TR"));
+    setEl("closureDetailCancelled", cancelled.toLocaleString("tr-TR"));
+    setEl("closureDetailPages", `${mono.toLocaleString("tr-TR")} / ${color.toLocaleString("tr-TR")}`);
+    setEl("closureDetailSystem", formatTrCurrency(systemRev));
+    setEl("closureDetailCounted", formatTrCurrency(countedAmt));
+    setEl("closureDetailDiff", hasDiff ? formatTrSignedCurrency(diff) : formatTrCurrency(0));
+
+    const diffRow = document.getElementById("closureDetailDiffRow");
+    if (diffRow) {
+        diffRow.classList.toggle("is-diff-warning", hasDiff);
+    }
+
+    const noteWrap = document.getElementById("closureDetailNoteWrap");
+    const noteEl = document.getElementById("closureDetailNote");
+    if (noteWrap && noteEl) {
+        if (note) {
+            noteEl.textContent = note;
+            noteWrap.hidden = false;
+        } else {
+            noteEl.textContent = "";
+            noteWrap.hidden = true;
+        }
+    }
+
+    modal.style.display = "flex";
+}
+
+function renderReportsClosures(closuresList) {
+    const emptyEl = document.getElementById("repClosuresEmpty");
+    const wrapEl = document.getElementById("repClosuresTableWrap");
+    const tbody = document.getElementById("repClosuresBody");
+    if (!tbody) return;
+
+    const list = Array.isArray(closuresList) ? closuresList : [];
+    reportsState.closures = list;
+
+    if (list.length === 0) {
+        if (emptyEl) emptyEl.hidden = false;
+        if (wrapEl) wrapEl.hidden = true;
+        tbody.innerHTML = "";
+        return;
+    }
+
+    if (emptyEl) emptyEl.hidden = true;
+    if (wrapEl) wrapEl.hidden = false;
+
+    tbody.innerHTML = list.map((item, idx) => {
+        const dateStr = item.date_str || item.date || "";
+        const systemRev = Number(item.system_revenue ?? 0) || 0;
+        const completed = Number(item.completed_jobs ?? 0) || 0;
+        const counted = Number(item.counted_amount ?? 0) || 0;
+        const diff = Number(item.difference ?? (counted - systemRev)) || 0;
+        const hasDiff = Math.abs(diff) >= 0.005;
+        const diffText = hasDiff ? formatTrSignedCurrency(diff) : formatTrCurrency(0);
+
+        return `
+            <tr data-closure-idx="${idx}" tabindex="0" class="${hasDiff ? "is-diff-row" : ""}">
+                <td>${escapeHtml(dateStr ? formatTrDayWeekday(dateStr) : "--")}</td>
+                <td class="num-col">${escapeHtml(formatTrCurrency(systemRev))}</td>
+                <td class="num-col">${escapeHtml(completed.toLocaleString("tr-TR"))}</td>
+                <td class="num-col diff-col">${escapeHtml(diffText)}</td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function renderReportsSummary(raw) {
+    const data = raw || {};
+    reportsState.data = data;
+
+    const summary = data.summary && typeof data.summary === "object" ? data.summary : data;
+    const jobCount = Number(summary.job_count ?? summary.total_jobs ?? summary.completed_jobs ?? 0) || 0;
+    const totalRevenue = Number(summary.total_revenue ?? summary.revenue ?? 0) || 0;
+    const monoSheets = Number(summary.mono_sheets ?? 0) || 0;
+    const colorSheets = Number(summary.color_sheets ?? 0) || 0;
+    const avgTicket = Number(
+        summary.avg_ticket ?? summary.average_ticket ?? (jobCount > 0 ? totalRevenue / jobCount : 0)
+    ) || 0;
+
+    const emptyStateEl = document.getElementById("reportsEmptyState");
+    const metricsWrapEl = document.getElementById("reportsMetricsWrap");
+
+    if (jobCount === 0) {
+        if (emptyStateEl) emptyStateEl.hidden = false;
+        if (metricsWrapEl) metricsWrapEl.hidden = true;
+    } else {
+        if (emptyStateEl) emptyStateEl.hidden = true;
+        if (metricsWrapEl) metricsWrapEl.hidden = false;
+
+        const elRev = document.getElementById("repRevenue");
+        const elJobs = document.getElementById("repJobs");
+        const elMono = document.getElementById("repMonoSheets");
+        const elColorSub = document.getElementById("repColorSub");
+        const elAvg = document.getElementById("repAvgTicket");
+
+        if (elRev) elRev.textContent = formatTrCurrency(totalRevenue);
+        if (elJobs) elJobs.textContent = jobCount.toLocaleString("tr-TR");
+        if (elMono) elMono.textContent = monoSheets.toLocaleString("tr-TR");
+        if (elColorSub) elColorSub.textContent = `Renkli sayfa: ${colorSheets.toLocaleString("tr-TR")}`;
+        if (elAvg) elAvg.textContent = formatTrCurrency(avgTicket);
+
+        const revDelta = extractReportsDelta(data, ["revenue_change_pct", "revenue_pct", "revenue_delta_pct"]);
+        const jobsDelta = extractReportsDelta(data, ["jobs_change_pct", "job_count_pct", "jobs_pct", "jobs_delta_pct"]);
+        const avgDelta = extractReportsDelta(data, ["avg_change_pct", "avg_ticket_pct", "avg_delta_pct"]);
+
+        applyReportsDeltaEl(document.getElementById("repRevenueDelta"), revDelta, reportsState.period);
+        applyReportsDeltaEl(document.getElementById("repJobsDelta"), jobsDelta, reportsState.period);
+        applyReportsDeltaEl(document.getElementById("repAvgDelta"), avgDelta, reportsState.period);
+
+        const dailyItems = data.daily_revenue || data.daily || data.daily_series || data.by_day || [];
+        const hourlyItems = data.hourly_density || data.hourly || data.hourly_distribution || data.by_hour || [];
+        renderReportsDailyChart(dailyItems, reportsState.period);
+        renderReportsHourlyChart(hourlyItems);
+    }
+
+    const closuresList = data.closures || data.daily_closures || [];
+    renderReportsClosures(closuresList);
+}
+
+function buildReportsQueryParams() {
+    const params = new URLSearchParams();
+    params.set("period", reportsState.period || "week");
+    if (reportsState.period === "custom") {
+        if (reportsState.startDate) params.set("start_date", reportsState.startDate);
+        if (reportsState.endDate) params.set("end_date", reportsState.endDate);
+    }
+    return params;
+}
+
+async function loadReportsPage() {
+    if (reportsState.isLoading) return;
+    reportsState.isLoading = true;
+
+    const params = buildReportsQueryParams();
+    params.set("_", String(Date.now()));
+
+    try {
+        const res = await fetch(`/api/kiosk/accounting/summary?${params.toString()}`, {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache" }
+        });
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        renderReportsSummary(data);
+    } catch (_) {
+        renderReportsSummary({ job_count: 0, closures: [] });
+        showToast("Rapor verileri alınamadı.", "error");
+    } finally {
+        reportsState.isLoading = false;
+    }
+}
+window.loadReportsPage = loadReportsPage;
+
+function initReportsHandlers() {
+    const periodTabs = document.getElementById("reportsPeriodTabs");
+    const customRangeEl = document.getElementById("reportsCustomRange");
+    const startInput = document.getElementById("reportsStartDate");
+    const endInput = document.getElementById("reportsEndDate");
+    const btnApplyRange = document.getElementById("btnReportsApplyRange");
+
+    const today = getTodayIsoLocal();
+    if (startInput && !startInput.value) startInput.value = today;
+    if (endInput && !endInput.value) endInput.value = today;
+    reportsState.startDate = startInput ? startInput.value : today;
+    reportsState.endDate = endInput ? endInput.value : today;
+
+    if (periodTabs) {
+        periodTabs.querySelectorAll(".reports-period-tab").forEach((tab) => {
+            tab.addEventListener("click", () => {
+                const nextPeriod = tab.dataset.period || "week";
+                reportsState.period = nextPeriod;
+
+                periodTabs.querySelectorAll(".reports-period-tab").forEach((btn) => {
+                    const isActive = btn === tab;
+                    btn.classList.toggle("active", isActive);
+                    btn.setAttribute("aria-selected", String(isActive));
+                });
+
+                if (customRangeEl) {
+                    customRangeEl.hidden = nextPeriod !== "custom";
+                }
+
+                if (nextPeriod !== "custom") {
+                    loadReportsPage();
+                }
+            });
+        });
+    }
+
+    if (btnApplyRange) {
+        btnApplyRange.addEventListener("click", () => {
+            reportsState.startDate = startInput ? startInput.value : "";
+            reportsState.endDate = endInput ? endInput.value : "";
+            if (!reportsState.startDate || !reportsState.endDate) {
+                showToast("Lütfen başlangıç ve bitiş tarihlerini seçin.", "warning");
+                return;
+            }
+            if (reportsState.startDate > reportsState.endDate) {
+                showToast("Başlangıç tarihi bitiş tarihinden sonra olamaz.", "warning");
+                return;
+            }
+            loadReportsPage();
+        });
+    }
+
+    const btnExportCsv = document.getElementById("btnReportsExportCsv");
+    if (btnExportCsv) {
+        btnExportCsv.addEventListener("click", () => {
+            const params = buildReportsQueryParams();
+            window.location.href = `/api/kiosk/accounting/summary/export?${params.toString()}`;
+        });
+    }
+
+    const tbody = document.getElementById("repClosuresBody");
+    if (tbody) {
+        tbody.addEventListener("click", (e) => {
+            const row = e.target.closest("tr[data-closure-idx]");
+            if (!row) return;
+            const idx = Number(row.dataset.closureIdx);
+            const item = reportsState.closures[idx];
+            if (item) openClosureDetailModal(item);
+        });
+        tbody.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            const row = e.target.closest("tr[data-closure-idx]");
+            if (!row) return;
+            e.preventDefault();
+            const idx = Number(row.dataset.closureIdx);
+            const item = reportsState.closures[idx];
+            if (item) openClosureDetailModal(item);
+        });
+    }
+
+    const detailModal = document.getElementById("closureDetailModal");
+    const btnDetailClose = document.getElementById("btnClosureDetailClose");
+    const btnDetailDone = document.getElementById("btnClosureDetailDone");
+
+    function closeDetailModal() {
+        if (detailModal) detailModal.style.display = "none";
+    }
+
+    if (btnDetailClose) btnDetailClose.addEventListener("click", closeDetailModal);
+    if (btnDetailDone) btnDetailDone.addEventListener("click", closeDetailModal);
+    if (detailModal) {
+        detailModal.addEventListener("click", (e) => {
+            if (e.target === detailModal) closeDetailModal();
+        });
+    }
+}
+
+window.addEventListener("DOMContentLoaded", initReportsHandlers);

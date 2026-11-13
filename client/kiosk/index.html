@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=20261112c">
+    <link rel="stylesheet" href="css/style.css?v=20261113a">
 </head>
 <body>
     <div class="app-shell">
@@ -64,6 +64,7 @@
             <header class="topbar">
                 <div class="topbar-left">
                     <h1 class="page-title" id="pageTitle">Baskı kuyruğu</h1>
+                    <span id="closureDateBadge" class="closure-date-badge" hidden></span>
                 </div>
 
                 <div class="topbar-right">
@@ -94,20 +95,31 @@
                             </svg>
                         </button>
                         <div id="headerMenuDropdown" class="dropdown-menu" role="menu">
-                            <button type="button" id="btnZReport" class="dropdown-item" role="menuitem" title="KASA &amp; Z-RAPORU">
-                                Kasa &amp; Z-Raporu
+                            <button type="button" id="btnEndOfDayClosure" class="dropdown-item" role="menuitem">
+                                Gün sonu kapanışı
                             </button>
                             <button type="button" id="btnSuppliesModal" class="dropdown-item" role="menuitem">
                                 Kağıt &amp; toner durumu
-                            </button>
-                            <div class="dropdown-divider"></div>
-                            <button type="button" id="btnResetPos" class="dropdown-item dropdown-item-danger" role="menuitem">
-                                Kasayı sıfırla
                             </button>
                         </div>
                     </div>
                 </div>
             </header>
+
+            <!-- KAPATILMAMIŞ ÖNCEKİ GÜN UYARI BANDI -->
+            <div id="unclosedDayBanner" class="unclosed-day-banner" role="alert" hidden>
+                <div class="unclosed-day-main">
+                    <svg class="unclosed-day-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span id="unclosedDayBannerText" class="unclosed-day-text">Önceki günün kapanışı yapılmadı.</span>
+                </div>
+                <button type="button" id="btnUnclosedDayAction" class="btn btn-secondary btn-sm unclosed-day-btn">
+                    Şimdi yap
+                </button>
+            </div>
 
             <!-- SAYFA 1: BASKI KUYRUĞU -->
             <main class="content-area page-view active" id="page-queue">
@@ -319,7 +331,7 @@
                         </div>
                         <div class="card-header-actions">
                             <button type="button" id="btnPageHistoryRefresh" class="btn btn-secondary btn-sm">Yenile</button>
-                            <button type="button" id="btnPageHistoryZReport" class="btn btn-secondary btn-sm">Z-Raporu</button>
+                            <button type="button" id="btnPageHistoryZReport" class="btn btn-secondary btn-sm">Gün sonu kapanışı</button>
                         </div>
                     </div>
                     <div id="pageHistoryEmpty" class="empty-state">
@@ -334,15 +346,101 @@
 
             <!-- SAYFA 3: ÖZET VE RAPORLAR (YAKINDA) -->
             <main class="content-area page-view" id="page-reports" hidden>
-                <section class="card placeholder-card">
-                    <span class="placeholder-badge">Yakında</span>
-                    <h2 class="placeholder-title">Özet ve raporlar hazırlanıyor</h2>
-                    <p class="placeholder-desc">
-                        Günlük grafikler, saatlik yoğunluk analizi ve dönem sonu raporları bir sonraki güncellemede burada yer alacak.
-                        Şimdilik gün sonu dökümü için Z-Raporu penceresini kullanabilirsiniz.
-                    </p>
-                    <button type="button" id="btnPlaceholderZReport" class="btn btn-accent">Kasa &amp; Z-Raporunu aç</button>
-                </section>
+                <div class="reports-page">
+                    <div class="reports-toolbar">
+                        <div class="reports-period-tabs" id="reportsPeriodTabs" role="tablist" aria-label="Rapor dönemi">
+                            <button type="button" class="reports-period-tab" data-period="today" role="tab" aria-selected="false">Bugün</button>
+                            <button type="button" class="reports-period-tab active" data-period="week" role="tab" aria-selected="true">Bu hafta</button>
+                            <button type="button" class="reports-period-tab" data-period="month" role="tab" aria-selected="false">Bu ay</button>
+                            <button type="button" class="reports-period-tab" data-period="custom" role="tab" aria-selected="false">Özel</button>
+                        </div>
+
+                        <div class="reports-date-range" id="reportsCustomRange" hidden>
+                            <input type="date" id="reportsStartDate" class="input-field reports-date-input" aria-label="Başlangıç tarihi">
+                            <span class="reports-date-sep" aria-hidden="true">–</span>
+                            <input type="date" id="reportsEndDate" class="input-field reports-date-input" aria-label="Bitiş tarihi">
+                            <button type="button" id="btnReportsApplyRange" class="btn btn-secondary btn-sm">Uygula</button>
+                        </div>
+                    </div>
+
+                    <section class="card reports-empty-card" id="reportsEmptyState" hidden>
+                        <p class="reports-empty-title">Bu dönemde henüz iş yok</p>
+                        <p class="reports-empty-desc">Seçili tarih aralığında tamamlanan baskı işlemi bulunamadı.</p>
+                    </section>
+
+                    <div id="reportsMetricsWrap" class="reports-metrics-wrap">
+                        <section class="reports-kpi-grid" aria-label="Dönem özeti">
+                            <article class="card reports-kpi-card">
+                                <span class="reports-kpi-label">Ciro</span>
+                                <span class="reports-kpi-value" id="repRevenue">₺0,00</span>
+                                <span class="reports-kpi-delta" id="repRevenueDelta" hidden></span>
+                            </article>
+                            <article class="card reports-kpi-card">
+                                <span class="reports-kpi-label">İş sayısı</span>
+                                <span class="reports-kpi-value" id="repJobs">0</span>
+                                <span class="reports-kpi-delta" id="repJobsDelta" hidden></span>
+                            </article>
+                            <article class="card reports-kpi-card">
+                                <span class="reports-kpi-label">S/B sayfa</span>
+                                <span class="reports-kpi-value" id="repMonoSheets">0</span>
+                                <span class="reports-kpi-sub" id="repColorSub">Renkli sayfa: 0</span>
+                            </article>
+                            <article class="card reports-kpi-card">
+                                <span class="reports-kpi-label">Ortalama iş tutarı</span>
+                                <span class="reports-kpi-value" id="repAvgTicket">₺0,00</span>
+                                <span class="reports-kpi-delta" id="repAvgDelta" hidden></span>
+                            </article>
+                        </section>
+
+                        <section class="reports-charts-grid" aria-label="Dağılım grafikleri">
+                            <article class="card reports-chart-card">
+                                <div class="reports-chart-head">
+                                    <h2 class="card-title">Günlere göre ciro</h2>
+                                    <span class="reports-chart-meta" id="repDailyChartMeta"></span>
+                                </div>
+                                <div id="repDailyChart" class="reports-bar-chart" aria-label="Günlere göre ciro grafiği"></div>
+                            </article>
+
+                            <article class="card reports-chart-card">
+                                <div class="reports-chart-head">
+                                    <h2 class="card-title">Saate göre yoğunluk</h2>
+                                    <span class="reports-chart-meta" id="repHourlyChartMeta"></span>
+                                </div>
+                                <div id="repHourlyChart" class="reports-hourly-chart" aria-label="Saate göre yoğunluk grafiği"></div>
+                            </article>
+                        </section>
+                    </div>
+
+                    <section class="card reports-closures-card">
+                        <div class="card-header-row">
+                            <div>
+                                <h2 class="card-title">Günlük kapanışlar</h2>
+                                <p class="card-subtitle">Dönem içindeki gün sonu kasa kapanış kayıtları</p>
+                            </div>
+                            <div class="card-header-actions">
+                                <button type="button" id="btnReportsExportCsv" class="btn btn-secondary btn-sm">CSV indir</button>
+                            </div>
+                        </div>
+
+                        <div id="repClosuresEmpty" class="reports-closures-empty" hidden>
+                            Bu dönemde kapanış kaydı yok.
+                        </div>
+
+                        <div id="repClosuresTableWrap" class="reports-table-wrap">
+                            <table class="reports-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tarih</th>
+                                        <th class="num-col">Ciro</th>
+                                        <th class="num-col">İş sayısı</th>
+                                        <th class="num-col">Kasa farkı</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="repClosuresBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
             </main>
 
             <!-- SAYFA 4: SARF MALZEMESİ (YAKINDA) -->
@@ -389,6 +487,93 @@
                             <button type="button" id="btnRefreshPrinters" class="btn btn-secondary">
                                 Yazıcıları yenile
                             </button>
+                        </div>
+                    </section>
+                </div>
+            </main>
+
+            <!-- SAYFA 6: GÜN SONU KAPANIŞI -->
+            <main class="content-area page-view" id="page-closure" hidden>
+                <div class="closure-grid">
+                    <!-- SOL KART: GÜNÜN ÖZETİ -->
+                    <section class="card closure-card">
+                        <div class="closure-card-head">
+                            <h2 class="card-title">Günün özeti</h2>
+                            <p class="card-subtitle">Sistem kayıtlarına göre seçili günün işlem dökümü</p>
+                        </div>
+
+                        <div class="closure-summary-list">
+                            <div class="closure-summary-row">
+                                <span class="closure-summary-label">Tamamlanan iş</span>
+                                <span id="closureCompletedJobs" class="closure-summary-value">0</span>
+                            </div>
+                            <div class="closure-summary-row">
+                                <span class="closure-summary-label">S/B sayfa</span>
+                                <span id="closureBwPages" class="closure-summary-value">0</span>
+                            </div>
+                            <div class="closure-summary-row">
+                                <span class="closure-summary-label">Renkli sayfa</span>
+                                <span id="closureColorPages" class="closure-summary-value">0</span>
+                            </div>
+                            <div class="closure-summary-row">
+                                <span class="closure-summary-label">İptal edilen iş</span>
+                                <span id="closureCancelledJobs" class="closure-summary-value">0</span>
+                            </div>
+                            <div class="closure-summary-row closure-summary-total">
+                                <span class="closure-summary-label">Toplam ciro</span>
+                                <span id="closureTotalRevenue" class="closure-summary-value">₺0,00</span>
+                            </div>
+                        </div>
+
+                        <div id="closurePostClosureInfo" class="closure-post-info" hidden>
+                            Kapanış sonrası iş: <strong id="closurePostClosureCount">0</strong>
+                        </div>
+                    </section>
+
+                    <!-- SAĞ KART: KASA SAYIMI -->
+                    <section class="card closure-card">
+                        <div class="closure-card-head">
+                            <div class="closure-card-head-row">
+                                <div>
+                                    <h2 class="card-title">Kasa sayımı</h2>
+                                    <p class="card-subtitle">Çekmecedeki nakit tutarı sayarak doğrulayın</p>
+                                </div>
+                                <span id="closureClosedStatus" class="closure-closed-badge" hidden>Bu gün kapatıldı</span>
+                            </div>
+                        </div>
+
+                        <div class="closure-form">
+                            <div class="field-group">
+                                <label for="closureCountedInput" class="field-label">Çekmecedeki tutar</label>
+                                <div class="closure-currency-input-wrap">
+                                    <span class="closure-currency-prefix" aria-hidden="true">₺</span>
+                                    <input type="text" inputmode="decimal" id="closureCountedInput" class="closure-currency-input" placeholder="0,00" autocomplete="off">
+                                </div>
+                            </div>
+
+                            <div class="closure-stat-row">
+                                <span class="closure-stat-label">Sistemdeki ciro</span>
+                                <span id="closureSystemRevenue" class="closure-stat-value">₺0,00</span>
+                            </div>
+
+                            <div id="closureDiffRow" class="closure-stat-row">
+                                <span class="closure-stat-label">Fark</span>
+                                <span id="closureDiffValue" class="closure-stat-value">—</span>
+                            </div>
+
+                            <div id="closureNoteGroup" class="field-group" hidden>
+                                <label for="closureDiffNote" class="field-label">Fark notu</label>
+                                <textarea id="closureDiffNote" class="input-field closure-textarea" rows="3" placeholder="Farkın nedenini kısaca açıklayın..."></textarea>
+                            </div>
+
+                            <p id="closureInlineError" class="closure-inline-error" role="alert" hidden></p>
+
+                            <p class="closure-warning-note">Kapanıştan sonra bu güne ait kayıtlar değiştirilemez.</p>
+
+                            <div class="closure-actions">
+                                <button type="button" id="btnCloseDay" class="btn btn-accent closure-submit-btn">Günü kapat</button>
+                                <button type="button" id="btnPrintClosure" class="btn btn-secondary closure-submit-btn" hidden>Kapanış özetini yazdır</button>
+                            </div>
                         </div>
                     </section>
                 </div>
@@ -616,6 +801,97 @@
         </div>
     </div>
 
-    <script src="js/app.js?v=20261112e"></script>
+    <!-- GÜN SONU KAPANIŞI ONAY MODALI -->
+    <div id="closureConfirmModal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="closureConfirmTitle">
+            <div class="modal-header">
+                <div>
+                    <h2 id="closureConfirmTitle" class="modal-title">Gün sonu kapanışını onayla</h2>
+                    <span id="closureConfirmDate" class="modal-subtitle">--</span>
+                </div>
+                <button type="button" id="btnClosureConfirmClose" class="btn btn-ghost btn-icon" title="Kapat" aria-label="Kapat">&times;</button>
+            </div>
+
+            <div class="closure-confirm-list">
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Sistemdeki ciro</span>
+                    <span id="closureConfirmSystem" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Çekmecedeki tutar</span>
+                    <span id="closureConfirmCounted" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div id="closureConfirmDiffRow" class="closure-confirm-row">
+                    <span class="closure-confirm-label">Fark</span>
+                    <span id="closureConfirmDiff" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div id="closureConfirmNoteWrap" class="closure-confirm-note" hidden>
+                    <span class="closure-confirm-label">Fark notu</span>
+                    <p id="closureConfirmNoteText" class="closure-confirm-note-text"></p>
+                </div>
+            </div>
+
+            <p class="closure-warning-note">Kapanıştan sonra bu güne ait kayıtlar değiştirilemez.</p>
+
+            <div class="modal-footer">
+                <button type="button" id="btnClosureConfirmCancel" class="btn btn-ghost">Vazgeç</button>
+                <button type="button" id="btnClosureConfirmSubmit" class="btn btn-accent">Onayla ve kapat</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- KAPANIŞ DETAY MODALI -->
+    <div id="closureDetailModal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="closureDetailTitle">
+            <div class="modal-header">
+                <div>
+                    <h2 id="closureDetailTitle" class="modal-title">Gün sonu kapanış detayı</h2>
+                    <span id="closureDetailDate" class="modal-subtitle">--</span>
+                </div>
+                <button type="button" id="btnClosureDetailClose" class="btn btn-ghost btn-icon" title="Kapat" aria-label="Kapat">&times;</button>
+            </div>
+
+            <div class="closure-confirm-list">
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Kapanış saati</span>
+                    <span id="closureDetailTime" class="closure-confirm-value">--</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Tamamlanan iş</span>
+                    <span id="closureDetailCompleted" class="closure-confirm-value">0</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">İptal edilen iş</span>
+                    <span id="closureDetailCancelled" class="closure-confirm-value">0</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">S/B &amp; Renkli sayfa</span>
+                    <span id="closureDetailPages" class="closure-confirm-value">0 / 0</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Sistem cirosu</span>
+                    <span id="closureDetailSystem" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div class="closure-confirm-row">
+                    <span class="closure-confirm-label">Sayılan tutar</span>
+                    <span id="closureDetailCounted" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div id="closureDetailDiffRow" class="closure-confirm-row">
+                    <span class="closure-confirm-label">Kasa farkı</span>
+                    <span id="closureDetailDiff" class="closure-confirm-value">₺0,00</span>
+                </div>
+                <div id="closureDetailNoteWrap" class="closure-confirm-note" hidden>
+                    <span class="closure-confirm-label">Fark notu</span>
+                    <p id="closureDetailNote" class="closure-confirm-note-text"></p>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" id="btnClosureDetailDone" class="btn btn-secondary">Kapat</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js?v=20261113a"></script>
 </body>
 </html>

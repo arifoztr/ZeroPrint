@@ -859,6 +859,34 @@ async def cancel_bundle(bundle_id: str) -> dict[str, Any]:
     if count == 0:
         raise HTTPException(status_code=404, detail="Bundle not found")
 
+    for bjob in bundle_jobs:
+        try:
+            c_copies = max(1, getattr(bjob, "copies", 1))
+            c_mono = getattr(bjob, "bw_pages", 0) * c_copies
+            c_color = getattr(bjob, "color_pages", 0) * c_copies
+            c_total = c_mono + c_color
+            if c_total == 0:
+                c_total = (getattr(bjob, "pages", 1) or 1) * c_copies
+                if getattr(bjob, "color", False):
+                    c_color = c_total
+                else:
+                    c_mono = c_total
+            state.accounting.record_transaction(
+                job_id=bjob.job_id,
+                tag=bjob.tag,
+                mono_sheets=c_mono,
+                color_sheets=c_color,
+                total_sheets=c_total,
+                price=0.0,
+                payment_method="cash",
+                pages=getattr(bjob, "pages", 1) or 1,
+                duplex=bool(getattr(bjob, "duplex", False)),
+                copies=c_copies,
+                status="cancelled",
+            )
+        except Exception:
+            pass
+
     released_clients: set[str] = set()
     for jid in job_ids:
         client_id = state.job_clients.pop(jid, None)
@@ -1024,6 +1052,32 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
 
     tag = job.tag
     job_bundle_id = getattr(job, "bundle_id", None)
+    try:
+        c_copies = max(1, getattr(job, "copies", 1))
+        c_mono = getattr(job, "bw_pages", 0) * c_copies
+        c_color = getattr(job, "color_pages", 0) * c_copies
+        c_total = c_mono + c_color
+        if c_total == 0:
+            c_total = (getattr(job, "pages", 1) or 1) * c_copies
+            if getattr(job, "color", False):
+                c_color = c_total
+            else:
+                c_mono = c_total
+        state.accounting.record_transaction(
+            job_id=job_id,
+            tag=tag,
+            mono_sheets=c_mono,
+            color_sheets=c_color,
+            total_sheets=c_total,
+            price=0.0,
+            payment_method="cash",
+            pages=getattr(job, "pages", 1) or 1,
+            duplex=bool(getattr(job, "duplex", False)),
+            copies=c_copies,
+            status="cancelled",
+        )
+    except Exception:
+        pass
     state.store.shred_job(job_id)
     client_id = state.job_clients.pop(job_id, None)
     _release_quota_if_bundle_done(state, client_id, job_bundle_id)

@@ -711,6 +711,9 @@ async def execute_print_job(
             price=final_price,
             payment_method=payment_meth,
             pages=job.pages or 1,
+            duplex=bool(getattr(job, "duplex", False)),
+            copies=copies_count,
+            status="completed",
         )
 
         # Deduct supplies in thread-safe tracker and refresh post-print supply alerts
@@ -727,6 +730,32 @@ async def execute_print_job(
         raise
     except Exception as exc:
         logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
+        try:
+            err_copies = max(1, getattr(job, "copies", 1))
+            err_mono = getattr(job, "bw_pages", 0) * err_copies
+            err_color = getattr(job, "color_pages", 0) * err_copies
+            err_total = err_mono + err_color
+            if err_total == 0:
+                err_total = (getattr(job, "pages", 1) or 1) * err_copies
+                if getattr(job, "color", False):
+                    err_color = err_total
+                else:
+                    err_mono = err_total
+            state.accounting.record_transaction(
+                job_id=job_id,
+                tag=tag,
+                mono_sheets=err_mono,
+                color_sheets=err_color,
+                total_sheets=err_total,
+                price=0.0,
+                payment_method=payment_method or "cash",
+                pages=getattr(job, "pages", 1) or 1,
+                duplex=bool(getattr(job, "duplex", False)),
+                copies=err_copies,
+                status="error",
+            )
+        except Exception:
+            pass
         raise HTTPException(
             status_code=502,
             detail="Yazıcı belgeyi işleyemedi. Lütfen yazıcı bağlantısını ve kâğıt durumunu kontrol edin.",

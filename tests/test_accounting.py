@@ -54,7 +54,7 @@ class TestAccountingStoreCore:
 
         # Verify Zero-Trace compliance: NO user data, payload bytes, or filename stored
         internal_rec = store._records[0]
-        assert not hasattr(internal_rec, "filename")
+        assert internal_rec.filename is None
         assert not hasattr(internal_rec, "client_ip")
         assert not hasattr(internal_rec, "payload")
         assert not hasattr(internal_rec, "data")

@@ -43,3 +43,8 @@ desktop.ini
 tools/*
 !tools/*.py
 *.exe
+
+# Accounting SQLite Database & Backups
+data/
+*.db
+*.db.bak

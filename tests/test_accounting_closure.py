@@ -1,0 +1,304 @@
+"""
+Tests for SQLite persistence, reversible migrations, cancelled/error job
+accounting, and end-of-day closure workflow.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+import core.accounting as accounting_mod
+from core.accounting import AccountingStore, get_accounting_store
+from tests.test_server import make_test_environment, solve_pow
+
+
+def _upload_sample_pdf(client, state, copies: int = 1, color: bool = False) -> str:
+    token = state.qr_manager.current_token()
+    ch = state.pow_manager.generate_challenge()
+    nonce = solve_pow(ch["challenge"], ch["difficulty"])
+    pdf_bytes = (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n"
+        b"xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n"
+        b"0000000058 00000 n \n0000000115 00000 n \n"
+        b"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n188\n%%EOF"
+    )
+    res = client.post(
+        "/api/upload",
+        data={
+            "token": token,
+            "pow_challenge": ch["challenge"],
+            "pow_nonce": str(nonce),
+            "copies": str(copies),
+            "color": "true" if color else "false",
+        },
+        files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["job_id"]
+
+
+class TestSqlitePersistenceAndMigrations:
+    """Verify SQLite persistence, ZEROPRINT_DB_PATH, backup, and rollback."""
+
+    def test_sqlite_persistence_across_restarts(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "zeroprint_test.db"
+        store1 = AccountingStore(db_path=db_file)
+        store1.record_transaction(
+            job_id="persist-1",
+            tag="#01",
+            mono_sheets=4,
+            color_sheets=1,
+            total_sheets=5,
+            price=11.00,
+            payment_method="cash",
+            pages=5,
+            duplex=True,
+            copies=1,
+            status="completed",
+        )
+        store1.close()
+
+        store2 = AccountingStore(db_path=db_file)
+        try:
+            report = store2.get_daily_report()
+            assert report["total_jobs"] == 1
+            assert report["total_revenue"] == 11.00
+            history = store2.get_history(limit=10)
+            assert len(history) == 1
+            assert history[0]["job_id"] == "persist-1"
+            assert history[0]["duplex"] is True
+            assert history[0]["copies"] == 1
+            assert history[0]["status"] == "completed"
+        finally:
+            store2.close()
+
+    def test_get_accounting_store_respects_env_var(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        env_db = tmp_path / "env_accounting.db"
+        monkeypatch.setenv("ZEROPRINT_DB_PATH", str(env_db))
+        old_singleton = accounting_mod._global_accounting_store
+        accounting_mod._global_accounting_store = None
+        try:
+            store = get_accounting_store()
+            assert Path(store._db_path) == env_db
+            assert env_db.exists()
+            store.close()
+        finally:
+            accounting_mod._global_accounting_store = old_singleton
+
+    def test_migration_creates_backup_and_supports_rollback(
+        self, tmp_path: Path
+    ) -> None:
+        db_file = tmp_path / "mig_test.db"
+        # Pre-seed an existing non-empty SQLite file without schema_migrations
+        seed_conn = sqlite3.connect(db_file)
+        seed_conn.execute("CREATE TABLE legacy_note (id INTEGER PRIMARY KEY, txt TEXT)")
+        seed_conn.execute("INSERT INTO legacy_note (txt) VALUES ('existing')")
+        seed_conn.commit()
+        seed_conn.close()
+
+        store = AccountingStore(db_path=db_file)
+        try:
+            bak_file = Path(f"{db_file}.bak")
+            assert bak_file.exists()
+            assert store._table_exists("job_records")
+            assert store._table_exists("daily_closures")
+
+            # Rollback migration 1
+            rolled_back = store.rollback_migration(1)
+            assert rolled_back is True
+            assert not store._table_exists("job_records")
+            assert not store._table_exists("daily_closures")
+            # Rolling back again returns False
+            assert store.rollback_migration(1) is False
+        finally:
+            store.close()
+
+
+class TestCancelledAndErrorRecording:
+    """Verify cancelled and error jobs are recorded with 0 price and excluded from revenue."""
+
+    def test_cancelled_and_error_do_not_add_revenue(self) -> None:
+        store = AccountingStore()
+        store.record_transaction(
+            job_id="ok-1",
+            tag="#01",
+            mono_sheets=2,
+            color_sheets=0,
+            total_sheets=2,
+            price=3.00,
+            status="completed",
+        )
+        c_rec = store.record_transaction(
+            job_id="can-1",
+            tag="#02",
+            mono_sheets=5,
+            color_sheets=0,
+            total_sheets=5,
+            price=99.00,  # forced to 0.0
+            status="cancelled",
+        )
+        e_rec = store.record_transaction(
+            job_id="err-1",
+            tag="#03",
+            mono_sheets=0,
+            color_sheets=2,
+            total_sheets=2,
+            price=50.00,  # forced to 0.0
+            status="error",
+        )
+        assert c_rec["price"] == 0.0
+        assert e_rec["price"] == 0.0
+
+        report = store.get_daily_report()
+        assert report["total_jobs"] == 1
+        assert report["total_revenue"] == 3.00
+        assert report["total_sheets"] == 2
+
+        history = store.get_history(limit=10)
+        statuses = {h["job_id"]: h["status"] for h in history}
+        assert statuses == {"ok-1": "completed", "can-1": "cancelled", "err-1": "error"}
+
+    def test_cancel_job_and_bundle_and_spooler_error_api(self) -> None:
+        client, state, _ = make_test_environment()
+        state.accounting.reset_daily_ledger()
+
+        # 1. Cancel single job
+        j1 = _upload_sample_pdf(client, state, copies=1)
+        res_cancel = client.delete(f"/api/jobs/{j1}")
+        assert res_cancel.status_code == 200
+
+        # 2. Spooler error during print
+        j2 = _upload_sample_pdf(client, state, copies=1)
+        with patch.object(
+            state.spooler, "print_pdf", side_effect=RuntimeError("Spooler down")
+        ):
+            res_err = client.post(
+                f"/api/kiosk/jobs/{j2}/print",
+                json={"printer": "DeskJet", "price": 10.0, "payment_method": "cash"},
+            )
+            assert res_err.status_code == 502
+
+        status = state.accounting.get_closure_status()
+        assert status["summary"]["completed_jobs"] == 0
+        assert status["summary"]["cancelled_jobs"] == 1
+        assert status["summary"]["error_jobs"] == 1
+        assert status["summary"]["system_revenue"] == 0.0
+
+
+class TestDailyClosureWorkflow:
+    """Verify end-of-day closure, locking, discrepancy note, and previous unclosed day."""
+
+    def test_close_day_note_required_and_double_close_blocked(self) -> None:
+        client, state, _ = make_test_environment()
+        state.accounting.reset_daily_ledger()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+
+        state.accounting.record_transaction(
+            job_id="c-1",
+            tag="#01",
+            mono_sheets=4,
+            color_sheets=0,
+            total_sheets=4,
+            price=10.00,
+            status="completed",
+        )
+
+        # Discrepancy without note -> 400
+        res_no_note = client.post(
+            "/api/kiosk/accounting/closure",
+            json={"date": today_str, "counted_amount": 8.00, "note": "   "},
+        )
+        assert res_no_note.status_code == 400
+
+        # Discrepancy with note -> 200
+        res_ok = client.post(
+            "/api/kiosk/accounting/closure",
+            json={
+                "date": today_str,
+                "counted_amount": 8.00,
+                "note": "2 TL bozuk para eksik",
+            },
+        )
+        assert res_ok.status_code == 200
+        data = res_ok.json()
+        assert data["closure"]["difference"] == -2.00
+        assert data["closure"]["system_revenue"] == 10.00
+        assert data["closure"]["counted_amount"] == 8.00
+        assert "GÜN SONU KAPANIŞ FİŞİ" in data["receipt_text"]
+        assert state.accounting.is_day_locked(today_str) is True
+
+        # Second closure on same day -> 409
+        res_dup = client.post(
+            "/api/kiosk/accounting/closure",
+            json={"date": today_str, "counted_amount": 8.00, "note": "tekrar"},
+        )
+        assert res_dup.status_code == 409
+
+    def test_after_closure_job_marking(self) -> None:
+        store = AccountingStore()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+
+        store.record_transaction("pre-1", "#01", 2, 0, 2, 5.00, status="completed")
+        store.close_day(today_str, counted_amount=5.00, note="")
+
+        # Record a job after closure
+        after_rec = store.record_transaction(
+            "post-1", "#02", 1, 0, 1, 2.00, status="completed"
+        )
+        assert after_rec["after_closure"] is True
+
+        status = store.get_closure_status(today_str)
+        assert status["is_closed"] is True
+        assert status["after_closure_jobs"] == 1
+        assert status["summary"]["completed_jobs"] == 1
+        assert status["summary"]["system_revenue"] == 5.00
+
+    def test_unclosed_previous_date_detection(self) -> None:
+        store = AccountingStore()
+        yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        today_str = datetime.now().strftime("%Y-%m-%d")
+
+        # Insert a job record for yesterday directly
+        store._conn.execute(
+            """
+            INSERT INTO job_records (
+                job_id, tag, pages, mono_sheets, color_sheets, total_sheets,
+                price, payment_method, status, timestamp, date_str, time_str, hour
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "y-1",
+                "#01",
+                2,
+                2,
+                0,
+                2,
+                3.00,
+                "cash",
+                "completed",
+                1700000000.0,
+                yesterday_str,
+                "12:00:00",
+                12,
+            ),
+        )
+        store._conn.commit()
+        store._load_records_from_db()
+
+        status_before = store.get_closure_status(today_str)
+        assert status_before["unclosed_previous_date"] == yesterday_str
+
+        # Close yesterday
+        store.close_day(yesterday_str, counted_amount=3.00, note="")
+        status_after = store.get_closure_status(today_str)
+        assert status_after["unclosed_previous_date"] is None

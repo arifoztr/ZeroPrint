@@ -5,12 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel
 
 from server.state import get_state
 
 from .common import _routes_attr
 
 router = APIRouter()
+
+
+class DailyClosureRequest(BaseModel):
+    """Request body for closing and locking a daily accounting ledger."""
+
+    date: str | None = None
+    counted_amount: float
+    note: str = ""
 
 
 @router.get("/kiosk/accounting/report")
@@ -46,6 +55,87 @@ async def export_accounting_report(
     return Response(
         content=csv_content,
         media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+@router.get("/kiosk/accounting/closure/status")
+async def get_accounting_closure_status(date: str | None = None) -> dict[str, Any]:
+    """Return daily closure status, unclosed summary, and previous unclosed date."""
+    state = _routes_attr("get_state", get_state)()
+    return state.accounting.get_closure_status(date)
+
+
+@router.post("/kiosk/accounting/closure")
+async def close_accounting_day(body: DailyClosureRequest) -> dict[str, Any]:
+    """Close and lock the specified accounting day with counted cash verification."""
+    state = _routes_attr("get_state", get_state)()
+    try:
+        return state.accounting.close_day(
+            date_str=body.date,
+            counted_amount=body.counted_amount,
+            note=body.note,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "ALREADY_CLOSED":
+            raise HTTPException(
+                status_code=409,
+                detail="Bu gün zaten kapatılmış.",
+            ) from exc
+        if code == "NOTE_REQUIRED":
+            raise HTTPException(
+                status_code=400,
+                detail="Kasa farkı için açıklama notu zorunludur.",
+            ) from exc
+        raise HTTPException(status_code=400, detail=code) from exc
+
+
+@router.get("/kiosk/accounting/summary")
+async def get_accounting_summary_report(
+    period: str = "week",
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> dict[str, Any]:
+    """Return period-based accounting KPIs, charts, and daily closures."""
+    state = _routes_attr("get_state", get_state)()
+    try:
+        return state.accounting.get_summary_report(
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/kiosk/accounting/summary/export")
+async def export_accounting_summary_csv(
+    period: str = "week",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    scope: str = "closures",
+) -> Response:
+    """Export period closures or job records as UTF-8 BOM CSV."""
+    state = _routes_attr("get_state", get_state)()
+    try:
+        csv_bytes = state.accounting.export_period_csv(
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            scope=scope,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    norm_scope = (scope or "closures").strip().lower()
+    norm_period = (period or "week").strip().lower()
+    filename = f"zeroprint_{norm_scope}_{norm_period}.csv"
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
         },

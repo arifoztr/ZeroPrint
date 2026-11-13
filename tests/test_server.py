@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
+from core.accounting import AccountingStore
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
 from core.security import ProofOfWork, QRTokenManager, QuotaManager
@@ -134,6 +135,7 @@ def make_test_environment(
         spooler=spooler,  # type: ignore[arg-type]
         sanitizer=sanitizer,
         ws_manager=ws,
+        accounting=AccountingStore(),
     )
     set_state(state)
     app = create_app(kiosk_manager=ws)
@@ -2557,8 +2559,12 @@ def test_frontend_camscanner_and_kiosk_z_report_elements() -> None:
 
     # 3. Kiosk Z-Report interface checks
     k_html, k_bundle = _fetch_frontend_bundle(client, "kiosk")
-    assert 'id="btnZReport"' in k_html
-    assert "KASA &amp; Z-RAPORU" in k_html
+    assert 'id="btnEndOfDayClosure"' in k_html
+    assert 'id="page-closure"' in k_html
+    assert 'id="unclosedDayBanner"' in k_html
+    assert 'id="closureConfirmModal"' in k_html
+    assert "/api/kiosk/accounting/closure/status" in k_bundle
+
     assert 'id="zReportModal"' in k_html
     assert 'id="zStatRevenue"' in k_html
     assert 'id="zStatJobs"' in k_html
