@@ -54,6 +54,7 @@ class TransactionRecord:
     filename: str | None = None
     after_closure: bool = False
     closure_id: int | None = None
+    history_hidden: bool = False
 
 
 _MIGRATIONS: list[tuple[int, str, str, str]] = [
@@ -103,6 +104,18 @@ _MIGRATIONS: list[tuple[int, str, str, str]] = [
         """
         DROP TABLE IF EXISTS daily_closures;
         DROP TABLE IF EXISTS job_records;
+        """,
+    ),
+    (
+        2,
+        "002_add_history_hidden",
+        """
+        ALTER TABLE job_records ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX IF NOT EXISTS idx_job_records_history_hidden ON job_records(history_hidden);
+        """,
+        """
+        DROP INDEX IF EXISTS idx_job_records_history_hidden;
+        ALTER TABLE job_records DROP COLUMN history_hidden;
         """,
     ),
 ]
@@ -240,6 +253,11 @@ class AccountingStore:
                     filename=row["filename"],
                     after_closure=bool(row["after_closure"]),
                     closure_id=row["closure_id"],
+                    history_hidden=(
+                        bool(row["history_hidden"])
+                        if "history_hidden" in row.keys()  # noqa: SIM118
+                        else False
+                    ),
                 )
                 for row in rows
             ]
@@ -325,8 +343,9 @@ class AccountingStore:
                 INSERT INTO job_records (
                     job_id, tag, filename, pages, mono_sheets, color_sheets,
                     total_sheets, duplex, copies, price, payment_method, status,
-                    timestamp, date_str, time_str, hour, after_closure, closure_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    timestamp, date_str, time_str, hour, after_closure, closure_id,
+                    history_hidden
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     str(job_id),
@@ -347,6 +366,7 @@ class AccountingStore:
                     hour,
                     1 if after_closure else 0,
                     closure_id,
+                    0,
                 ),
             )
             self._conn.commit()
@@ -370,6 +390,7 @@ class AccountingStore:
                 filename=filename,
                 after_closure=after_closure,
                 closure_id=closure_id,
+                history_hidden=False,
             )
             self._records.append(record)
 
@@ -400,7 +421,9 @@ class AccountingStore:
             daily_txs = [
                 r
                 for r in self._records
-                if r.date_str == target_date and r.status == "completed"
+                if r.date_str == target_date
+                and r.status == "completed"
+                and r.closure_id is None
             ]
 
             total_jobs = len(daily_txs)
@@ -494,10 +517,11 @@ class AccountingStore:
             }
 
     def get_history(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return recent print transactions sorted newest first."""
+        """Return recent visible print transactions sorted newest first."""
         with self._lock:
             lim = max(1, min(limit, 500))
-            records = list(reversed(self._records[-lim:])) if self._records else []
+            visible_records = [r for r in self._records if not r.history_hidden]
+            records = list(reversed(visible_records[-lim:])) if visible_records else []
             res: list[dict[str, Any]] = []
             for r in records:
                 if r.color_sheets > 0 and r.mono_sheets > 0:
@@ -532,6 +556,45 @@ class AccountingStore:
                     }
                 )
             return res
+
+    def clear_history(self, job_id: str | None = None) -> int:
+        """
+        Hide print history entries from the live history list without deleting
+        underlying accounting/summary records.
+        """
+        with self._lock:
+            if not self._table_exists("job_records"):
+                return 0
+
+            if job_id is not None:
+                target_id = job_id.strip()
+                if not target_id:
+                    return 0
+                cursor = self._conn.execute(
+                    """
+                    UPDATE job_records
+                    SET history_hidden = 1
+                    WHERE job_id = ? AND history_hidden = 0
+                    """,
+                    (target_id,),
+                )
+                self._conn.commit()
+                for r in self._records:
+                    if r.job_id == target_id:
+                        r.history_hidden = True
+                return int(cursor.rowcount or 0)
+
+            cursor = self._conn.execute(
+                """
+                UPDATE job_records
+                SET history_hidden = 1
+                WHERE history_hidden = 0
+                """
+            )
+            self._conn.commit()
+            for r in self._records:
+                r.history_hidden = True
+            return int(cursor.rowcount or 0)
 
     def export_csv(self, date_str: str | None = None) -> str:
         """Export transaction records into CSV string format."""

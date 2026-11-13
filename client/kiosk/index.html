@@ -241,6 +241,12 @@
 
                             <!-- Sekme İçindeki Geçmiş Listesi -->
                             <div id="view-history" class="tab-panel" style="display: none;">
+                                <div id="historyToolbar" class="history-toolbar" style="display: none;">
+                                    <span class="history-toolbar-hint">Özet ve rapor kayıtları korunur</span>
+                                    <button type="button" id="btnClearHistory" class="btn btn-ghost btn-sm history-clear-btn">
+                                        Geçmişi temizle
+                                    </button>
+                                </div>
                                 <div id="emptyHistoryState" class="empty-state">
                                     <div class="empty-state-inner">
                                         <p class="empty-title">Henüz tamamlanan iş yok</p>
@@ -331,6 +337,7 @@
                         </div>
                         <div class="card-header-actions">
                             <button type="button" id="btnPageHistoryRefresh" class="btn btn-secondary btn-sm">Yenile</button>
+                            <button type="button" id="btnPageHistoryClear" class="btn btn-ghost btn-sm history-clear-btn" disabled>Geçmişi temizle</button>
                             <button type="button" id="btnPageHistoryZReport" class="btn btn-secondary btn-sm">Gün sonu kapanışı</button>
                         </div>
                     </div>

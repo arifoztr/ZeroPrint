@@ -302,3 +302,123 @@ class TestDailyClosureWorkflow:
         store.close_day(yesterday_str, counted_amount=3.00, note="")
         status_after = store.get_closure_status(today_str)
         assert status_after["unclosed_previous_date"] is None
+
+    def test_clear_history_preserves_summary_and_reports(self, tmp_path: Path) -> None:
+        client, state, _ = make_test_environment()
+        state.accounting.reset_daily_ledger()
+
+        state.accounting.record_transaction(
+            job_id="hist-1",
+            tag="#11",
+            mono_sheets=3,
+            color_sheets=0,
+            total_sheets=3,
+            price=4.50,
+            status="completed",
+        )
+        state.accounting.record_transaction(
+            job_id="hist-2",
+            tag="#12",
+            mono_sheets=0,
+            color_sheets=2,
+            total_sheets=2,
+            price=10.00,
+            status="completed",
+        )
+
+        # Delete single history item via API
+        del_one = client.delete("/api/kiosk/history/hist-1")
+        assert del_one.status_code == 200
+        assert del_one.json()["cleared_count"] == 1
+
+        history_after_one = client.get("/api/kiosk/history").json()
+        assert [h["job_id"] for h in history_after_one] == ["hist-2"]
+
+        # Deleting missing item returns 404
+        del_missing = client.delete("/api/kiosk/history/nonexistent")
+        assert del_missing.status_code == 404
+
+        # Clear all visible history via API
+        del_all = client.delete("/api/kiosk/history")
+        assert del_all.status_code == 200
+        assert del_all.json()["cleared_count"] == 1
+        assert client.get("/api/kiosk/history").json() == []
+
+        # Underlying daily report & period summary remain intact
+        rep = state.accounting.get_daily_report()
+        assert rep["total_jobs"] == 2
+        assert rep["total_revenue"] == 14.50
+        summary = state.accounting.get_summary_report(period="today")
+        assert summary["job_count"] == 2
+        assert summary["revenue"] == 14.50
+
+        # Persistence across store reload
+        db_file = tmp_path / "hist_persist.db"
+        s1 = AccountingStore(db_path=db_file)
+        s1.record_transaction(
+            job_id="p-1",
+            tag="#01",
+            mono_sheets=2,
+            color_sheets=0,
+            total_sheets=2,
+            price=3.0,
+            status="completed",
+        )
+        assert s1.clear_history() == 1
+        s1.close()
+
+        s2 = AccountingStore(db_path=db_file)
+        try:
+            assert s2.get_history() == []
+            assert s2.get_summary_report(period="today")["revenue"] == 3.0
+        finally:
+            s2.close()
+
+    def test_daily_report_resets_after_closure_and_tracks_post_closure(self) -> None:
+        client, state, _ = make_test_environment()
+        state.accounting.reset_daily_ledger()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+
+        state.accounting.record_transaction(
+            job_id="shift1-1",
+            tag="#21",
+            mono_sheets=10,
+            color_sheets=0,
+            total_sheets=10,
+            price=15.00,
+            status="completed",
+        )
+        assert (
+            client.get("/api/kiosk/accounting/report").json()["total_revenue"] == 15.00
+        )
+
+        # Close day -> Bugünkü Kasa resets to 0
+        close_res = client.post(
+            "/api/kiosk/accounting/closure",
+            json={"date": today_str, "counted_amount": 15.00, "note": ""},
+        )
+        assert close_res.status_code == 200
+
+        after_close_report = client.get("/api/kiosk/accounting/report").json()
+        assert after_close_report["total_revenue"] == 0.0
+        assert after_close_report["total_jobs"] == 0
+        assert after_close_report["total_sheets"] == 0
+
+        # Post-closure job starts counting fresh in active Bugünkü Kasa
+        state.accounting.record_transaction(
+            job_id="shift2-1",
+            tag="#22",
+            mono_sheets=0,
+            color_sheets=1,
+            total_sheets=1,
+            price=5.00,
+            status="completed",
+        )
+        post_report = client.get("/api/kiosk/accounting/report").json()
+        assert post_report["total_revenue"] == 5.00
+        assert post_report["total_jobs"] == 1
+
+        # Özet & Raporlar keeps full day total (15 + 5 = 20)
+        summary = client.get("/api/kiosk/accounting/summary?period=today").json()
+        assert summary["revenue"] == 20.00
+        assert summary["job_count"] == 2

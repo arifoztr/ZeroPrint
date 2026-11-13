@@ -37,6 +37,38 @@ async def get_print_history(limit: int = 100) -> list[dict[str, Any]]:
     return state.accounting.get_history(limit=limit)
 
 
+@router.delete("/kiosk/history")
+@router.delete("/jobs/history")
+async def clear_print_history() -> dict[str, Any]:
+    """Hide all visible print history entries while preserving accounting reports."""
+    state = _routes_attr("get_state", get_state)()
+    cleared_count = state.accounting.clear_history()
+    if hasattr(state, "ws_manager") and state.ws_manager is not None:
+        await state.ws_manager.broadcast_json(
+            {"event": "history_cleared", "job_id": None, "cleared_count": cleared_count}
+        )
+    return {"status": "cleared", "cleared_count": cleared_count}
+
+
+@router.delete("/kiosk/history/{job_id}")
+@router.delete("/jobs/history/{job_id}")
+async def delete_print_history_item(job_id: str) -> dict[str, Any]:
+    """Hide a single print history entry while preserving accounting reports."""
+    state = _routes_attr("get_state", get_state)()
+    cleared_count = state.accounting.clear_history(job_id=job_id)
+    if cleared_count == 0:
+        raise HTTPException(status_code=404, detail="Geçmiş kaydı bulunamadı.")
+    if hasattr(state, "ws_manager") and state.ws_manager is not None:
+        await state.ws_manager.broadcast_json(
+            {
+                "event": "history_cleared",
+                "job_id": job_id,
+                "cleared_count": cleared_count,
+            }
+        )
+    return {"status": "deleted", "job_id": job_id, "cleared_count": cleared_count}
+
+
 @router.get("/kiosk/accounting/export")
 async def export_accounting_report(
     format: str = "csv",
@@ -73,11 +105,19 @@ async def close_accounting_day(body: DailyClosureRequest) -> dict[str, Any]:
     """Close and lock the specified accounting day with counted cash verification."""
     state = _routes_attr("get_state", get_state)()
     try:
-        return state.accounting.close_day(
+        result = state.accounting.close_day(
             date_str=body.date,
             counted_amount=body.counted_amount,
             note=body.note,
         )
+        if hasattr(state, "ws_manager") and state.ws_manager is not None:
+            await state.ws_manager.broadcast_json(
+                {
+                    "event": "daily_closed",
+                    "date": result["closure"]["date_str"],
+                }
+            )
+        return result
     except ValueError as exc:
         code = str(exc)
         if code == "ALREADY_CLOSED":

@@ -1033,13 +1033,59 @@ a:focus-visible {
 /* ==========================================================================
    HISTORY ROWS
    ========================================================================== */
+.history-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle, rgba(15, 23, 42, 0.02));
+}
+
+.history-toolbar-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.history-clear-btn {
+    color: var(--danger, #dc2626);
+}
+
+.history-clear-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .history-row {
     display: grid;
-    grid-template-columns: 80px 1fr auto auto auto;
+    grid-template-columns: 80px 1fr auto auto auto auto;
     align-items: center;
     gap: 16px;
     padding: 14px 20px;
     border-bottom: 1px solid var(--border);
+}
+
+.history-delete-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.history-delete-btn:hover {
+    color: var(--danger, #dc2626);
+    background: rgba(220, 38, 38, 0.08);
+    border-color: rgba(220, 38, 38, 0.2);
 }
 
 .history-row:last-child {

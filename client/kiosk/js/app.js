@@ -2810,21 +2810,95 @@ function buildHistoryRow(item) {
     colPrice.className = "history-price";
     colPrice.textContent = `₺${Number(item.price || 0).toFixed(2).replace(".", ",")}`;
 
+    const btnDelete = document.createElement("button");
+    btnDelete.type = "button";
+    btnDelete.className = "history-delete-btn";
+    btnDelete.title = "Geçmişten sil";
+    btnDelete.setAttribute("aria-label", "Geçmişten sil");
+    btnDelete.textContent = "×";
+    btnDelete.addEventListener("click", () => {
+        if (item.job_id) {
+            deleteHistoryItem(item.job_id);
+        }
+    });
+
     row.appendChild(colTag);
     row.appendChild(colMode);
     row.appendChild(colSheets);
     row.appendChild(colTime);
     row.appendChild(colPrice);
+    row.appendChild(btnDelete);
     return row;
+}
+
+async function deleteHistoryItem(jobId) {
+    if (!jobId) return;
+    try {
+        const res = await fetch(`/api/kiosk/history/${encodeURIComponent(jobId)}`, {
+            method: "DELETE",
+            cache: "no-store",
+        });
+        if (!res.ok) throw new Error("Kayıt silinemedi");
+        cachedHistory = cachedHistory.filter((item) => item.job_id !== jobId);
+        if (historyCountBadge) {
+            historyCountBadge.textContent = cachedHistory.length > 0 ? `· ${cachedHistory.length}` : "";
+        }
+        renderHistory(cachedHistory);
+        showToast("Kayıt geçmişten silindi", "info");
+    } catch (err) {
+        console.error("deleteHistoryItem error:", err);
+        showToast(err.message || "Kayıt silinemedi", "error");
+    }
+}
+
+async function clearAllHistory() {
+    if (!cachedHistory || cachedHistory.length === 0) return;
+    if (!confirm("Yazdırma geçmişi listesi temizlensin mi?\n\nÖzet ve rapor kayıtları korunacaktır.")) {
+        return;
+    }
+    try {
+        const res = await fetch("/api/kiosk/history", {
+            method: "DELETE",
+            cache: "no-store",
+        });
+        if (!res.ok) throw new Error("Geçmiş temizlenemedi");
+        cachedHistory = [];
+        if (historyCountBadge) {
+            historyCountBadge.textContent = "";
+        }
+        renderHistory([]);
+        showToast("Yazdırma geçmişi temizlendi", "info");
+    } catch (err) {
+        console.error("clearAllHistory error:", err);
+        showToast(err.message || "Geçmiş temizlenemedi", "error");
+    }
+}
+
+const btnClearHistory = document.getElementById("btnClearHistory");
+if (btnClearHistory) {
+    btnClearHistory.addEventListener("click", clearAllHistory);
+}
+const btnPageHistoryClear = document.getElementById("btnPageHistoryClear");
+if (btnPageHistoryClear) {
+    btnPageHistoryClear.addEventListener("click", clearAllHistory);
 }
 
 function renderHistory(items) {
     const pageHistoryList = document.getElementById("pageHistoryList");
     const pageHistoryEmpty = document.getElementById("pageHistoryEmpty");
+    const historyToolbar = document.getElementById("historyToolbar");
+    const hasItems = Array.isArray(items) && items.length > 0;
+
+    if (historyToolbar) {
+        historyToolbar.style.display = hasItems ? "flex" : "none";
+    }
+    if (btnPageHistoryClear) {
+        btnPageHistoryClear.disabled = !hasItems;
+    }
 
     const populate = (listEl, emptyEl) => {
         if (!listEl || !emptyEl) return;
-        if (!items || items.length === 0) {
+        if (!hasItems) {
             emptyEl.style.display = "flex";
             listEl.style.display = "none";
             listEl.innerHTML = "";
@@ -2923,6 +2997,11 @@ function connectWebSocket() {
                 fetchJobs();
                 fetchAccountingReport();
                 fetchSupplies();
+            } else if (data.event === "history_cleared") {
+                fetchHistory(false);
+            } else if (data.event === "daily_closed") {
+                fetchClosureBannerStatus();
+                fetchAccountingReport(false);
             } else if (data.event && (data.event.startsWith("autopilot_") || data.event.includes("autopilot"))) {
                 checkAutopilotStatus();
             }
@@ -2985,14 +3064,15 @@ async function fetchAccountingReport(openModalAfter = false) {
         const data = await res.json();
         cachedAccountingData = data;
 
-        // Mini POS Telemetry barını da backend RAM verileriyle senkronize et
+        // Mini POS Telemetry barını da backend aktif kasa verileriyle senkronize et
         if (data.total_revenue !== undefined) {
-            const elMono = document.getElementById("posMono");
-            const elColor = document.getElementById("posColor");
-            const elRevenue = document.getElementById("posRevenue");
-            if (elMono) elMono.textContent = String(data.mono_sheets || 0);
-            if (elColor) elColor.textContent = String(data.color_sheets || 0);
-            if (elRevenue) elRevenue.textContent = `₺${Number(data.total_revenue || 0).toFixed(2).replace(".", ",")}`;
+            posStats = {
+                mono_pages: Number(data.mono_sheets || 0),
+                color_pages: Number(data.color_sheets || 0),
+                ciro: Number(data.total_revenue || 0),
+            };
+            savePosStats();
+            renderPosStats();
         }
 
         renderZReportModal(data);
@@ -3737,8 +3817,23 @@ function renderUnclosedDayBanner(unclosedDate) {
     }
 }
 
+let lastKnownTodayIso = getTodayIsoLocal();
+
 async function fetchClosureBannerStatus() {
     try {
+        const currentTodayIso = getTodayIsoLocal();
+        if (currentTodayIso !== lastKnownTodayIso) {
+            lastKnownTodayIso = currentTodayIso;
+            posStats = { mono_pages: 0, color_pages: 0, ciro: 0.0 };
+            savePosStats();
+            renderPosStats();
+            fetchAccountingReport(false);
+            fetchHistory(false);
+            const pageClosureEl = document.getElementById("page-closure");
+            if (pageClosureEl && !pageClosureEl.hidden) {
+                loadClosureStatus(null);
+            }
+        }
         const res = await fetch(`/api/kiosk/accounting/closure/status?_=${Date.now()}`, {
             cache: "no-store",
             headers: { "Cache-Control": "no-cache" }
