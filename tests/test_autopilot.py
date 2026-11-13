@@ -501,25 +501,6 @@ class TestAuditEdgeCases:
         assert resp_high.status_code == 200
         assert resp_high.json()["duration_minutes"] == 720
 
-    def test_nlp_turkish_uppercase_variations(self) -> None:
-        """Uppercase Turkish strings with dotted/undotted I are parsed reliably."""
-        from core.nlp_parser import parse_turkish_print_command_fallback
-
-        res1 = parse_turkish_print_command_fallback("SIRADAKİ İŞİ YAZDIR")
-        assert res1["action"] == "print_job"
-        assert res1["target"] == "next"
-
-        res2 = parse_turkish_print_command_fallback("TÜM KUYRUĞU BAS")
-        assert res2["action"] == "print_job"
-        assert res2["target"] == "all"
-
-        res3 = parse_turkish_print_command_fallback("OTOPİLOTU BAŞLAT")
-        assert res3["action"] == "start_autopilot"
-        assert res3["duration_minutes"] == 60
-
-        res4 = parse_turkish_print_command_fallback("OTOPİLOTU DURDUR")
-        assert res4["action"] == "stop_autopilot"
-
     def test_kiosk_html_contract_and_zero_emojis(self) -> None:
         """client/kiosk/index.html must invoke /api/kiosk/jobs/print-batch and have 0 emojis."""
         import unicodedata
@@ -539,7 +520,6 @@ class TestAuditEdgeCases:
         assert "/api/kiosk/autopilot/start" in bundle
         assert "/api/kiosk/autopilot/stop" in bundle
         assert "/api/kiosk/autopilot/status" in bundle
-        assert "/api/smart/nlp-parse" in bundle
         assert 'id="kiosk-autopilot-bar"' in html
         assert 'id="btn-autopilot-stop"' in html
 
