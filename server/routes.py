@@ -21,7 +21,6 @@ from server.routers.common import (
     JobSettingsUpdateRequest,
     JobVipRequest,
     KioskConfigRequest,
-    NlpParseRequest,
     PrintRequest,
     SuppliesResetRequest,
     _process_uploaded_payload,
@@ -57,7 +56,6 @@ from server.routers.kiosk import (
     stop_autopilot_route,
     update_kiosk_config,
 )
-from server.routers.nlp import parse_nlp_print_command_route
 from server.routers.supplies import get_kiosk_supplies, reset_kiosk_supplies
 from server.state import get_state
 from spooler.win_spooler import resolve_target_printer
@@ -74,7 +72,6 @@ __all__ = [
     "JobSettingsUpdateRequest",
     "JobVipRequest",
     "KioskConfigRequest",
-    "NlpParseRequest",
     "PrintRequest",
     "SecurityViolationError",
     "SuppliesResetRequest",
@@ -98,7 +95,6 @@ __all__ = [
     "list_jobs",
     "list_printers",
     "move_job_route",
-    "parse_nlp_print_command_route",
     "preview_document",
     "print_bundle",
     "print_job",

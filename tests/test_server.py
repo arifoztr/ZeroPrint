@@ -2627,3 +2627,63 @@ def test_kiosk_tunnel_status_endpoint() -> None:
         assert res.json() == {"public_base_url": "https://abc.trycloudflare.com"}
     finally:
         state.public_base_url = previous
+
+
+def test_kiosk_update_job_settings_direct() -> None:
+    """PATCH /api/kiosk/jobs/{job_id}/settings updates direct fields and recalculates sheets."""
+    client, state, _ = make_test_environment()
+    try:
+        pdf_bytes = create_valid_pdf_bytes(6)
+        job = state.store.add_job(
+            filename="lecture.pdf",
+            data=pdf_bytes,
+            copies=1,
+            color=False,
+            page_range="all",
+            file_type="pdf",
+            duplex=False,
+            bw_pages=6,
+            color_pages=0,
+            total_faces=6,
+        )
+        job.pages = 6
+        state.job_pages[job.job_id] = 6
+
+        resp = client.patch(
+            f"/api/kiosk/jobs/{job.job_id}/settings",
+            json={
+                "copies": 3,
+                "duplex": True,
+                "page_range": "1-4",
+                "orientation": "landscape",
+                "paper_size": "A3",
+                "nup": 2,
+            },
+        )
+        assert resp.status_code == 200
+        updated = resp.json()
+        assert updated["copies"] == 3
+        assert updated["duplex"] is True
+        assert updated["page_range"] == "1-4"
+        assert updated["orientation"] == "landscape"
+        assert updated["paper_size"] == "A3"
+        assert updated["nup"] == 2
+        assert updated["total_faces"] == 2
+        assert updated["bw_pages"] == 1
+        assert updated["total_sheets"] == 1
+
+        # Invalid page_range -> 400
+        resp_bad = client.patch(
+            f"/api/kiosk/jobs/{job.job_id}/settings",
+            json={"page_range": "1-10"},
+        )
+        assert resp_bad.status_code == 400
+
+        # Non-existent job -> 404
+        resp_404 = client.patch(
+            "/api/kiosk/jobs/nonexistent-id/settings",
+            json={"copies": 2},
+        )
+        assert resp_404.status_code == 404
+    finally:
+        reset_state()

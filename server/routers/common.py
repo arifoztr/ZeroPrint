@@ -71,21 +71,6 @@ class BatchPrintRequest(BaseModel):
     printer: str = "auto"
 
 
-class NlpFileContextItem(BaseModel):
-    index: int
-    id: str | None = None
-    filename: str
-    is_image: bool | None = None
-    current_settings: dict[str, Any] | None = None
-
-
-class NlpParseRequest(BaseModel):
-    prompt: str
-    job_id: str | None = None
-    active_index: int | None = None
-    files: list[NlpFileContextItem] | None = Field(default=None, max_length=100)
-
-
 class JobSettingsUpdateRequest(BaseModel):
     copies: int | None = None
     color: bool | None = None
@@ -94,7 +79,6 @@ class JobSettingsUpdateRequest(BaseModel):
     orientation: str | None = None
     paper_size: str | None = None
     nup: int | None = None
-    prompt: str | None = None
 
 
 def get_local_lan_ip() -> str:

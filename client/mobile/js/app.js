@@ -178,15 +178,6 @@ const zoomImg = document.getElementById("zoom-img");
 const zoomCaption = document.getElementById("zoom-caption");
 const btnCloseZoom = document.getElementById("btn-close-zoom");
 
-// NLP Elements
-const nlpCommandInput = document.getElementById("nlp-command-input");
-const btnNlpApply = document.getElementById("btn-nlp-apply");
-const nlpClarificationBox = document.getElementById("nlp-clarification-box");
-const nlpStatusBadge = document.getElementById("nlp-status-badge");
-const nlpEngineBadge = document.getElementById("nlp-engine-badge");
-const nlpChips = document.querySelectorAll(".nlp-chip");
-let nlpClarifyCandidateIndices = new Set();
-
 // =========================================================================
 // Per-File State Helpers
 // =========================================================================
@@ -218,10 +209,7 @@ function createDefaultFileSettings() {
         nup: 1,
         imageFilter: "bw_binarize",
         rotation: 0,
-        cropBox: null,
-        nlpPrompt: "",
-        nlpStatusText: "",
-        nlpStatusError: false
+        cropBox: null
     };
 }
 
@@ -293,7 +281,6 @@ function syncControlsToActiveEntry() {
     s.paperSize = selectedPaperSize === "A3" ? "A3" : "A4";
     s.orientation = ["auto", "portrait", "landscape"].includes(selectedOrientation) ? selectedOrientation : "auto";
     s.nup = [1, 2, 4].includes(selectedNup) ? selectedNup : 1;
-    s.nlpPrompt = nlpCommandInput ? nlpCommandInput.value : (s.nlpPrompt || "");
     if (isImageFileObj(entry.file)) {
         s.imageFilter = selectedImageFilter || "bw_binarize";
         s.rotation = selectedRotation || 0;
@@ -335,22 +322,6 @@ function applyEntryToControls(entry) {
             : (s.pageRangeMode || "all");
     }
     syncPageRangeQuickBar();
-
-    if (nlpCommandInput) {
-        nlpCommandInput.value = s.nlpPrompt || "";
-    }
-    if (nlpStatusBadge) {
-        if (s.nlpStatusText) {
-            nlpStatusBadge.textContent = s.nlpStatusText;
-            nlpStatusBadge.classList.toggle("error", Boolean(s.nlpStatusError));
-            nlpStatusBadge.style.display = "block";
-        } else {
-            nlpStatusBadge.style.display = "none";
-            nlpStatusBadge.textContent = "";
-            nlpStatusBadge.classList.remove("error");
-        }
-    }
-    if (nlpEngineBadge) nlpEngineBadge.textContent = "✨ Akıllı Asistan";
 
     isImageFile = Boolean(entry && isImageFileObj(entry.file));
     if (isImageFile) {
@@ -645,9 +616,8 @@ function renderFileChips() {
     fileEntries.forEach((entry, idx) => {
         const file = entry.file;
         const isActive = idx === activeFileIndex;
-        const isHighlighted = nlpClarifyCandidateIndices.has(idx);
         const chip = document.createElement("div");
-        chip.className = "file-chip" + (isActive ? " active" : "") + (isHighlighted ? " clarify-highlight" : "");
+        chip.className = "file-chip" + (isActive ? " active" : "");
         chip.dataset.index = String(idx);
         chip.setAttribute("role", "tab");
         chip.setAttribute("aria-selected", isActive ? "true" : "false");
@@ -731,9 +701,6 @@ function selectFileEntry(index) {
 
 function removeFileEntry(index) {
     if (index < 0 || index >= fileEntries.length) return;
-    if (typeof clearNlpClarification === "function") {
-        clearNlpClarification();
-    }
     syncControlsToActiveEntry();
     const wasActive = index === activeFileIndex;
     fileEntries.splice(index, 1);
@@ -937,456 +904,6 @@ pageRangeInput.addEventListener("input", () => {
 
 const updatePreview = schedulePreview;
 window.updatePreview = schedulePreview;
-
-// =========================================================================
-// Doğal Dil Baskı Terminali (NLP Print Console -> POST /api/smart/nlp-parse)
-// =========================================================================
-function clearNlpClarification() {
-    nlpClarifyCandidateIndices.clear();
-    if (nlpClarificationBox) {
-        nlpClarificationBox.style.display = "none";
-        nlpClarificationBox.innerHTML = "";
-    }
-    if (fileChipsList) {
-        fileChipsList.querySelectorAll(".file-chip.clarify-highlight").forEach((el) => {
-            el.classList.remove("clarify-highlight");
-        });
-    }
-}
-
-function buildNlpFilesPayload() {
-    if (!fileEntries || fileEntries.length === 0) return [];
-    return fileEntries.map((entry, idx) => {
-        const s = entry.settings || createDefaultFileSettings();
-        const isImg = isImageFileObj(entry.file);
-        return {
-            index: idx,
-            id: null,
-            filename: entry.file ? entry.file.name : `dosya_${idx + 1}`,
-            is_image: isImg,
-            current_settings: {
-                copies: Math.max(1, Math.min(99, parseInt(s.copies, 10) || 1)),
-                color: Boolean(s.color),
-                duplex: Boolean(s.duplex),
-                page_range: getEffectivePageRange(s),
-                orientation: s.orientation || "auto",
-                paper_size: s.paperSize === "A3" ? "A3" : "A4",
-                nup: [1, 2, 4].includes(Number(s.nup)) ? Number(s.nup) : 1,
-                rotation: isImg ? (Number(s.rotation) || 0) : 0,
-                image_filter: isImg ? (s.imageFilter || "bw_binarize") : "original"
-            }
-        };
-    });
-}
-
-function applySparseSettingsToMobileEntry(entry, delta) {
-    if (!entry || !entry.settings || !delta || typeof delta !== "object") return false;
-    const s = entry.settings;
-    const isImg = isImageFileObj(entry.file);
-    let mutated = false;
-
-    if (typeof delta.copies === "number" && !isNaN(delta.copies)) {
-        s.copies = Math.max(1, Math.min(99, Math.round(delta.copies)));
-        mutated = true;
-    }
-    if (typeof delta.color === "boolean") {
-        s.color = delta.color;
-        mutated = true;
-    }
-    if (typeof delta.duplex === "boolean") {
-        s.duplex = delta.duplex;
-        mutated = true;
-    }
-    if (typeof delta.page_range === "string" && delta.page_range.trim()) {
-        const rangeState = parsePageRangeState(delta.page_range.trim());
-        s.pageRangeMode = rangeState.pageRangeMode;
-        s.pageRangeValue = rangeState.pageRangeValue;
-        mutated = true;
-    }
-    if (typeof delta.orientation === "string") {
-        const orient = delta.orientation.trim().toLowerCase();
-        if (orient === "auto" || orient === "portrait" || orient === "landscape") {
-            s.orientation = orient;
-            mutated = true;
-        }
-    }
-    if (typeof delta.paper_size === "string") {
-        const ps = delta.paper_size.trim().toUpperCase();
-        if (ps === "A3" || ps === "A4") {
-            s.paperSize = ps;
-            mutated = true;
-        }
-    }
-    if (delta.nup !== undefined && delta.nup !== null) {
-        const n = parseInt(delta.nup, 10);
-        if (n === 1 || n === 2 || n === 4) {
-            s.nup = n;
-            mutated = true;
-        }
-    }
-    if (isImg && delta.rotation !== undefined && delta.rotation !== null) {
-        const rawRot = parseInt(delta.rotation, 10);
-        if (!isNaN(rawRot)) {
-            const normRot = ((rawRot % 360) + 360) % 360;
-            if (normRot === 0 || normRot === 90 || normRot === 180 || normRot === 270) {
-                s.rotation = normRot;
-                mutated = true;
-            }
-        }
-    }
-    if (isImg && typeof delta.image_filter === "string") {
-        const flt = delta.image_filter.trim().toLowerCase();
-        if (flt === "original" || flt === "bw_binarize" || flt === "grayscale" || flt === "color_enhanced") {
-            s.imageFilter = flt;
-            mutated = true;
-        }
-    }
-    return mutated;
-}
-
-function formatNlpDeltaSummary(delta) {
-    if (!delta || typeof delta !== "object") return "Güncellendi";
-    const parts = [];
-    if (typeof delta.copies === "number" && !isNaN(delta.copies)) {
-        parts.push(`${Math.max(1, Math.min(99, Math.round(delta.copies)))} kopya`);
-    }
-    if (typeof delta.color === "boolean") {
-        parts.push(delta.color ? "Renkli" : "S/B");
-    }
-    if (typeof delta.duplex === "boolean") {
-        parts.push(delta.duplex ? "Arkalı Önlü" : "Tek Yüz");
-    }
-    if (typeof delta.paper_size === "string" && delta.paper_size.trim()) {
-        parts.push(delta.paper_size.trim().toUpperCase());
-    }
-    if (delta.nup !== undefined && delta.nup !== null) {
-        const n = parseInt(delta.nup, 10);
-        if (n === 1 || n === 2 || n === 4) parts.push(`${n}-up`);
-    }
-    if (typeof delta.page_range === "string" && delta.page_range.trim()) {
-        const r = delta.page_range.trim().toLowerCase();
-        if (r === "all") parts.push("Tümü");
-        else if (r === "odd") parts.push("Tek Syf");
-        else if (r === "even") parts.push("Çift Syf");
-        else parts.push(`Syf ${delta.page_range.trim()}`);
-    }
-    if (typeof delta.orientation === "string" && delta.orientation.trim()) {
-        const o = delta.orientation.trim().toLowerCase();
-        if (o === "portrait") parts.push("Dikey");
-        else if (o === "landscape") parts.push("Yatay");
-        else if (o === "auto") parts.push("Otomatik");
-    }
-    if (delta.rotation !== undefined && delta.rotation !== null) {
-        const rot = ((parseInt(delta.rotation, 10) || 0) % 360 + 360) % 360;
-        parts.push(`${rot}°`);
-    }
-    if (typeof delta.image_filter === "string" && delta.image_filter.trim()) {
-        const filterMap = {
-            original: "Orijinal",
-            bw_binarize: "S/B Tarama",
-            grayscale: "Gri Ton",
-            color_enhanced: "Canlı Renkli"
-        };
-        const label = filterMap[delta.image_filter.trim().toLowerCase()];
-        if (label) parts.push(label);
-    }
-    return parts.length > 0 ? parts.join(" · ") : "Güncellendi";
-}
-
-function showMobileNlpStatusBadge(text, isError = false) {
-    if (!nlpStatusBadge) return;
-    nlpStatusBadge.classList.toggle("error", Boolean(isError));
-    nlpStatusBadge.textContent = text;
-    nlpStatusBadge.style.display = "block";
-}
-
-function renderNlpClarification(clarification) {
-    clearNlpClarification();
-    if (!clarification || typeof clarification !== "object") return;
-    const candidates = Array.isArray(clarification.candidates) ? clarification.candidates : [];
-    candidates.forEach((cand) => {
-        const idx = parseInt(cand.index, 10);
-        if (!isNaN(idx) && idx >= 0 && idx < fileEntries.length) {
-            nlpClarifyCandidateIndices.add(idx);
-        }
-    });
-    renderFileChips();
-
-    if (!nlpClarificationBox) return;
-    const messageText = clarification.message || "Birden fazla dosya eşleşti. Hangi dosyayı kastettiniz?";
-
-    const header = document.createElement("div");
-    header.className = "nlp-clarification-header";
-    header.innerHTML = `
-        <div class="nlp-clarification-title">
-            <span class="nlp-clarification-tag">[SECIM]</span>
-            <span>${escapeHtml(messageText)}</span>
-        </div>
-        <button type="button" class="nlp-clarification-cancel">İptal</button>
-    `;
-    const cancelBtn = header.querySelector(".nlp-clarification-cancel");
-    if (cancelBtn) {
-        cancelBtn.addEventListener("click", () => {
-            clearNlpClarification();
-            if (nlpStatusBadge) {
-                nlpStatusBadge.style.display = "none";
-                nlpStatusBadge.textContent = "";
-            }
-        });
-    }
-
-    const candRow = document.createElement("div");
-    candRow.className = "nlp-clarification-candidates";
-    candidates.forEach((cand) => {
-        const candIdx = parseInt(cand.index, 10);
-        if (isNaN(candIdx) || candIdx < 0 || candIdx >= fileEntries.length) return;
-        const entry = fileEntries[candIdx];
-        const candName = cand.filename || (entry.file ? entry.file.name : `Dosya ${candIdx + 1}`);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "nlp-clarification-btn";
-        btn.textContent = `[${candIdx + 1}] ${candName}`;
-        btn.addEventListener("click", () => {
-            const pendingDelta = (clarification.pending_settings && typeof clarification.pending_settings === "object")
-                ? clarification.pending_settings
-                : {};
-            applySparseSettingsToMobileEntry(entry, pendingDelta);
-            clearNlpClarification();
-            const statusText = `[NLP v2] #${candIdx + 1} ${candName}: ${formatNlpDeltaSummary(pendingDelta)}`;
-            entry.settings.nlpStatusText = statusText;
-            entry.settings.nlpStatusError = false;
-            if (candIdx !== activeFileIndex) {
-                selectFileEntry(candIdx);
-            } else {
-                applyEntryToControls(entry);
-                renderFileChips();
-                updateActiveFileBar();
-                schedulePreview();
-            }
-            if (nlpEngineBadge) nlpEngineBadge.textContent = "[NLP v2]";
-            showMobileNlpStatusBadge(statusText, false);
-        });
-        candRow.appendChild(btn);
-    });
-
-    nlpClarificationBox.innerHTML = "";
-    nlpClarificationBox.appendChild(header);
-    nlpClarificationBox.appendChild(candRow);
-    nlpClarificationBox.style.display = "flex";
-    showMobileNlpStatusBadge("[NLP v2] Hedef dosya seçimi bekleniyor", false);
-}
-
-function applyNlpResponse(data, fallbackActiveIndex = activeFileIndex) {
-    if (!data || typeof data !== "object") return;
-
-    if (data.ambiguous && data.clarification) {
-        renderNlpClarification(data.clarification);
-        return;
-    }
-
-    clearNlpClarification();
-
-    if (!fileEntries || fileEntries.length === 0) {
-        const dummy = { file: null, settings: createDefaultFileSettings() };
-        dummy.settings.copies = copies;
-        dummy.settings.color = isColor;
-        dummy.settings.duplex = isDuplex;
-        const rs = parsePageRangeState(pageRangeInput ? pageRangeInput.value : "all");
-        dummy.settings.pageRangeMode = rs.pageRangeMode;
-        dummy.settings.pageRangeValue = rs.pageRangeValue;
-        dummy.settings.paperSize = selectedPaperSize;
-        dummy.settings.orientation = selectedOrientation;
-        dummy.settings.nup = selectedNup;
-        applySparseSettingsToMobileEntry(dummy, data);
-        const statusText = `[NLP v2] ${formatNlpDeltaSummary(data)}`;
-        dummy.settings.nlpStatusText = statusText;
-        applyEntryToControls(dummy);
-        if (nlpEngineBadge) nlpEngineBadge.textContent = "[NLP v2]";
-        showMobileNlpStatusBadge(statusText, false);
-        return;
-    }
-
-    const affectedIndices = new Set();
-    const opSummaries = [];
-    let unmatchedOpsCount = 0;
-    let emptySettingsCount = 0;
-    const ops = Array.isArray(data.operations) ? data.operations : [];
-
-    if (ops.length > 0) {
-        ops.forEach((op) => {
-            if (!op || typeof op !== "object") return;
-            const delta = (op.settings && typeof op.settings === "object") ? op.settings : {};
-            const indices = Array.isArray(op.target_indices)
-                ? op.target_indices.map((v) => parseInt(v, 10)).filter((v) => !isNaN(v) && v >= 0 && v < fileEntries.length)
-                : [];
-            if (indices.length === 0) {
-                unmatchedOpsCount++;
-                return;
-            }
-            if (Object.keys(delta).length === 0) {
-                emptySettingsCount++;
-                return;
-            }
-            let opApplied = false;
-            indices.forEach((idx) => {
-                if (applySparseSettingsToMobileEntry(fileEntries[idx], delta)) {
-                    affectedIndices.add(idx);
-                    opApplied = true;
-                }
-            });
-            if (opApplied) {
-                const targetsLabel = indices.map((i) => `#${i + 1}`).join(",");
-                opSummaries.push(`${targetsLabel} ${formatNlpDeltaSummary(delta)}`.trim());
-            } else {
-                emptySettingsCount++;
-            }
-        });
-
-        if (affectedIndices.size === 0) {
-            const errText = unmatchedOpsCount > 0
-                ? "[NLP v2] Eşleşen hedef dosya bulunamadı"
-                : "[NLP v2] Uygulanacak ayar değişikliği bulunamadı";
-            const activeEntry = getActiveFileEntry();
-            if (activeEntry) {
-                activeEntry.settings.nlpStatusText = errText;
-                activeEntry.settings.nlpStatusError = true;
-            }
-            if (nlpEngineBadge) nlpEngineBadge.textContent = "[NLP v2]";
-            showMobileNlpStatusBadge(errText, true);
-            return;
-        }
-    } else {
-        const safeIdx = Math.max(0, Math.min(fileEntries.length - 1, fallbackActiveIndex));
-        applySparseSettingsToMobileEntry(fileEntries[safeIdx], data);
-        affectedIndices.add(safeIdx);
-        opSummaries.push(`#${safeIdx + 1} ${formatNlpDeltaSummary(data)}`);
-    }
-
-    const activeWasAffected = affectedIndices.has(activeFileIndex);
-    const partialNote = unmatchedOpsCount > 0 ? ` (${unmatchedOpsCount} hedef eşleşmedi)` : "";
-    const statusText = ops.length > 0
-        ? `[NLP v2] ${opSummaries.length} işlem uygulandı: ${opSummaries.join(" · ")}${partialNote}`
-        : `[NLP v2] ${opSummaries[0] || formatNlpDeltaSummary(data)}`;
-
-    const activeEntry = getActiveFileEntry();
-    if (activeEntry) {
-        activeEntry.settings.nlpStatusText = statusText;
-        activeEntry.settings.nlpStatusError = false;
-    }
-
-    if (activeWasAffected || ops.length === 0) {
-        applyEntryToControls(activeEntry);
-        renderFileChips();
-        updateActiveFileBar();
-        if (nlpEngineBadge) nlpEngineBadge.textContent = "[NLP v2]";
-        showMobileNlpStatusBadge(statusText, false);
-        schedulePreview();
-    } else {
-        renderFileChips();
-        updateActiveFileBar();
-        if (nlpEngineBadge) nlpEngineBadge.textContent = "[NLP v2]";
-        showMobileNlpStatusBadge(statusText, false);
-    }
-}
-
-function applyNlpParsedConfig(data) {
-    applyNlpResponse(data, activeFileIndex);
-}
-
-async function submitNlpPrompt(rawPrompt) {
-    syncControlsToActiveEntry();
-    const targetEntry = getActiveFileEntry();
-    const sentActiveIndex = fileEntries.length > 0 ? activeFileIndex : 0;
-    const promptText = String(rawPrompt !== undefined ? rawPrompt : (nlpCommandInput ? nlpCommandInput.value : "")).trim();
-
-    if (!promptText) {
-        if (targetEntry) {
-            targetEntry.settings.nlpStatusText = "Lütfen bir baskı komutu yazın";
-            targetEntry.settings.nlpStatusError = true;
-        }
-        showMobileNlpStatusBadge("Lütfen bir baskı komutu yazın", true);
-        return;
-    }
-
-    clearNlpClarification();
-
-    if (targetEntry) {
-        targetEntry.settings.nlpPrompt = promptText;
-    }
-
-    if (btnNlpApply) {
-        btnNlpApply.disabled = true;
-        btnNlpApply.textContent = "İşleniyor...";
-    }
-
-    try {
-        const reqBody = {
-            prompt: promptText,
-            job_id: null,
-            active_index: sentActiveIndex,
-            files: buildNlpFilesPayload()
-        };
-
-        const res = await fetch("/api/smart/nlp-parse", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(reqBody)
-        });
-
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.detail || "Komut çözümlenemedi");
-        }
-
-        const parsed = await res.json();
-        applyNlpResponse(parsed, sentActiveIndex);
-    } catch (err) {
-        const errMsg = `Komut hatası: ${err.message}`;
-        if (targetEntry) {
-            targetEntry.settings.nlpStatusText = errMsg;
-            targetEntry.settings.nlpStatusError = true;
-        }
-        if (!targetEntry || targetEntry === getActiveFileEntry()) {
-            showMobileNlpStatusBadge(errMsg, true);
-        }
-    } finally {
-        if (btnNlpApply) {
-            btnNlpApply.disabled = false;
-            btnNlpApply.textContent = "Uygula";
-        }
-    }
-}
-
-if (btnNlpApply) {
-    btnNlpApply.addEventListener("click", () => submitNlpPrompt());
-}
-
-if (nlpCommandInput) {
-    nlpCommandInput.addEventListener("input", () => {
-        const activeEntry = getActiveFileEntry();
-        if (activeEntry) {
-            activeEntry.settings.nlpPrompt = nlpCommandInput.value;
-        }
-    });
-    nlpCommandInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-            e.preventDefault();
-            submitNlpPrompt();
-        }
-    });
-}
-
-nlpChips.forEach(chip => {
-    chip.addEventListener("click", () => {
-        const p = chip.getAttribute("data-prompt") || "";
-        if (nlpCommandInput) nlpCommandInput.value = p;
-        const activeEntry = getActiveFileEntry();
-        if (activeEntry) {
-            activeEntry.settings.nlpPrompt = p;
-        }
-        submitNlpPrompt(p);
-    });
-});
 
 // Color toggles
 btnColorBw.addEventListener("click", () => {
@@ -1812,9 +1329,6 @@ if (btnCropApply) {
 // Reset
 // =========================================================================
 function resetMobileForm(clearBundle = true) {
-    if (typeof clearNlpClarification === "function") {
-        clearNlpClarification();
-    }
     fileEntries = [];
     activeFileIndex = 0;
     selectedFiles = [];

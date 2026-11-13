@@ -532,206 +532,39 @@ a:focus-visible {
 }
 
 /* ==========================================================================
-   SINGLE-LINE COMMAND BAR
+   QUICK ACTIONS BAR
    ========================================================================== */
-.command-bar {
+.quick-actions-bar {
     background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 4px 8px 4px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.command-bar:focus-within {
-    border-color: var(--accent);
-}
-
-.command-bar-row {
+    padding: 8px 12px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 40px;
-}
-
-.command-input {
-    flex: 1;
-    min-width: 0;
-    height: 40px;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    font-size: 14px;
-}
-
-.command-input::placeholder {
-    color: var(--text-muted);
-}
-
-.command-input:focus-visible {
-    outline: none;
-}
-
-.command-target-select {
-    height: 40px;
-    padding: 0 10px;
-    background-color: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    color: var(--text-muted);
-    font-size: 12px;
-    cursor: pointer;
-}
-
-.command-apply-btn {
-    min-height: 40px;
-    padding: 0 14px;
-    font-size: 13px;
-}
-
-.kbd-hint {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 26px;
-    padding: 0 8px;
-    border-radius: 6px;
-    background-color: var(--surface-2);
-    border: 1px solid var(--border);
-    color: var(--text-muted);
-    font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: 500;
-    flex-shrink: 0;
-}
-
-.command-chips-row {
-    display: none;
-    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 0 0 8px 0;
 }
 
-.command-bar.expanded .command-chips-row {
+.quick-actions-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.quick-actions-group {
     display: flex;
-}
-
-.chip-btn {
-    min-height: 32px;
-    padding: 4px 10px;
-    border-radius: var(--radius);
-    background-color: var(--surface-2);
-    border: 1px solid var(--border);
-    color: var(--text-muted);
-    font-size: 12px;
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.chip-btn:hover {
-    background-color: var(--border);
-    color: var(--text);
-}
-
-.command-status {
-    font-size: 12px;
-    color: var(--text-muted);
-    padding-bottom: 6px;
-}
-
-.command-status.error {
-    color: var(--danger);
-}
-
-.command-status.success {
-    color: var(--success);
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
 /* ==========================================================================
    AUTOPILOT BANNER
    ========================================================================== */
-.nlp-clarification-box {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-    margin-bottom: 6px;
-    border-radius: var(--radius);
-    background-color: #111317;
-    border: 1px solid #FF5500;
-}
-
-.nlp-clarification-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-
-.nlp-clarification-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
-}
-
-.nlp-clarification-tag {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background-color: rgba(255, 85, 0, 0.16);
-    border: 1px solid #FF5500;
-    color: #FF5500;
-    flex-shrink: 0;
-}
-
-.nlp-clarification-cancel {
-    background: transparent;
-    border: 1px solid #242832;
-    color: var(--text-muted);
-    border-radius: 6px;
-    padding: 3px 8px;
-    font-size: 12px;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.nlp-clarification-cancel:hover {
-    border-color: var(--text-muted);
-    color: var(--text);
-}
-
-.nlp-clarification-candidates {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.nlp-clarification-btn {
-    min-height: 34px;
-    padding: 4px 12px;
-    border-radius: 6px;
-    border: 1px solid #FF5500;
-    background-color: var(--surface-2);
-    color: var(--text);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.nlp-clarification-btn:hover {
-    background-color: #FF5500;
-    color: #0A0B0D;
-}
-
 .autopilot-banner {
     background-color: var(--surface);
     border: 1px solid var(--accent);
@@ -850,11 +683,6 @@ a:focus-visible {
 
 .job-row.drag-over {
     border-top: 2px solid var(--accent);
-}
-
-.job-row.clarify-highlight {
-    background-color: rgba(255, 85, 0, 0.14);
-    box-shadow: inset 3px 0 0 #FF5500;
 }
 
 .job-info {
@@ -2042,11 +1870,6 @@ a:focus-visible {
 
 .bundle-file-row:hover {
     background-color: var(--surface-2);
-}
-
-.bundle-file-row.clarify-highlight {
-    background-color: rgba(255, 85, 0, 0.14);
-    box-shadow: inset 3px 0 0 #FF5500;
 }
 
 .bundle-file-info {

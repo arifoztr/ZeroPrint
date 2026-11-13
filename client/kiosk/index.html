@@ -140,31 +140,14 @@
                                 <button type="button" id="btnDismissAlertBanner" class="btn btn-ghost btn-xs" title="Bu uyarıyı geçici olarak gizle" aria-label="Uyarıyı gizle">&times;</button>
                             </div>
                         </div>
-                        <!-- Tek Satırlık Komut Çubuğu -->
-                        <div id="nlp-terminal-panel" class="command-bar">
-                            <div class="command-bar-row">
-                                <input
-                                    type="text"
-                                    id="nlp-command-input"
-                                    class="command-input"
-                                    placeholder="Komut yaz, örn. &quot;Sıradaki işi yazdır&quot;"
-                                    autocomplete="off"
-                                >
-                                <select id="nlp-target-job-select" class="command-target-select" title="Hedef iş seçimi">
-                                    <option value="AUTO">Sıradaki iş</option>
-                                </select>
-                                <button type="button" id="btn-nlp-apply" class="btn btn-secondary command-apply-btn">Uygula</button>
-                                <kbd class="kbd-hint" title="Odaklamak için Ctrl+K">Ctrl K</kbd>
+                        <!-- Hızlı İşlemler Çubuğu -->
+                        <div id="kiosk-quick-actions" class="quick-actions-bar">
+                            <span class="quick-actions-label">Hızlı İşlemler</span>
+                            <div class="quick-actions-group">
+                                <button type="button" id="btn-quick-print-next" class="btn btn-accent btn-sm">Sıradaki işi yazdır</button>
+                                <button type="button" id="btn-quick-print-all" class="btn btn-secondary btn-sm">Tüm kuyruğu bas</button>
+                                <button type="button" id="btn-quick-autopilot-60" class="btn btn-secondary btn-sm">1 saat seri baskı</button>
                             </div>
-                            <div class="command-chips-row" id="commandChipsRow">
-                                <button type="button" class="chip-btn nlp-chip" data-prompt="Sıradaki işi yazdır" data-nlp-cmd="Sıradaki işi yazdır">Sıradaki işi yazdır</button>
-                                <button type="button" class="chip-btn nlp-chip" data-prompt="Tüm kuyruğu bas" data-nlp-cmd="Tüm kuyruğu bas">Tüm kuyruğu bas</button>
-                                <button type="button" class="chip-btn nlp-chip" data-prompt="1 saat otopilot aç" data-nlp-cmd="1 saat otopilot aç">1 saat seri baskı</button>
-                                <button type="button" class="chip-btn nlp-chip" data-prompt="1. dosyayı A3 yap, 2. dosyayı renkli yap" data-nlp-cmd="1. dosyayı A3 yap, 2. dosyayı renkli yap">1. A3 · 2. Renkli</button>
-                                <span id="nlp-engine-badge" style="display: none;">Hazır</span>
-                            </div>
-                            <div id="nlp-clarification-box" class="nlp-clarification-box" style="display: none;"></div>
-                            <div id="nlp-status-badge" class="command-status" style="display: none;"></div>
                         </div>
 
                         <!-- Seri Baskı (Otopilot) Durum Çubuğu -->
