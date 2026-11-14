@@ -41,6 +41,13 @@ _EXTERNAL_RELS_PATTERN: Final[re.Pattern[bytes]] = re.compile(
     re.IGNORECASE,
 )
 
+_ALLOWED_EXTERNAL_REL_TYPES: Final[frozenset[str]] = frozenset(
+    {
+        "http://schemas.openxmlformats.org/officedocument/2006/relationships/hyperlink",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink",
+    }
+)
+
 _SLIDE_NAME_RE: Final[re.Pattern[str]] = re.compile(
     r"^ppt/slides/slide(\d+)\.xml$",
     re.IGNORECASE,
@@ -195,6 +202,31 @@ def _normalize_xml_bytes(raw_xml: bytes) -> bytes:
     return raw_xml
 
 
+def _validate_rels_external_targets(norm_xml: bytes, source_name: str) -> None:
+    """
+    Allow harmless external hyperlink relationships while rejecting all other
+    external relationship targets (templates, OLE objects, external media, file/SMB paths).
+    """
+    if not _EXTERNAL_RELS_PATTERN.search(norm_xml):
+        return
+
+    root = _safe_parse_xml(norm_xml, source_name=source_name)
+    for elem in root.iter():
+        if _local_name(elem.tag).lower() != "relationship":
+            continue
+        attrs_ci = {k.lower(): v for k, v in elem.attrib.items()}
+        if attrs_ci.get("targetmode", "").strip().lower() != "external":
+            continue
+        rel_type = attrs_ci.get("type", "").strip().lower()
+        target = attrs_ci.get("target", "").strip()
+        if rel_type not in _ALLOWED_EXTERNAL_REL_TYPES or target.lower().startswith(
+            ("file:", "smb:", "\\\\")
+        ):
+            raise OfficeConversionError(
+                "Security violation: External relationship target detected."
+            )
+
+
 def _inspect_zip_security(zf: zipfile.ZipFile) -> None:
     """
     Scan all ZIP archive entries by actual decompressed stream size, XXE declarations
@@ -226,10 +258,8 @@ def _inspect_zip_security(zf: zipfile.ZipFile) -> None:
                 raise OfficeConversionError(
                     f"Security violation: XML DOCTYPE/ENTITY declaration (XXE) detected in '{info.filename}'."
                 )
-            if lower_name.endswith(".rels") and _EXTERNAL_RELS_PATTERN.search(norm_xml):
-                raise OfficeConversionError(
-                    "Security violation: External relationship target detected."
-                )
+            if lower_name.endswith(".rels"):
+                _validate_rels_external_targets(norm_xml, source_name=info.filename)
 
 
 def _extract_docx_paragraph(

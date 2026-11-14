@@ -367,6 +367,9 @@ class TestOfficeConverterCore:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("[Content_Types].xml", b"<?xml version='1.0'?><Types></Types>")
             zf.writestr(
+                "ppt/presentation.xml", b"<?xml version='1.0'?><p:presentation/>"
+            )
+            zf.writestr(
                 "word/document.xml",
                 b"<?xml version='1.0'?><w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>",
             )
@@ -378,6 +381,50 @@ class TestOfficeConverterCore:
             )
         with pytest.raises(OfficeConversionError, match="External relationship"):
             convert_office_to_pdf(buf.getvalue(), "docx")
+
+    def test_external_hyperlink_allowed_but_file_scheme_rejected(self) -> None:
+        """Harmless external web hyperlinks in .rels are allowed; file/UNC targets are rejected."""
+        pptx_buf = io.BytesIO()
+        with zipfile.ZipFile(pptx_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", b"<?xml version='1.0'?><Types></Types>")
+            zf.writestr(
+                "ppt/presentation.xml", b"<?xml version='1.0'?><p:presentation/>"
+            )
+            zf.writestr(
+                "ppt/slides/slide1.xml",
+                b"<?xml version='1.0'?><p:sld xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main' "
+                b"xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main'>"
+                b"<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>ISG Giris</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+            )
+            zf.writestr(
+                "ppt/slides/_rels/slide1.xml.rels",
+                b"<?xml version='1.0'?><Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
+                b"<Relationship Id='r1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink' "
+                b"Target='https://example.com/isg' TargetMode='External'/>"
+                b"</Relationships>",
+            )
+        pdf_bytes = convert_office_to_pdf(pptx_buf.getvalue(), "pptx")
+        assert pdf_bytes.startswith(b"%PDF")
+
+        bad_pptx = io.BytesIO()
+        with zipfile.ZipFile(bad_pptx, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", b"<?xml version='1.0'?><Types></Types>")
+            zf.writestr(
+                "ppt/presentation.xml", b"<?xml version='1.0'?><p:presentation/>"
+            )
+            zf.writestr(
+                "ppt/slides/slide1.xml",
+                b"<?xml version='1.0'?><p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Test</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+            )
+            zf.writestr(
+                "ppt/slides/_rels/slide1.xml.rels",
+                b"<?xml version='1.0'?><Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
+                b"<Relationship Id='r1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink' "
+                b"Target='file:///C:/Windows/win.ini' TargetMode='External'/>"
+                b"</Relationships>",
+            )
+        with pytest.raises(OfficeConversionError, match="External relationship"):
+            convert_office_to_pdf(bad_pptx.getvalue(), "pptx")
 
     def test_zip_actual_stream_size_checked_against_limit(
         self, monkeypatch: pytest.MonkeyPatch
