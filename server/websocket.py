@@ -42,7 +42,7 @@ class KioskConnectionManager:
         for connection in list(self.active_connections):
             try:
                 await connection.send_json(data)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to send JSON to kiosk connection: %s", exc)
                 dead_connections.append(connection)
 

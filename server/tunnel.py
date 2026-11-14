@@ -129,8 +129,8 @@ class TunnelManager:
                         self._proc.wait(timeout=2.0)
                     except subprocess.TimeoutExpired:
                         self._proc.kill()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Error while terminating cloudflared process: %s", exc)
             self._proc = None
 
     @staticmethod
@@ -181,7 +181,7 @@ class TunnelManager:
             try:
                 self._proc = subprocess.Popen(cmd, creationflags=creationflags)
                 logger.info("cloudflared process started (PID: %d)", self._proc.pid)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.error("Failed to start cloudflared: %s", exc)
                 time.sleep(5.0)
                 continue
@@ -240,8 +240,10 @@ class TunnelManager:
                 try:
                     self._proc.terminate()
                     self._proc.wait(timeout=2.0)
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug(
+                        "Failed to stop timed-out cloudflared process: %s", exc
+                    )
 
             if not self._stop_event.is_set():
                 time.sleep(3.0)

@@ -69,6 +69,9 @@ class BatchPrintRequest(BaseModel):
     job_ids: list[str] | None = None
     target: str | None = None
     printer: str = "auto"
+    unit_price_bw: float | None = None
+    unit_price_color: float | None = None
+    payment_method: str = "cash"
 
 
 class JobSettingsUpdateRequest(BaseModel):
@@ -81,6 +84,33 @@ class JobSettingsUpdateRequest(BaseModel):
     nup: int | None = None
 
 
+_LOCAL_PROXY_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def is_tunnel_request(request_or_ws: Any) -> bool:
+    """Return True if the HTTP request or WebSocket arrived via Cloudflare Tunnel."""
+    headers = getattr(request_or_ws, "headers", None)
+    if not headers:
+        return False
+    return any(str(k).lower() in ("cf-connecting-ip", "cf-ray") for k in headers)
+
+
+def get_effective_client_ip(request: Request) -> str:
+    """Resolve real client IP, honoring CF-Connecting-IP only when proxied locally."""
+    client = getattr(request, "client", None)
+    raw_host = getattr(client, "host", None) if client is not None else None
+    host = raw_host if raw_host else "127.0.0.1"
+    if host in _LOCAL_PROXY_HOSTS:
+        headers = getattr(request, "headers", None)
+        if headers is not None:
+            for k, v in headers.items():
+                if str(k).lower() == "cf-connecting-ip":
+                    cf_ip = str(v or "").strip()
+                    if cf_ip:
+                        return cf_ip
+    return host
+
+
 def get_local_lan_ip() -> str:
     """Detect the local LAN IPv4 address using an outbound UDP socket probe."""
     sock_mod = _routes_attr("socket", socket)
@@ -89,7 +119,8 @@ def get_local_lan_ip() -> str:
             s.connect(("8.8.8.8", 80))
             ip = s.getsockname()[0]
             return str(ip) if ip else "127.0.0.1"
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Local LAN IP probe failed, defaulting to loopback: %s", exc)
         return "127.0.0.1"
 
 
@@ -173,7 +204,7 @@ def _process_uploaded_payload(
 
                 pages = inspect_pdf(data)
                 parse_page_range(page_range, pages)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
                 )
@@ -226,7 +257,7 @@ def _process_uploaded_payload(
                 raise HTTPException(
                     status_code=400, detail=f"Office conversion error: {exc}"
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
                 )
@@ -353,7 +384,7 @@ def _process_uploaded_payload(
             parse_page_range(page_range, pages)
         except PdfPolicyError as exc:
             raise HTTPException(status_code=400, detail=f"PDF validation error: {exc}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=400, detail=f"PDF merge error: {exc}")
 
         file_type = "pdf"
@@ -373,8 +404,8 @@ def _release_quota_if_bundle_done(
             return
     try:
         state.quota_manager.release(client_id)
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Quota release failed for client %s: %s", client_id, exc)
 
 
 def _compute_sheet_breakdown(
@@ -454,8 +485,8 @@ def _get_printer_status_mask(spooler: Any, printer_name: str) -> int:
                     else getattr(p, "status", 0)
                 )
                 return int(raw_status or 0)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Printer status mask lookup failed for %s: %s", printer_name, exc)
     return 0
 
 
@@ -482,8 +513,8 @@ def _collect_printer_and_supply_alerts(
         try:
             for p in spooler.list_printers() or []:
                 alerts.extend(get_printer_alerts(p))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Failed to collect printer hardware alerts: %s", exc)
 
     if supplies_tracker is not None and hasattr(supplies_tracker, "get_alerts"):
         mask = _get_printer_status_mask(spooler, target_printer)
@@ -493,8 +524,8 @@ def _collect_printer_and_supply_alerts(
             ):
                 if sa.get("item") in ("paper", "toner_mono", "toner_color"):
                     alerts.append(sa)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Failed to collect supply alerts: %s", exc)
 
     return _dedupe_alerts(alerts)
 
@@ -517,8 +548,8 @@ def _refresh_supply_alerts(
             ):
                 if sa.get("item") in supply_items:
                     fresh_supply.append(sa)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Failed to refresh supply alerts: %s", exc)
     return _dedupe_alerts(non_supply + fresh_supply)
 
 
@@ -528,6 +559,8 @@ async def execute_print_job(
     price: float | None = None,
     payment_method: str = "cash",
     is_autopilot: bool = False,
+    unit_price_bw: float = 1.50,
+    unit_price_color: float = 5.00,
 ) -> dict[str, Any]:
     """Execute printing of a queued job, record accounting/supplies, and zeroize memory."""
     state = _routes_attr("get_state", get_state)()
@@ -546,6 +579,7 @@ async def execute_print_job(
     target_printer = pref_printer
     routing_reason = ""
     alerts: list[dict[str, Any]] = []
+    print_succeeded = False
 
     try:
         pref_low = str(pref_printer).strip().lower()
@@ -678,11 +712,13 @@ async def execute_print_job(
                 mono_sheets = total_sheets
 
         paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
+        bw_rate = 1.50 if unit_price_bw is None else float(unit_price_bw)
+        color_rate = 5.00 if unit_price_color is None else float(unit_price_color)
         if price is not None and price >= 0:
             final_price = float(price)
         else:
             final_price = round(
-                (mono_sheets * 1.50 + color_sheets * 5.00) * paper_mult, 2
+                (mono_sheets * bw_rate + color_sheets * color_rate) * paper_mult, 2
             )
 
         payment_meth = payment_method or "cash"
@@ -709,6 +745,8 @@ async def execute_print_job(
             alerts = _refresh_supply_alerts(
                 alerts, state.spooler, target_printer, supplies_tracker
             )
+
+        print_succeeded = True
 
     except HTTPException:
         raise
@@ -738,8 +776,10 @@ async def execute_print_job(
                 copies=err_copies,
                 status="error",
             )
-        except Exception:
-            pass
+        except Exception as acc_exc:  # noqa: BLE001
+            logger.debug(
+                "Failed to record error transaction for job %s: %s", job_id, acc_exc
+            )
         raise HTTPException(
             status_code=502,
             detail="Yazıcı belgeyi işleyemedi. Lütfen yazıcı bağlantısını ve kâğıt durumunu kontrol edin.",
@@ -749,30 +789,39 @@ async def execute_print_job(
         client_id = state.job_clients.pop(job_id, None)
         _release_quota_if_bundle_done(state, client_id, job_bundle_id)
         state.job_pages.pop(job_id, None)
-        await state.ws_manager.broadcast_json(
-            {
-                "event": "job_printed",
-                "tag": tag,
-                "job_id": job_id,
-                "printer": target_printer,
-                "routing_reason": routing_reason,
-                "alerts": alerts,
-            }
-        )
-        if alerts:
+        if print_succeeded:
             await state.ws_manager.broadcast_json(
                 {
-                    "event": "printer_alert",
+                    "event": "job_printed",
+                    "tag": tag,
+                    "job_id": job_id,
+                    "printer": target_printer,
+                    "routing_reason": routing_reason,
                     "alerts": alerts,
                 }
             )
-        await state.ws_manager.broadcast_json(
-            {
-                "event": "job_done",
-                "tag": tag,
-                "job_id": job_id,
-            }
-        )
+            if alerts:
+                await state.ws_manager.broadcast_json(
+                    {
+                        "event": "printer_alert",
+                        "alerts": alerts,
+                    }
+                )
+            await state.ws_manager.broadcast_json(
+                {
+                    "event": "job_done",
+                    "tag": tag,
+                    "job_id": job_id,
+                }
+            )
+        else:
+            await state.ws_manager.broadcast_json(
+                {
+                    "event": "job_failed",
+                    "tag": tag,
+                    "job_id": job_id,
+                }
+            )
 
     return {
         "status": "printed",
@@ -815,32 +864,39 @@ async def get_challenge() -> dict[str, Any]:
 async def list_printers() -> list[dict[str, Any]]:
     """List available printers and their operational readiness, color capability, and alerts."""
     state = _routes_attr("get_state", get_state)()
-    printers = state.spooler.list_printers()
-    result: list[dict[str, Any]] = []
-    for p in printers:
-        if isinstance(p, dict):
-            entry = dict(p)
-            entry.setdefault("name", str(p.get("name") or p.get("pPrinterName") or ""))
-            entry.setdefault("is_default", bool(p.get("is_default", False)))
-            status_val = int(p.get("status", 0) or 0)
-            entry.setdefault("status", status_val)
-            entry.setdefault("is_ready", bool(p.get("is_ready", status_val == 0)))
-            is_online = p.get("is_online")
-            entry["is_online"] = True if is_online is None else bool(is_online)
-            entry["supports_color"] = infer_printer_color_support(p)
-            entry["alerts"] = get_printer_alerts(p)
-            result.append(entry)
-        else:
-            is_online = getattr(p, "is_online", True)
-            result.append(
-                {
-                    "name": getattr(p, "name", ""),
-                    "is_default": getattr(p, "is_default", False),
-                    "status": getattr(p, "status", 0),
-                    "is_ready": getattr(p, "is_ready", True),
-                    "supports_color": infer_printer_color_support(p),
-                    "is_online": True if is_online is None else bool(is_online),
-                    "alerts": get_printer_alerts(p),
-                }
-            )
-    return result
+    try:
+        printers = state.spooler.list_printers()
+        result: list[dict[str, Any]] = []
+        for p in printers:
+            if isinstance(p, dict):
+                entry = dict(p)
+                entry.setdefault(
+                    "name", str(p.get("name") or p.get("pPrinterName") or "")
+                )
+                entry.setdefault("is_default", bool(p.get("is_default", False)))
+                status_val = int(p.get("status", 0) or 0)
+                entry.setdefault("status", status_val)
+                entry.setdefault("is_ready", bool(p.get("is_ready", status_val == 0)))
+                is_online = p.get("is_online")
+                entry["is_online"] = True if is_online is None else bool(is_online)
+                entry["supports_color"] = infer_printer_color_support(p)
+                entry["alerts"] = get_printer_alerts(p)
+                result.append(entry)
+            else:
+                is_online = getattr(p, "is_online", True)
+                result.append(
+                    {
+                        "name": getattr(p, "name", ""),
+                        "is_default": getattr(p, "is_default", False),
+                        "status": getattr(p, "status", 0),
+                        "is_ready": getattr(p, "is_ready", True),
+                        "supports_color": infer_printer_color_support(p),
+                        "is_online": True if is_online is None else bool(is_online),
+                        "alerts": get_printer_alerts(p),
+                    }
+                )
+        return result
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail=f"Spooler unavailable: {exc}"
+        ) from exc

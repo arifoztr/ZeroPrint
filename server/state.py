@@ -6,6 +6,7 @@ and WebSocket connection manager, with override support for unit/integration tes
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from dataclasses import dataclass, field
@@ -18,6 +19,8 @@ from core.sanitizer import FileSanitizer
 from core.supplies import SuppliesTracker, get_supplies_tracker, reset_supplies_tracker
 from server.websocket import KioskConnectionManager
 from spooler.win_spooler import WindowsSpooler
+
+logger = logging.getLogger(__name__)
 
 
 def _create_default_qr_manager() -> Any:
@@ -78,24 +81,44 @@ class AppState:
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
         now = time.time()
-        with self.store._lock:
-            expired_ids = [
-                job.job_id
-                for job in self.store.list_jobs()
-                if (now - job.created_at) >= ttl_seconds
-            ]
-            count = self.store.cleanup_expired(ttl_seconds)
+        if hasattr(self.store, "pop_expired_jobs"):
+            expired_jobs = self.store.pop_expired_jobs(ttl_seconds=ttl_seconds, now=now)
+        else:
+            with self.store._lock:
+                expired_jobs = [
+                    job
+                    for job in self.store.list_jobs()
+                    if (now - job.created_at) >= ttl_seconds
+                ]
+                self.store.cleanup_expired(ttl_seconds)
 
-        for jid in expired_ids:
+        checked_bundles: set[tuple[str, str]] = set()
+        for job in expired_jobs:
+            jid = job.job_id
             client_id = self.job_clients.pop(jid, None)
-            if client_id and self.quota_manager is not None:
-                try:
-                    self.quota_manager.release(client_id)
-                except Exception:
-                    pass
             self.job_pages.pop(jid, None)
+            if not client_id or self.quota_manager is None:
+                continue
 
-        return count
+            bundle_id = getattr(job, "bundle_id", None)
+            if bundle_id:
+                bundle_key = (client_id, bundle_id)
+                if bundle_key in checked_bundles:
+                    continue
+                checked_bundles.add(bundle_key)
+                if hasattr(self.store, "get_bundle_jobs"):
+                    remaining = self.store.get_bundle_jobs(bundle_id)
+                    if any(
+                        self.job_clients.get(bj.job_id) == client_id for bj in remaining
+                    ):
+                        continue
+
+            try:
+                self.quota_manager.release(client_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Failed to release quota for %s: %s", client_id, exc)
+
+        return len(expired_jobs)
 
 
 _global_state: AppState | None = None

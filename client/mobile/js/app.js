@@ -93,6 +93,7 @@ let bundleFiles = [];
 // CamScanner & Belge Filtresi State
 let isImageFile = false;
 let selectedImageFilter = "bw_binarize"; // Varsayılan önerilen filtre: S/B Belge Tarama
+let userSelectedImageFilter = false;
 let selectedRotation = 0;
 let selectedCropBox = null; // null veya [left, top, right, bottom]
 
@@ -208,6 +209,7 @@ function createDefaultFileSettings() {
         orientation: "auto",
         nup: 1,
         imageFilter: "bw_binarize",
+        userSelectedImageFilter: false,
         rotation: 0,
         cropBox: null
     };
@@ -283,6 +285,7 @@ function syncControlsToActiveEntry() {
     s.nup = [1, 2, 4].includes(selectedNup) ? selectedNup : 1;
     if (isImageFileObj(entry.file)) {
         s.imageFilter = selectedImageFilter || "bw_binarize";
+        s.userSelectedImageFilter = Boolean(userSelectedImageFilter);
         s.rotation = selectedRotation || 0;
         s.cropBox = selectedCropBox ? [...selectedCropBox] : null;
     }
@@ -326,11 +329,13 @@ function applyEntryToControls(entry) {
     isImageFile = Boolean(entry && isImageFileObj(entry.file));
     if (isImageFile) {
         selectedImageFilter = s.imageFilter || "bw_binarize";
+        userSelectedImageFilter = Boolean(s.userSelectedImageFilter);
         selectedRotation = s.rotation || 0;
         selectedCropBox = s.cropBox ? [...s.cropBox] : null;
         if (camscannerPanel) camscannerPanel.style.display = "block";
     } else {
         selectedImageFilter = "bw_binarize";
+        userSelectedImageFilter = false;
         selectedRotation = 0;
         selectedCropBox = null;
         if (camscannerPanel) camscannerPanel.style.display = "none";
@@ -394,6 +399,13 @@ async function fetchPreview() {
 
     syncControlsToActiveEntry();
     const targetFile = activeEntry.file;
+    const effectivePageRange = getEffectivePageRange(activeEntry.settings);
+    if (!validatePageRange(effectivePageRange)) {
+        if (previewSection) previewSection.style.display = "block";
+        if (previewSummaryBadge) previewSummaryBadge.textContent = "Geçersiz sayfa aralığı (ör. 1-5, 8)";
+        if (previewGallery) previewGallery.innerHTML = "";
+        return;
+    }
 
     if (previewAbortController) {
         previewAbortController.abort();
@@ -806,10 +818,12 @@ function handleFiles(files) {
         }
     });
     if (wasEmpty && fileEntries.length > 0) {
+        userSelectedImageFilter = false;
         activeFileIndex = 0;
         applyEntryToControls(fileEntries[0]);
         syncSelectedFilesUI({ triggerPreview: true, immediatePreview: true });
     } else if (addedCount > 0) {
+        userSelectedImageFilter = false;
         syncSelectedFilesUI({ triggerPreview: false });
     }
 }
@@ -865,11 +879,26 @@ btnPlus.addEventListener("click", () => {
 // Page range input auto preview & validation (all, odd, even, numeric ranges)
 const rangePresetBtns = document.querySelectorAll(".btn-range-preset");
 
-function isValidPageRange(val) {
+function validatePageRange(val) {
     const clean = String(val || "").trim().toLowerCase();
     if (!clean || clean === "all" || clean === "odd" || clean === "even") return true;
-    return /^\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*$/.test(clean);
+    const compact = clean.replace(/\s+/g, "");
+    if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(compact)) return false;
+    const parts = compact.split(",");
+    for (const part of parts) {
+        if (part.includes("-")) {
+            const [start, end] = part.split("-");
+            if (!(Number(start) >= 1 && Number(end) >= 1 && Number(start) <= Number(end))) {
+                return false;
+            }
+        } else if (!(Number(part) >= 1)) {
+            return false;
+        }
+    }
+    return true;
 }
+
+const isValidPageRange = validatePageRange;
 
 function syncPageRangeQuickBar() {
     const val = (pageRangeInput.value || "").trim().toLowerCase() || "all";
@@ -918,6 +947,14 @@ btnColorColor.addEventListener("click", () => {
     isColor = true;
     btnColorColor.classList.add("active");
     btnColorBw.classList.remove("active");
+    if (!userSelectedImageFilter && selectedImageFilter === "bw_binarize") {
+        selectedImageFilter = "original";
+        if (filterButtons) {
+            filterButtons.forEach(b => {
+                b.classList.toggle("active", (b.dataset.filter || "bw_binarize") === selectedImageFilter);
+            });
+        }
+    }
     syncControlsToActiveEntry();
     updateActiveChipBadge();
     schedulePreview();
@@ -1023,6 +1060,13 @@ btnNup4.addEventListener("click", () => {
 btnSubmit.addEventListener("click", async () => {
     syncControlsToActiveEntry();
     if (!fileEntries || fileEntries.length === 0) return;
+
+    const invalidEntry = fileEntries.find((entry) => !validatePageRange(getEffectivePageRange(entry.settings)));
+    if (invalidEntry) {
+        if (pageRangeInput) pageRangeInput.classList.add("input-invalid");
+        alert(`Geçersiz sayfa aralığı (${invalidEntry.file.name}): Sayfa numaraları en az 1 olmalı ve aralık başlangıcı bitişten büyük olmamalıdır (ör. 1-5, 8).`);
+        return;
+    }
 
     const total = fileEntries.length;
 
@@ -1181,6 +1225,7 @@ if (filterButtons) {
         btn.addEventListener("click", () => {
             filterButtons.forEach(b => b.classList.remove("active"));
             btn.classList.add("active");
+            userSelectedImageFilter = true;
             selectedImageFilter = btn.dataset.filter || "bw_binarize";
             syncControlsToActiveEntry();
             schedulePreview();

@@ -105,6 +105,7 @@ let bundleFiles = [];
 // CamScanner & Belge Filtresi State (Aktif Dosya İçin)
 let isImageFile = false;
 let selectedImageFilter = "original";
+let userSelectedImageFilter = false;
 let selectedRotation = 0;
 let selectedCropBox = null;
 
@@ -223,6 +224,7 @@ function createDefaultSettings() {
         orientation: "auto",
         nup: 1,
         imageFilter: "original",
+        userSelectedImageFilter: false,
         rotation: 0,
         cropBox: null
     };
@@ -305,6 +307,7 @@ function saveActiveEntrySettings() {
     s.orientation = selectedOrientation;
     s.nup = selectedNup;
     s.imageFilter = selectedImageFilter;
+    s.userSelectedImageFilter = Boolean(userSelectedImageFilter);
     s.rotation = selectedRotation;
     s.cropBox = selectedCropBox ? [...selectedCropBox] : null;
 }
@@ -349,6 +352,7 @@ function loadActiveEntrySettings() {
 
     isImageFile = isFileImage(entry.file);
     selectedImageFilter = s.imageFilter || "original";
+    userSelectedImageFilter = Boolean(s.userSelectedImageFilter);
     selectedRotation = Number(s.rotation) || 0;
     selectedCropBox = s.cropBox ? [...s.cropBox] : null;
 
@@ -596,6 +600,13 @@ async function fetchPreview() {
     const currentSignal = previewAbortController.signal;
     const requestEntry = entry;
     const s = entry.settings;
+    const effectiveRange = getEffectivePageRange(s);
+    if (!validatePageRange(effectiveRange)) {
+        if (previewSection) previewSection.style.display = "flex";
+        if (previewSummaryBadge) previewSummaryBadge.textContent = "Geçersiz sayfa aralığı (ör. 1-5, 8)";
+        if (previewGallery) previewGallery.innerHTML = "";
+        return;
+    }
 
     if (previewSection) previewSection.style.display = "flex";
     if (previewSummaryBadge) {
@@ -887,6 +898,7 @@ function handleFiles(files) {
     });
 
     if (addedCount > 0) {
+        userSelectedImageFilter = false;
         activeFileIndex = prevLength;
     }
     loadActiveEntrySettings();
@@ -951,6 +963,14 @@ btnColorColor.addEventListener("click", () => {
     isColor = true;
     btnColorColor.classList.add("active");
     btnColorBw.classList.remove("active");
+    if (!userSelectedImageFilter && selectedImageFilter === "bw_binarize") {
+        selectedImageFilter = "original";
+        if (filterButtons) {
+            filterButtons.forEach((b) => {
+                b.classList.toggle("active", (b.dataset.filter || "original") === selectedImageFilter);
+            });
+        }
+    }
     onActiveSettingsMutated(true);
 });
 
@@ -1029,7 +1049,21 @@ function validatePageRange(val) {
         return true;
     }
     const clean = val.replace(/\s+/g, "");
-    return /^(\d+(-\d+)?)(,\d+(-\d+)?)*$/.test(clean);
+    if (!/^(\d+(-\d+)?)(,\d+(-\d+)?)*$/.test(clean)) {
+        return false;
+    }
+    const parts = clean.split(",");
+    for (const part of parts) {
+        if (part.includes("-")) {
+            const [start, end] = part.split("-");
+            if (!(Number(start) >= 1 && Number(end) >= 1 && Number(start) <= Number(end))) {
+                return false;
+            }
+        } else if (!(Number(part) >= 1)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function syncPageRangeQuickBar(forceCustom = false) {
@@ -1141,6 +1175,7 @@ function resetStationForm(clearBundle = true) {
     // CamScanner Sıfırla
     isImageFile = false;
     selectedImageFilter = "original";
+    userSelectedImageFilter = false;
     selectedRotation = 0;
     selectedCropBox = null;
     if (rotateAngleBadge) rotateAngleBadge.textContent = "0°";
@@ -1189,6 +1224,7 @@ if (filterButtons) {
         btn.addEventListener("click", () => {
             filterButtons.forEach(b => b.classList.remove("active"));
             btn.classList.add("active");
+            userSelectedImageFilter = true;
             selectedImageFilter = btn.dataset.filter || "original";
             onActiveSettingsMutated(true);
         });
@@ -1339,6 +1375,13 @@ btnSubmit.addEventListener("click", async () => {
     if (!fileEntries || fileEntries.length === 0) return;
     saveActiveEntrySettings();
 
+    const invalidEntry = fileEntries.find((entry) => !validatePageRange(getEffectivePageRange(entry.settings)));
+    if (invalidEntry) {
+        if (pageRangeInput) pageRangeInput.classList.add("input-invalid");
+        alert(`Geçersiz sayfa aralığı (${invalidEntry.file.name}): Sayfa numaraları en az 1 olmalı ve aralık başlangıcı bitişten büyük olmamalıdır (ör. 1-5, 8).`);
+        return;
+    }
+
     btnSubmit.disabled = true;
     progressModal.style.display = "flex";
     modalStatus.textContent = "Bağlantı kuruluyor...";
@@ -1354,7 +1397,7 @@ btnSubmit.addEventListener("click", async () => {
         });
         if (!qrRes.ok) throw new Error("Sunucu oturum anahtarı alınamadı");
         const qrData = await qrRes.json();
-        const freshToken = qrData.token;
+        const freshToken = qrData.token || currentToken || "";
 
         // 2. Tek PoW challenge al ve çöz
         btnSubmit.textContent = totalCount > 1 ? `Doğrulanıyor (${totalCount} dosya)...` : "Doğrulanıyor...";

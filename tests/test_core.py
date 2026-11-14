@@ -293,6 +293,100 @@ class TestEphemeralMemoryStore(unittest.TestCase):
         self.assertTrue(all(b == 0 for b in ref1))
         self.assertTrue(all(b == 0 for b in ref2))
 
+    def test_encrypted_envelope_and_multi_buffer_shred(self):
+        """add_job creates an encrypted RAM envelope and shred() zeroizes all 4 buffers in-place."""
+        secret = b"%PDF-1.7\nTopSecretEnvelopePayload123456\n%%EOF"
+        job = self.store.add_job("envelope.pdf", secret)
+
+        self.assertEqual(len(job._aes_key), 32)
+        self.assertEqual(len(job._aes_nonce), 12)
+        self.assertGreater(len(job._ciphertext), 0)
+        self.assertNotIn(b"TopSecretEnvelopePayload123456", job._ciphertext)
+        self.assertEqual(job.decrypt_payload(), bytearray(secret))
+
+        payload_ref = job.payload
+        ct_ref = job._ciphertext
+        key_ref = job._aes_key
+        nonce_ref = job._aes_nonce
+
+        self.assertTrue(self.store.shred_job(job.job_id))
+        self.assertEqual(len(payload_ref), len(secret))
+        self.assertTrue(all(b == 0 for b in payload_ref))
+        self.assertTrue(all(b == 0 for b in ct_ref))
+        self.assertTrue(all(b == 0 for b in key_ref))
+        self.assertTrue(all(b == 0 for b in nonce_ref))
+        self.assertTrue(job.is_shredded)
+        with self.assertRaises(ValueError):
+            job.decrypt_payload()
+
+    def test_set_job_vip_updates_entire_bundle(self):
+        """set_job_vip on a bundled job must propagate VIP status and order across siblings."""
+        j1 = self.store.add_job("a.pdf", b"A", bundle_id="bundle-1")
+        j2 = self.store.add_job("b.pdf", b"B", bundle_id="bundle-1")
+        standalone = self.store.add_job("c.pdf", b"C")
+
+        self.assertTrue(self.store.set_job_vip(j1.job_id, is_vip=True))
+        self.assertTrue(j1.is_vip)
+        self.assertTrue(j2.is_vip)
+        self.assertFalse(standalone.is_vip)
+
+        ordered = self.store.list_jobs()
+        self.assertEqual(
+            [j.job_id for j in ordered], [j1.job_id, j2.job_id, standalone.job_id]
+        )
+
+        self.assertTrue(self.store.set_job_vip(j2.job_id, is_vip=False))
+        self.assertFalse(j1.is_vip)
+        self.assertFalse(j2.is_vip)
+
+    def test_update_job_settings_validations_and_clamping(self):
+        """update_job_settings validates nup, paper_size, orientation and clamps counts >= 0."""
+        job = self.store.add_job("settings.pdf", b"DATA")
+
+        with self.assertRaises(ValueError):
+            self.store.update_job_settings(job.job_id, nup=3)
+        with self.assertRaises(ValueError):
+            self.store.update_job_settings(job.job_id, paper_size="A5")
+        with self.assertRaises(ValueError):
+            self.store.update_job_settings(job.job_id, orientation="diagonal")
+
+        updated = self.store.update_job_settings(
+            job.job_id,
+            nup=2,
+            paper_size="a3",
+            orientation="LANDSCAPE",
+            color_pages=-5,
+            bw_pages=-2,
+            total_faces=-1,
+        )
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated.nup, 2)
+        self.assertEqual(updated.paper_size, "A3")
+        self.assertEqual(updated.orientation, "landscape")
+        self.assertEqual(updated.color_pages, 0)
+        self.assertEqual(updated.bw_pages, 0)
+        self.assertEqual(updated.total_faces, 0)
+
+    def test_reorder_jobs_partial_list_avoids_order_collision(self):
+        """Partial reorder_jobs shifts unmentioned jobs to start at len(valid_ids) without collisions."""
+        j1 = self.store.add_job("1.pdf", b"1")
+        j2 = self.store.add_job("2.pdf", b"2")
+        j3 = self.store.add_job("3.pdf", b"3")
+        j4 = self.store.add_job("4.pdf", b"4")
+
+        # Partial list with a duplicate and an unknown ID
+        ok = self.store.reorder_jobs([j3.job_id, j3.job_id, "missing-id", j1.job_id])
+        self.assertTrue(ok)
+
+        self.assertEqual(j3.order_index, 0)
+        self.assertEqual(j1.order_index, 1)
+        self.assertEqual(j2.order_index, 2)
+        self.assertEqual(j4.order_index, 3)
+        self.assertEqual(
+            [j.job_id for j in self.store.list_jobs()],
+            [j3.job_id, j1.job_id, j2.job_id, j4.job_id],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

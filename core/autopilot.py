@@ -163,10 +163,13 @@ class AutoPilotManager:
         with self._lock:
             if not self._check_expiration_unlocked():
                 return False
+            handler = self._print_handler
+            session_started = self._started_at
 
-        handler = self._print_handler
         if handler is None:
-            self.record_auto_print(1)
+            with self._lock:
+                if self._started_at == session_started:
+                    self.record_auto_print(1)
             return True
 
         res = handler(job_id, **kwargs)
@@ -174,12 +177,16 @@ class AutoPilotManager:
 
             async def _await_and_record() -> Any:
                 ret = await res
-                self.record_auto_print(1)
+                with self._lock:
+                    if ret is not False and self._started_at == session_started:
+                        self.record_auto_print(1)
                 return ret
 
             return _await_and_record()
 
-        self.record_auto_print(1)
+        with self._lock:
+            if res is not False and self._started_at == session_started:
+                self.record_auto_print(1)
         return res
 
 

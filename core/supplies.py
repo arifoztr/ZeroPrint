@@ -95,6 +95,8 @@ class SuppliesTracker:
 
     def reload_toner(self, item: str = "all", capacity: int | None = None) -> None:
         """Refill toner cartridges ('mono', 'color', or 'all') to capacity."""
+        if not item or not isinstance(item, str):
+            raise ValueError("Invalid toner item")
         norm_item = item.strip().lower()
         cap: int | None = None
         if capacity is not None:

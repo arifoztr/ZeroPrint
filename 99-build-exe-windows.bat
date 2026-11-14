@@ -11,7 +11,7 @@ echo.
 if not exist ".venv\Scripts\python.exe" (
     echo [HATA] .venv sanal ortami bulunamadi!
     echo Lutfen once 4-install-tools-windows.bat betigini calistirin.
-    pause
+    if not defined NO_PAUSE pause
     exit /b 1
 )
 
@@ -20,7 +20,7 @@ call ".venv\Scripts\python.exe" scripts\build_exe.py --verify
 if %errorlevel% neq 0 (
     echo.
     echo [HATA] Paketleme dogrulamasi basarisiz oldu!
-    pause
+    if not defined NO_PAUSE pause
     exit /b %errorlevel%
 )
 

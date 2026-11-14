@@ -9,8 +9,6 @@ import io
 from datetime import datetime
 from unittest.mock import patch
 
-import pytest
-
 from core.accounting import AccountingStore
 from tests.test_server import make_test_environment
 

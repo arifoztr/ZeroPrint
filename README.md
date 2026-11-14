@@ -37,25 +37,43 @@ Fotokopicilerde ve üniversite kampüslerindeki yazdırma istasyonlarında yaşa
 ```text
 ZeroPrint/
 ├── core/
+│   ├── accounting.py       # SQLite muhasebe/ciro kayıtları, dönem raporları ve CSV dışa aktarım
+│   ├── autopilot.py        # Akıllı otomatik yazıcı yönlendirme ve kuyruk dengeleyici
+│   ├── image_scanner.py    # Yüklenen görseller için boyut, piksel ve güvenlik tarayıcısı
 │   ├── memory_store.py     # AES-256-GCM şifreli RAM kuyruğu, TTL bekçisi ve 0x00 imha motoru
+│   ├── office_converter.py # DOCX/PPTX belgelerini harici araç olmadan RAM içinde PDF'e dönüştürücü
 │   ├── pdf_engine.py       # RAM içi PDF/Görsel doğrulama, JPG/PNG -> A4 PDF dönüşümü, GDI/BMP rasterizasyon
-│   └── security.py         # HMAC-SHA256 dinamik QR Token ve SHA-256 Proof-of-Work (PoW) doğrulayıcı
+│   ├── sanitizer.py        # Yüklenen dosya türleri için sihirli bayt ve içerik temizleyici
+│   ├── security.py         # HMAC-SHA256 dinamik QR Token ve SHA-256 Proof-of-Work (PoW) doğrulayıcı
+│   └── supplies.py         # Sarf malzeme (kağıt, toner) takip ve eşik uyarı modülü
 ├── spooler/
 │   └── win_spooler.py      # Win32 GDI (CreateDC + DEVMODE Renk/Duplex/Kopya) ve RAW Spooler motoru
 ├── server/
-│   └── app.py              # FastAPI REST & WebSocket sunucusu, LAN IP algılama, QR üretimi
+│   ├── routers/            # Modüler FastAPI yönlendiricileri (common, jobs, kiosk, accounting, supplies)
+│   ├── app.py              # FastAPI uygulama kurulumu ve yaşam döngüsü yönetimi
+│   ├── main.py             # PyInstaller/frozen uyumlu ASGI giriş noktası ve statik dosya bağlayıcısı
+│   ├── routes.py           # API ve WebSocket rotalarının merkezi birleştiricisi
+│   ├── state.py            # Paylaşılan uygulama durumu ve kuyruk/yazıcı yöneticisi
+│   ├── tunnel.py           # Cloudflare Quick Tunnel yönetimi ve genel erişim adresi takibi
+│   └── websocket.py        # Kiosk/istasyon gerçek zamanlı WebSocket yayın yöneticisi
 ├── client/
 │   ├── kiosk/index.html    # Fotokopici Ana Kasa Kiosk Paneli (Canlı kuyruk, fiyat hesaplayıcı, sesli zil, seri baskı)
 │   ├── station/index.html  # Müşteri / E-Devlet Laptopu İstasyonu (Dev QR + Sürükle-Bırak Gönderim)
 │   └── mobile/index.html   # Müşteri Mobil Yükleme Ekranı (PoW çözücü, PDF/JPG/PNG, Duplex seçimi)
+├── scripts/
+│   └── build_exe.py        # PyInstaller (.exe) paketleme ve ön koşul doğrulama betiği
 ├── tests/                  # Pytest birim ve uçtan uca entegrasyon testleri
 ├── kiosk_desktop.py        # Tek tıkla masaüstü uygulama başlatıcısı (PyWebView / Edge App Modu / Sessiz Mod)
+├── ZeroPrint.spec          # PyInstaller tek parça çalıştırılabilir (ZeroPrint.exe) derleme tanımı
 ├── 4-install-tools-windows.bat      # Sanal ortam (.venv) ve bağımlılık kurulum betiği
 ├── 5-format-code-windows.bat        # Ruff ile kod formatlama ve lint betiği
 ├── 6-build-and-test-windows.bat     # Otomatik test koşucu betik
 ├── 8-run-app-windows.bat            # Yerel ağda (0.0.0.0:8000) sunucuyu başlatan betik
+├── 8-run-tunnel-windows.bat         # Cloudflare Tunnel ile 4.5G/5G uzaktan erişim başlatıcısı
 ├── 9-open-site-windows.bat          # Kiosk ekranını tarayıcıda açan yardımcı betik
-└── 10-install-autostart-windows.bat # Tek tıkla Windows Başlangıç (Startup), Firewall ve Masaüstü kısayol kurucu
+├── 10-install-autostart-windows.bat # Tek tıkla Windows Başlangıç (Startup), Firewall ve Masaüstü kısayol kurucu
+├── 11-clean-windows.bat             # Geçici derleme, önbellek ve çalışma kalıntılarını temizleme betiği
+└── 99-build-exe-windows.bat         # dist/ZeroPrint.exe tek parça paket üretme betiği
 ```
 
 ---

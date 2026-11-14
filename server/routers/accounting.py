@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
@@ -83,7 +84,8 @@ async def export_accounting_report(
             detail=f"Unsupported export format: {format}. Supported: 'csv'",
         )
     csv_content = state.accounting.export_csv(date)
-    filename = f"z_report_{date or 'daily'}.csv"
+    safe_date = re.sub(r"[^0-9A-Za-z_-]", "", date or "") or "today"
+    filename = f"z_report_{safe_date}.csv"
     return Response(
         content=csv_content,
         media_type="text/csv",

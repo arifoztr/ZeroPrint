@@ -39,7 +39,7 @@ class QRTokenManager:
 
     def __init__(
         self,
-        secret: bytes | None = None,
+        secret: bytes | str | None = None,
         step: int = 45,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -52,10 +52,13 @@ class QRTokenManager:
         """
         if secret is None:
             self.secret: bytes = secrets.token_bytes(32)
-        elif isinstance(secret, str):
-            self.secret = secret.encode("utf-8")
         else:
-            self.secret = bytes(secret)
+            raw_secret = (
+                secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
+            )
+            if len(raw_secret) == 0:
+                raise ValueError("Secret key must not be empty.")
+            self.secret = raw_secret
 
         self.step: int = max(1, int(step))
         self.clock: Callable[[], float] = clock
@@ -122,6 +125,8 @@ class ProofOfWork:
     Challenges are single-use and expire after `ttl` seconds.
     """
 
+    MAX_ACTIVE_CHALLENGES: int = 10_000
+
     def __init__(
         self,
         difficulty_bits: int = 16,
@@ -168,6 +173,9 @@ class ProofOfWork:
         """
         with self._lock:
             self._purge_expired()
+            while len(self._challenges) >= self.MAX_ACTIVE_CHALLENGES:
+                oldest_key = next(iter(self._challenges))
+                del self._challenges[oldest_key]
             challenge_hex = secrets.token_hex(16)
             expires = self.clock() + self.ttl
             self._challenges[challenge_hex] = {
@@ -192,7 +200,13 @@ class ProofOfWork:
         if not challenge or not isinstance(challenge, str):
             return False
 
-        if nonce is None or not isinstance(nonce, (str, int)):
+        if (
+            nonce is None
+            or isinstance(nonce, bool)
+            or not isinstance(nonce, (str, int))
+            or len(challenge) > 128
+            or len(str(nonce)) > 128
+        ):
             with self._lock:
                 self._purge_expired()
                 self._challenges.pop(challenge, None)

@@ -5,13 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import posixpath
+import re
 import sys
+import urllib.parse
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
+from .routers.common import is_tunnel_request
 from .routes import router
 from .state import get_state
 from .tunnel import TunnelManager
@@ -49,7 +54,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             try:
                 state = get_state()
                 state.cleanup_expired(ttl_seconds=180.0)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.error("Periodic TTL cleanup failed: %s", exc)
 
     cleanup_task = asyncio.create_task(periodic_cleanup())
@@ -67,6 +72,31 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             await cleanup_task
         except (TimeoutError, asyncio.CancelledError):
             pass
+
+
+def _normalize_tunnel_path(raw_path: str) -> str:
+    """Decode, collapse slashes, and normalize a URL path for tunnel ACL checks."""
+    decoded = urllib.parse.unquote(raw_path or "/").replace("\\", "/")
+    collapsed = re.sub(r"/+", "/", decoded)
+    if not collapsed.startswith("/"):
+        collapsed = f"/{collapsed}"
+    return posixpath.normpath(collapsed).lower()
+
+
+def _is_restricted_tunnel_path(candidate: str, method: str, allow_qr: bool) -> bool:
+    """Return True if a lowercase URL path is restricted over Cloudflare Tunnel."""
+    is_kiosk_page = candidate in ("/", "/kiosk") or candidate.startswith(
+        ("/kiosk/", "/client/kiosk")
+    )
+    is_kiosk_api = (
+        candidate in ("/api/jobs", "/api/bundles", "/api/kiosk")
+        or candidate.startswith(("/api/jobs/", "/api/bundles/"))
+        or (
+            candidate.startswith("/api/kiosk/")
+            and not (allow_qr and method == "GET" and candidate == "/api/kiosk/qr")
+        )
+    )
+    return is_kiosk_page or is_kiosk_api
 
 
 def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
@@ -89,6 +119,23 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
 
     # Mount REST API endpoints
     app.include_router(router)
+
+    @app.middleware("http")
+    async def _restrict_kiosk_over_tunnel(request: Request, call_next):
+        if is_tunnel_request(request):
+            raw_path = request.url.path or "/"
+            raw_lower = raw_path.lower()
+            norm_path = _normalize_tunnel_path(raw_path)
+            method = request.method.upper()
+            allow_qr = raw_path == "/api/kiosk/qr" and norm_path == "/api/kiosk/qr"
+            if _is_restricted_tunnel_path(
+                norm_path, method, allow_qr
+            ) or _is_restricted_tunnel_path(raw_lower, method, allow_qr):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Kiosk endpoints are restricted to local LAN."},
+                )
+        return await call_next(request)
 
     # Mount static client files if directory exists
     from fastapi.responses import RedirectResponse
@@ -150,6 +197,9 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
     # Expose WebSocket route for print-shop kiosk dashboard
     @app.websocket("/ws/kiosk")
     async def websocket_kiosk(websocket: WebSocket) -> None:
+        if is_tunnel_request(websocket):
+            await websocket.close(code=1008)
+            return
         manager = get_state().ws_manager
         await manager.connect(websocket)
         try:
@@ -162,7 +212,8 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
                 await manager.broadcast_json(payload)
         except WebSocketDisconnect:
             manager.disconnect(websocket)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Kiosk WebSocket error: %s", exc)
             manager.disconnect(websocket)
 
     return app

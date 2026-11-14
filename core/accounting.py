@@ -326,6 +326,7 @@ class AccountingStore:
         meth = (payment_method or "cash").strip().lower()
         p_pages = max(0, int(pages))
         duplex_db = None if duplex is None else (1 if duplex else 0)
+        safe_filename: str | None = None
 
         with self._lock:
             is_closed_day = (
@@ -338,38 +339,42 @@ class AccountingStore:
             after_closure = is_closed_day
             closure_id = None
 
-            self._conn.execute(
-                """
-                INSERT INTO job_records (
-                    job_id, tag, filename, pages, mono_sheets, color_sheets,
-                    total_sheets, duplex, copies, price, payment_method, status,
-                    timestamp, date_str, time_str, hour, after_closure, closure_id,
-                    history_hidden
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    str(job_id),
-                    str(tag),
-                    filename,
-                    p_pages,
-                    m_sheets,
-                    c_sheets,
-                    t_sheets,
-                    duplex_db,
-                    copies,
-                    rnd_price,
-                    meth,
-                    norm_status,
-                    now,
-                    date_str,
-                    time_str,
-                    hour,
-                    1 if after_closure else 0,
-                    closure_id,
-                    0,
-                ),
-            )
-            self._conn.commit()
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO job_records (
+                        job_id, tag, filename, pages, mono_sheets, color_sheets,
+                        total_sheets, duplex, copies, price, payment_method, status,
+                        timestamp, date_str, time_str, hour, after_closure, closure_id,
+                        history_hidden
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(job_id),
+                        str(tag),
+                        safe_filename,
+                        p_pages,
+                        m_sheets,
+                        c_sheets,
+                        t_sheets,
+                        duplex_db,
+                        copies,
+                        rnd_price,
+                        meth,
+                        norm_status,
+                        now,
+                        date_str,
+                        time_str,
+                        hour,
+                        1 if after_closure else 0,
+                        closure_id,
+                        0,
+                    ),
+                )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
 
             record = TransactionRecord(
                 job_id=str(job_id),
@@ -387,7 +392,7 @@ class AccountingStore:
                 duplex=duplex,
                 copies=copies,
                 status=norm_status,
-                filename=filename,
+                filename=safe_filename,
                 after_closure=after_closure,
                 closure_id=closure_id,
                 history_hidden=False,
@@ -570,28 +575,36 @@ class AccountingStore:
                 target_id = job_id.strip()
                 if not target_id:
                     return 0
-                cursor = self._conn.execute(
-                    """
-                    UPDATE job_records
-                    SET history_hidden = 1
-                    WHERE job_id = ? AND history_hidden = 0
-                    """,
-                    (target_id,),
-                )
-                self._conn.commit()
+                try:
+                    cursor = self._conn.execute(
+                        """
+                        UPDATE job_records
+                        SET history_hidden = 1
+                        WHERE job_id = ? AND history_hidden = 0
+                        """,
+                        (target_id,),
+                    )
+                    self._conn.commit()
+                except Exception:
+                    self._conn.rollback()
+                    raise
                 for r in self._records:
                     if r.job_id == target_id:
                         r.history_hidden = True
                 return int(cursor.rowcount or 0)
 
-            cursor = self._conn.execute(
-                """
-                UPDATE job_records
-                SET history_hidden = 1
-                WHERE history_hidden = 0
-                """
-            )
-            self._conn.commit()
+            try:
+                cursor = self._conn.execute(
+                    """
+                    UPDATE job_records
+                    SET history_hidden = 1
+                    WHERE history_hidden = 0
+                    """
+                )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
             for r in self._records:
                 r.history_hidden = True
             return int(cursor.rowcount or 0)
@@ -727,7 +740,7 @@ class AccountingStore:
                     """
                     SELECT COUNT(*) AS cnt
                     FROM job_records
-                    WHERE date_str = ? AND after_closure = 1
+                    WHERE date_str = ? AND after_closure = 1 AND status = 'completed'
                     """,
                     (target_date,),
                 ).fetchone()
@@ -772,9 +785,17 @@ class AccountingStore:
         Close and lock the specified date (defaults to today).
 
         Raises:
+            ValueError("INVALID_AMOUNT"): if counted_amount is NaN, Inf, negative, or non-numeric.
             ValueError("ALREADY_CLOSED"): if the day is already closed.
             ValueError("NOTE_REQUIRED"): if there is a cash discrepancy without a note.
         """
+        try:
+            raw_counted = float(counted_amount)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("INVALID_AMOUNT") from exc
+        if not math.isfinite(raw_counted) or raw_counted < 0.0:
+            raise ValueError("INVALID_AMOUNT")
+
         with self._lock:
             target_date = (date_str or datetime.now().strftime("%Y-%m-%d")).strip()
 
@@ -787,7 +808,7 @@ class AccountingStore:
 
             summary = self._summarize_unclosed_rows(target_date)
             system_revenue = float(summary["system_revenue"])
-            counted_val = round(float(counted_amount), 2)
+            counted_val = round(raw_counted, 2)
             difference = round(counted_val - system_revenue, 2)
             clean_note = (note or "").strip()
 
@@ -799,40 +820,44 @@ class AccountingStore:
                 "%Y-%m-%d %H:%M:%S"
             )
 
-            cursor = self._conn.execute(
-                """
-                INSERT INTO daily_closures (
-                    date_str, completed_jobs, cancelled_jobs, error_jobs,
-                    mono_sheets, color_sheets, system_revenue, counted_amount,
-                    difference, note, closed_at, closed_at_str
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    target_date,
-                    summary["completed_jobs"],
-                    summary["cancelled_jobs"],
-                    summary["error_jobs"],
-                    summary["mono_sheets"],
-                    summary["color_sheets"],
-                    system_revenue,
-                    counted_val,
-                    difference,
-                    clean_note,
-                    closed_at,
-                    closed_at_str,
-                ),
-            )
-            closure_id = int(cursor.lastrowid)
+            try:
+                cursor = self._conn.execute(
+                    """
+                    INSERT INTO daily_closures (
+                        date_str, completed_jobs, cancelled_jobs, error_jobs,
+                        mono_sheets, color_sheets, system_revenue, counted_amount,
+                        difference, note, closed_at, closed_at_str
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        target_date,
+                        summary["completed_jobs"],
+                        summary["cancelled_jobs"],
+                        summary["error_jobs"],
+                        summary["mono_sheets"],
+                        summary["color_sheets"],
+                        system_revenue,
+                        counted_val,
+                        difference,
+                        clean_note,
+                        closed_at,
+                        closed_at_str,
+                    ),
+                )
+                closure_id = int(cursor.lastrowid)
 
-            self._conn.execute(
-                """
-                UPDATE job_records
-                SET closure_id = ?
-                WHERE date_str = ? AND closure_id IS NULL
-                """,
-                (closure_id, target_date),
-            )
-            self._conn.commit()
+                self._conn.execute(
+                    """
+                    UPDATE job_records
+                    SET closure_id = ?
+                    WHERE date_str = ? AND closure_id IS NULL
+                    """,
+                    (closure_id, target_date),
+                )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
 
             for r in self._records:
                 if r.date_str == target_date and r.closure_id is None:
@@ -971,7 +996,7 @@ class AccountingStore:
         return revenue, job_count, mono_sheets, color_sheets, avg_ticket
 
     @staticmethod
-    def _calc_change_pct(curr: float | int, prev: float | int) -> int | None:
+    def _calc_change_pct(curr: float, prev: float) -> int | None:
         if prev <= 0:
             return None
         return round(((curr - prev) / prev) * 100)
@@ -1253,8 +1278,14 @@ class AccountingStore:
         """Reset unlocked accounting ledger entries."""
         with self._lock:
             if self._table_exists("job_records"):
-                self._conn.execute("DELETE FROM job_records WHERE closure_id IS NULL")
-                self._conn.commit()
+                try:
+                    self._conn.execute(
+                        "DELETE FROM job_records WHERE closure_id IS NULL"
+                    )
+                    self._conn.commit()
+                except Exception:
+                    self._conn.rollback()
+                    raise
             self._records = [r for r in self._records if r.closure_id is not None]
 
 
