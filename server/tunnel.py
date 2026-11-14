@@ -26,23 +26,31 @@ logger = logging.getLogger(__name__)
 
 def get_base_dir() -> Path:
     """Resolve project base directory (handles PyInstaller frozen bundles)."""
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 
-def find_cloudflared() -> str | None:
-    """Locate the cloudflared executable in project directories or PATH."""
-    base_dir = get_base_dir()
-    candidates = [
-        base_dir / "tools" / "cloudflared.exe",
-        base_dir / "tools" / "cloudflared",
-        base_dir / "cloudflared.exe",
-        base_dir / "cloudflared",
-    ]
-    for p in candidates:
-        if p.is_file():
-            return str(p)
+def find_cloudflared(base_dir: Path | None = None) -> str | None:
+    """Locate the cloudflared executable in external dir, PyInstaller bundle, or PATH."""
+    resolved_base = base_dir or get_base_dir()
+    search_roots: list[Path] = [resolved_base]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and meipass:
+        meipass_path = Path(meipass)
+        if meipass_path != resolved_base:
+            search_roots.append(meipass_path)
+
+    for root in search_roots:
+        for rel in (
+            Path("tools") / "cloudflared.exe",
+            Path("tools") / "cloudflared",
+            Path("cloudflared.exe"),
+            Path("cloudflared"),
+        ):
+            candidate = str(root / rel)
+            if os.path.isfile(candidate):
+                return candidate
 
     which_bin = shutil.which("cloudflared")
     if which_bin:

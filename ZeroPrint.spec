@@ -14,6 +14,13 @@ datas = [
     (str(PROJECT_ROOT / "client" / "station"), os.path.join("client", "station")),
 ]
 
+# Embed cloudflared into the single-file bundle when present so moving ZeroPrint.exe
+# to another folder (e.g. C:\ZeroPrint\) preserves automatic mobile QR tunneling.
+for _cf_name in ("cloudflared.exe", "cloudflared"):
+    _cf_path = PROJECT_ROOT / "tools" / _cf_name
+    if _cf_path.is_file():
+        datas.append((str(_cf_path), "tools"))
+
 hiddenimports = [
     "uvicorn.logging",
     "uvicorn.loops",

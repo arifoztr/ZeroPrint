@@ -105,26 +105,10 @@ def wait_for_server(
 
 
 def find_cloudflared() -> str | None:
-    """Cloudflared çalıştırılabilir dosyasını proje dizininde veya PATH'te arar."""
-    base_dir = str(get_app_base_dir())
-    candidates = [
-        os.path.join(base_dir, "tools", "cloudflared.exe"),
-        os.path.join(base_dir, "tools", "cloudflared"),
-        os.path.join(base_dir, "cloudflared.exe"),
-        os.path.join(base_dir, "cloudflared"),
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
+    """Cloudflared çalıştırılabilir dosyasını proje dizini, gömülü paket veya PATH'te arar."""
+    from server.tunnel import find_cloudflared as _find_cloudflared
 
-    which_bin = shutil.which("cloudflared")
-    if which_bin:
-        return which_bin
-    if sys.platform == "win32":
-        which_exe = shutil.which("cloudflared.exe")
-        if which_exe:
-            return which_exe
-    return None
+    return _find_cloudflared(base_dir=get_app_base_dir())
 
 
 def extract_trycloudflare_url(log_text: str) -> str | None:
