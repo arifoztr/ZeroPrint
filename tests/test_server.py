@@ -2687,3 +2687,497 @@ def test_kiosk_update_job_settings_direct() -> None:
         assert resp_404.status_code == 404
     finally:
         reset_state()
+
+
+def test_tunnel_isolation_blocks_kiosk_and_allows_mobile() -> None:
+    """Requests carrying Cloudflare Tunnel headers cannot access kiosk routes/WS but can access mobile routes."""
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    client, state, _ = make_test_environment()
+    try:
+        tunnel_headers = {"CF-Connecting-IP": "203.0.113.42", "CF-Ray": "89abcdef-IST"}
+
+        # Blocked kiosk pages and APIs -> 403 (including bypass variants)
+        for method, path in (
+            ("GET", "/"),
+            ("GET", "/kiosk"),
+            ("GET", "/kiosk/"),
+            ("GET", "//kiosk"),
+            ("GET", "/client/kiosk/index.html"),
+            ("GET", "/client//kiosk/index.html"),
+            ("GET", "/client/KIOSK/index.html"),
+            ("GET", "/client/Kiosk/js/app.js"),
+            ("GET", "/api/jobs"),
+            ("GET", "/api/bundles"),
+            ("POST", "/api/kiosk/config"),
+            ("POST", "/api/kiosk/qr"),
+            ("GET", "/api/kiosk/QR"),
+            ("GET", "/api/kiosk/supplies"),
+            ("GET", "/api/kiosk/accounting/report"),
+        ):
+            res = client.request(method, path, headers=tunnel_headers)
+            assert res.status_code == 403, f"Expected 403 for {method} {path}"
+            assert (
+                res.json()["detail"] == "Kiosk endpoints are restricted to local LAN."
+            )
+
+        # Raw ASGI bypass checks (without httpx client-side URL normalization)
+        async def _call_asgi_raw(raw_path: str) -> int:
+            status_code = 0
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": raw_path,
+                "raw_path": raw_path.encode("ascii"),
+                "query_string": b"",
+                "headers": [
+                    (b"host", b"testserver"),
+                    (b"cf-connecting-ip", b"203.0.113.42"),
+                    (b"cf-ray", b"89abcdef-IST"),
+                ],
+                "client": ("127.0.0.1", 12345),
+                "server": ("testserver", 80),
+            }
+
+            async def receive() -> dict[str, Any]:
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message: dict[str, Any]) -> None:
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    status_code = message["status"]
+
+            await client.app(scope, receive, send)
+            return status_code
+
+        for raw_bypass in (
+            "/client/./kiosk/index.html",
+            "/client/mobile/../kiosk/index.html",
+            "/client/%6biosk/index.html",
+            "/client\\kiosk/index.html",
+            "/api/kiosk/../kiosk/qr",
+        ):
+            assert asyncio.run(_call_asgi_raw(raw_bypass)) == 403, (
+                f"Expected 403 for raw ASGI path {raw_bypass}"
+            )
+
+        # Blocked WebSocket /ws/kiosk -> 1008
+        with (
+            pytest.raises(WebSocketDisconnect) as exc_info,
+            client.websocket_connect("/ws/kiosk", headers=tunnel_headers),
+        ):
+            pass
+        assert exc_info.value.code == 1008
+        assert len(state.ws_manager.active_connections) == 0
+
+        # Allowed mobile endpoints & GET /api/kiosk/qr -> 200 (or 307 redirect)
+        res_mobile = client.get(
+            "/mobile", headers=tunnel_headers, follow_redirects=False
+        )
+        assert res_mobile.status_code == 307
+
+        res_qr = client.get("/api/kiosk/qr", headers=tunnel_headers)
+        assert res_qr.status_code == 200
+        token = res_qr.json()["token"]
+
+        pdf_bytes = create_valid_pdf_bytes(1)
+        res_preview = client.post(
+            "/api/preview",
+            headers=tunnel_headers,
+            files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+            data={"token": token},
+        )
+        assert res_preview.status_code == 200
+
+        ch = client.get("/api/challenge", headers=tunnel_headers).json()
+        nonce = solve_pow(ch["challenge"], ch["difficulty"])
+        res_upload = client.post(
+            "/api/upload",
+            headers=tunnel_headers,
+            files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+            },
+        )
+        assert res_upload.status_code == 200
+    finally:
+        reset_state()
+
+
+def test_tunnel_clients_get_distinct_quota_slots() -> None:
+    """Distinct CF-Connecting-IP clients receive separate quota slots and cannot hijack each other."""
+    client, state, _ = make_test_environment()
+    try:
+        token = state.qr_manager.current_token()
+        pdf_bytes = create_valid_pdf_bytes(1)
+        headers_a = {"CF-Connecting-IP": "198.51.100.10"}
+        headers_b = {"CF-Connecting-IP": "198.51.100.20"}
+
+        # Client A uploads 1st job -> 200
+        ch1 = client.get("/api/challenge", headers=headers_a).json()
+        res_a1 = client.post(
+            "/api/upload",
+            headers=headers_a,
+            files={"file": ("a1.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch1["challenge"],
+                "pow_nonce": solve_pow(ch1["challenge"], ch1["difficulty"]),
+            },
+        )
+        assert res_a1.status_code == 200
+        assert state.quota_manager.active_count("198.51.100.10") == 1
+
+        # Client A second concurrent upload -> 429 (max_active=1)
+        ch2 = client.get("/api/challenge", headers=headers_a).json()
+        res_a2 = client.post(
+            "/api/upload",
+            headers=headers_a,
+            files={"file": ("a2.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch2["challenge"],
+                "pow_nonce": solve_pow(ch2["challenge"], ch2["difficulty"]),
+            },
+        )
+        assert res_a2.status_code == 429
+
+        # Client B (different CF-Connecting-IP) uploads concurrently -> 200
+        ch3 = client.get("/api/challenge", headers=headers_b).json()
+        res_b1 = client.post(
+            "/api/upload",
+            headers=headers_b,
+            files={"file": ("b1.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch3["challenge"],
+                "pow_nonce": solve_pow(ch3["challenge"], ch3["difficulty"]),
+            },
+        )
+        assert res_b1.status_code == 200
+        assert state.quota_manager.active_count("198.51.100.20") == 1
+        assert state.job_clients[res_a1.json()["job_id"]] == "198.51.100.10"
+        assert state.job_clients[res_b1.json()["job_id"]] == "198.51.100.20"
+    finally:
+        reset_state()
+
+
+def test_ws_broadcasts_job_failed_not_printed_on_spooler_error() -> None:
+    """When spooler fails, WS receives 'job_failed' and never receives 'job_printed' or 'job_done'."""
+    client, state, _ = make_test_environment(spooler_fail=True)
+    try:
+        token = state.qr_manager.current_token()
+        ch = client.get("/api/challenge").json()
+        nonce = solve_pow(ch["challenge"], ch["difficulty"])
+        pdf_bytes = create_valid_pdf_bytes(1)
+
+        with client.websocket_connect("/ws/kiosk") as ws:
+            up_res = client.post(
+                "/api/upload",
+                files={"file": ("fail_ws.pdf", pdf_bytes, "application/pdf")},
+                data={
+                    "token": token,
+                    "pow_challenge": ch["challenge"],
+                    "pow_nonce": nonce,
+                },
+            )
+            assert up_res.status_code == 200
+            added_msg = ws.receive_json()
+            assert added_msg["event"] == "job_added"
+
+            job_id = up_res.json()["job_id"]
+            tag = up_res.json()["tag"]
+
+            print_res = client.post(
+                f"/api/jobs/{job_id}/print", json={"printer": "DeskJet"}
+            )
+            assert print_res.status_code == 502
+
+            fail_msg = ws.receive_json()
+            assert fail_msg == {"event": "job_failed", "tag": tag, "job_id": job_id}
+            assert state.store.get_job(job_id) is None
+    finally:
+        reset_state()
+
+
+def test_cleanup_expired_bundle_releases_quota_once_and_cleans_maps() -> None:
+    """AppState.cleanup_expired releases quota only once per expired bundle without touching other active jobs."""
+    _client, state, _ = make_test_environment()
+    try:
+        state.quota_manager = QuotaManager(max_bytes=30 * 1024 * 1024, max_active=5)
+        now = time.time()
+        client_id = "198.51.100.55"
+
+        # 3-file expired bundle sharing one quota reservation
+        bundle_jobs = []
+        for idx in range(3):
+            j = state.store.add_job(
+                f"bundle_{idx}.pdf",
+                b"%PDF-1.4 data",
+                created_at=now - 200.0,
+                bundle_id="bnd-exp-1",
+            )
+            state.job_clients[j.job_id] = client_id
+            state.job_pages[j.job_id] = 1
+            bundle_jobs.append(j)
+        state.quota_manager.check_and_reserve(client_id, 100)
+
+        # 1 active standalone job from the same client
+        active_job = state.store.add_job(
+            "active.pdf",
+            b"%PDF-1.4 active",
+            created_at=now,
+        )
+        state.job_clients[active_job.job_id] = client_id
+        state.job_pages[active_job.job_id] = 1
+        state.quota_manager.check_and_reserve(client_id, 100)
+
+        assert state.quota_manager.active_count(client_id) == 2
+
+        expired_count = state.cleanup_expired(ttl_seconds=180.0)
+        assert expired_count == 3
+        for bj in bundle_jobs:
+            assert bj.job_id not in state.job_clients
+            assert bj.job_id not in state.job_pages
+            assert bj.is_shredded
+
+        # Quota released ONCE for the 3-file bundle -> active job's slot remains (1)
+        assert state.quota_manager.active_count(client_id) == 1
+        assert active_job.job_id in state.job_clients
+    finally:
+        reset_state()
+
+
+def test_print_batch_empty_job_ids_and_custom_pricing() -> None:
+    """print-batch with job_ids=[] prints 0 jobs; custom unit prices & payment_method propagate."""
+    client, state, spooler = make_test_environment()
+    try:
+        pdf_bytes = create_valid_pdf_bytes(1)
+        j1 = state.store.add_job(
+            filename="bw_doc.pdf",
+            data=pdf_bytes,
+            file_type="pdf",
+            bw_pages=2,
+            color_pages=0,
+            total_faces=2,
+        )
+        j1.pages = 2
+        j2 = state.store.add_job(
+            filename="col_doc.pdf",
+            data=pdf_bytes,
+            file_type="pdf",
+            color=True,
+            bw_pages=0,
+            color_pages=1,
+            total_faces=1,
+        )
+        j2.pages = 1
+
+        # Empty job_ids list must NOT print the entire queue
+        res_empty = client.post(
+            "/api/kiosk/jobs/print-batch",
+            json={"job_ids": []},
+        )
+        assert res_empty.status_code == 200
+        assert res_empty.json()["printed_count"] == 0
+        assert res_empty.json()["job_ids"] == []
+        assert len(state.store.list_jobs()) == 2
+        assert len(spooler.printed_pdf_jobs) == 0
+
+        # Batch print with custom unit prices and payment_method='card'
+        res_batch = client.post(
+            "/api/kiosk/jobs/print-batch",
+            json={
+                "target": "all",
+                "unit_price_bw": 2.25,
+                "unit_price_color": 8.0,
+                "payment_method": "card",
+            },
+        )
+        assert res_batch.status_code == 200
+        assert res_batch.json()["printed_count"] == 2
+        assert len(state.store.list_jobs()) == 0
+
+        history = state.accounting.get_history(limit=10)
+        by_id = {h["job_id"]: h for h in history}
+        assert by_id[j1.job_id]["price"] == 4.5
+        assert by_id[j1.job_id]["payment_method"] == "card"
+        assert by_id[j2.job_id]["price"] == 8.0
+        assert by_id[j2.job_id]["payment_method"] == "card"
+    finally:
+        reset_state()
+
+
+def test_server_error_hardening_printers_upload_cap_and_export_sanitization() -> None:
+    """Verify 503 on spooler failure in /api/printers, 429 on 99-job store cap, and sanitized CSV filename."""
+    from unittest.mock import patch
+
+    client, state, spooler = make_test_environment()
+    try:
+        # 1. /api/printers returns 503 when spooler fails
+        with patch.object(
+            spooler, "list_printers", side_effect=RuntimeError("Spooler RPC down")
+        ):
+            res_printers = client.get("/api/printers")
+            assert res_printers.status_code == 503
+            assert "Spooler unavailable" in res_printers.json()["detail"]
+
+        # 2. /api/kiosk/accounting/export sanitizes Content-Disposition date parameter
+        res_csv = client.get('/api/kiosk/accounting/export?date=2026-11-14";evil=.exe')
+        assert res_csv.status_code == 200
+        disp = res_csv.headers["content-disposition"]
+        assert disp == 'attachment; filename="z_report_2026-11-14evilexe.csv"'
+
+        # 3. /api/preview returns 400 on render error instead of 500
+        token = state.qr_manager.current_token()
+        corrupt_pdf = b"%PDF-1.4\n%%EOF"
+        res_bad_preview = client.post(
+            "/api/preview",
+            files={"file": ("broken.pdf", corrupt_pdf, "application/pdf")},
+            data={"token": token},
+        )
+        assert res_bad_preview.status_code == 400
+
+        # 4. /api/upload returns 429 and releases quota when memory store is full (99 jobs)
+        state.store = EphemeralMemoryStore(max_capacity=1)
+        state.store.add_job("existing.pdf", create_valid_pdf_bytes(1), file_type="pdf")
+        ch = client.get("/api/challenge").json()
+        nonce = solve_pow(ch["challenge"], ch["difficulty"])
+        res_full = client.post(
+            "/api/upload",
+            files={
+                "file": ("overflow.pdf", create_valid_pdf_bytes(1), "application/pdf")
+            },
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+            },
+        )
+        assert res_full.status_code == 429
+        assert state.quota_manager.active_count("testclient") == 0
+    finally:
+        reset_state()
+
+
+def test_frontend_kiosk_closure_normalization_and_fallback_contract() -> None:
+    """Verify K5 normalizeClosurePayload unwrap/camelCase support and confirmEndOfDayClosure fallback."""
+    client, _, _ = make_test_environment()
+    try:
+        _, kiosk_bundle = _fetch_frontend_bundle(client, "kiosk")
+        assert "{ ...raw, ...raw.closure }" in kiosk_bundle
+        for key in (
+            "totalRevenue",
+            "printedJobs",
+            "cancelledJobs",
+            "totalSheets",
+            "monoSheets",
+            "colorSheets",
+            "cashTotal",
+            "cardTotal",
+            "transferTotal",
+            "closedAtIso",
+            "closureSeq",
+        ):
+            assert key in kiosk_bundle, f"Missing camelCase support for {key}"
+
+        assert "function applyClosureState(" in kiosk_bundle
+        assert "async function confirmEndOfDayClosure()" in kiosk_bundle
+        assert "data.daily_report" in kiosk_bundle
+        assert "await fetchAccountingSummary();" in kiosk_bundle
+    finally:
+        reset_state()
+
+
+def test_frontend_kiosk_print_batch_pricing_and_z_report_contract() -> None:
+    """Verify K6 printAllQueue pricing/payment payload, page_range fallback, Z-Report, clipboard, and pills."""
+    client, _, _ = make_test_environment()
+    try:
+        _, kiosk_bundle = _fetch_frontend_bundle(client, "kiosk")
+        assert "/api/kiosk/jobs/print-batch" in kiosk_bundle
+        assert "payment_method:" in kiosk_bundle
+        assert "unit_price_bw:" in kiosk_bundle
+        assert "unit_price_color:" in kiosk_bundle
+
+        assert "function countPagesInRange(" in kiosk_bundle
+        assert "countPagesInRange(job.page_range, pagesCount)" in kiosk_bundle
+
+        assert "data.payment_methods || data.payment_breakdown || {}" in kiosk_bundle
+        assert 'document.execCommand("copy")' in kiosk_bundle
+        assert "status-pill status-" in kiosk_bundle
+    finally:
+        reset_state()
+
+
+def test_frontend_kiosk_websocket_events_and_reconnect_guard_contract() -> None:
+    """Verify kiosk WS handles queue_reordered, bundle_cancelled, job_failed, and guards wsReconnectTimer."""
+    client, _, _ = make_test_environment()
+    try:
+        _, kiosk_bundle = _fetch_frontend_bundle(client, "kiosk")
+        assert "function handleWsEvent(" in kiosk_bundle
+        assert '"queue_reordered"' in kiosk_bundle
+        assert '"bundle_cancelled"' in kiosk_bundle
+        assert '"job_failed"' in kiosk_bundle
+        assert "wsReconnectTimer" in kiosk_bundle
+        assert "clearTimeout(wsReconnectTimer)" in kiosk_bundle
+        assert "setTimeout(connectWebSocket, 2500)" in kiosk_bundle
+    finally:
+        reset_state()
+
+
+def test_frontend_mobile_station_color_filter_and_page_range_contract() -> None:
+    """Verify mobile & station auto-reset bw_binarize on color mode and strictly validate page_range."""
+    client, _, _ = make_test_environment()
+    try:
+        for role in ("mobile", "station"):
+            _, bundle = _fetch_frontend_bundle(client, role)
+            assert "userSelectedImageFilter" in bundle
+            assert (
+                '!userSelectedImageFilter && selectedImageFilter === "bw_binarize"'
+                in bundle
+            )
+            assert 'selectedImageFilter = "original"' in bundle
+            assert "function validatePageRange(" in bundle
+            assert (
+                "Number(start) >= 1 && Number(end) >= 1 && Number(start) <= Number(end)"
+                in bundle
+            )
+            assert "Number(part) >= 1" in bundle
+    finally:
+        reset_state()
+
+
+def test_frontend_anti_ai_slop_no_emojis_and_no_backdrop_blur() -> None:
+    """Verify client HTML files have zero forbidden emojis and client CSS has no backdrop-filter blur."""
+    import unicodedata
+
+    client, _, _ = make_test_environment()
+    try:
+        for role in ("mobile", "kiosk", "station"):
+            res_html = client.get(f"/client/{role}/index.html")
+            assert res_html.status_code == 200
+            for ch in res_html.text:
+                cp = ord(ch)
+                assert not (
+                    (0x1F300 <= cp <= 0x1FAFF)
+                    or (0x2600 <= cp <= 0x26FF)
+                    or (0x2700 <= cp <= 0x27BF)
+                ), (
+                    f"Forbidden emoji U+{cp:04X} ({unicodedata.name(ch, '')}) in client/{role}/index.html"
+                )
+
+            res_css = client.get(f"/client/{role}/css/style.css")
+            assert res_css.status_code == 200
+            css_lower = res_css.text.lower()
+            assert "backdrop-filter" not in css_lower, (
+                f"backdrop-filter found in {role}/css/style.css"
+            )
+            assert "blur(" not in css_lower, f"blur() found in {role}/css/style.css"
+    finally:
+        reset_state()

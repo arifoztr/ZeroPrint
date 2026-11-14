@@ -18,6 +18,7 @@ uygulama penceresi olarak başlatır:
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import re
@@ -55,15 +56,15 @@ def ensure_standard_streams() -> None:
 
     if sys.stdout is None:
         try:
-            sys.stdout = open(log_path, "a", encoding="utf-8", buffering=1)
+            sys.stdout = open(log_path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         except OSError:
-            sys.stdout = open(os.devnull, "w", encoding="utf-8")
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
 
     if sys.stderr is None:
         try:
-            sys.stderr = open(log_path, "a", encoding="utf-8", buffering=1)
+            sys.stderr = open(log_path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         except OSError:
-            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
 
 
 ensure_standard_streams()
@@ -174,10 +175,10 @@ def _watch_and_update_tunnel(
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
+            with urllib.request.urlopen(req, timeout=5.0):
                 pass
             print(f"  * Kiosk QR kodu tünel adresi ile güncellendi: {found_url}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             print(f"  * Kiosk QR tünel adresi güncellenemedi: {exc}")
 
     return found_url
@@ -235,11 +236,9 @@ def start_cloudflare_tunnel(
             try:
                 proc.terminate()
                 proc.wait(timeout=2.0)
-            except Exception:
-                try:
+            except (OSError, subprocess.SubprocessError):
+                with contextlib.suppress(OSError):
                     proc.kill()
-                except Exception:
-                    pass
 
     atexit.register(_cleanup_proc)
 

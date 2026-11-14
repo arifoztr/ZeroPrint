@@ -274,6 +274,49 @@ def test_pow_unknown_challenge():
     assert pow_mgr.verify("", "nonce123") is False
 
 
+def test_qr_token_manager_rejects_empty_secret():
+    """Explicit empty secret (b'' or '') must raise ValueError."""
+    with pytest.raises(ValueError, match="must not be empty"):
+        QRTokenManager(secret=b"")
+    with pytest.raises(ValueError, match="must not be empty"):
+        QRTokenManager(secret="")  # type: ignore[arg-type]
+
+
+def test_pow_rejects_bool_nonce_and_oversized_inputs():
+    """ProofOfWork.verify rejects bool nonces and inputs > 128 chars while consuming challenge."""
+    pow_mgr = ProofOfWork(difficulty_bits=0, ttl=60.0)
+
+    ch1 = pow_mgr.generate_challenge()["challenge"]
+    assert pow_mgr.verify(ch1, True) is False  # type: ignore[arg-type]
+    assert pow_mgr.verify(ch1, "0") is False  # consumed
+
+    ch2 = pow_mgr.generate_challenge()["challenge"]
+    assert pow_mgr.verify(ch2, False) is False  # type: ignore[arg-type]
+
+    ch3 = pow_mgr.generate_challenge()["challenge"]
+    assert pow_mgr.verify(ch3, "x" * 129) is False
+    assert pow_mgr.verify(ch3, "0") is False  # consumed
+
+    assert pow_mgr.verify("a" * 129, "0") is False
+
+
+def test_pow_evicts_oldest_when_max_active_challenges_reached(monkeypatch):
+    """ProofOfWork caps active challenges at MAX_ACTIVE_CHALLENGES by evicting oldest."""
+    pow_mgr = ProofOfWork(difficulty_bits=4, ttl=120.0)
+    monkeypatch.setattr(pow_mgr, "MAX_ACTIVE_CHALLENGES", 3)
+
+    c1 = pow_mgr.generate_challenge()["challenge"]
+    c2 = pow_mgr.generate_challenge()["challenge"]
+    c3 = pow_mgr.generate_challenge()["challenge"]
+    c4 = pow_mgr.generate_challenge()["challenge"]
+
+    assert len(pow_mgr._challenges) == 3
+    assert c1 not in pow_mgr._challenges
+    assert c2 in pow_mgr._challenges
+    assert c3 in pow_mgr._challenges
+    assert c4 in pow_mgr._challenges
+
+
 # ============================================================================
 # QuotaManager Tests
 # ============================================================================
@@ -355,7 +398,7 @@ def test_quota_manager_thread_safety():
                 qm.check_and_reserve(client, 1024)
                 time.sleep(0.0001)
                 qm.release(client)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             errors.append(e)
 
     threads = [threading.Thread(target=worker) for _ in range(5)]

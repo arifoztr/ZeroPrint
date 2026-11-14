@@ -216,6 +216,41 @@ class TestAutoPilotUnit:
         assert result == {"status": "printed", "id": "job-async"}
         assert mgr.get_status()["auto_printed_count"] == 1
 
+    def test_process_job_sync_false_does_not_increment_count(self) -> None:
+        mgr = AutoPilotManager()
+        mgr.start(duration_minutes=30)
+        mgr.set_print_handler(lambda job_id, **kw: False)
+
+        result = mgr.process_job("job-fail-sync")
+        assert result is False
+        assert mgr.get_status()["auto_printed_count"] == 0
+
+    @pytest.mark.anyio
+    async def test_process_job_async_false_and_session_change_do_not_increment(
+        self,
+    ) -> None:
+        now = [1000.0]
+        mgr = AutoPilotManager(clock=lambda: now[0])
+        mgr.start(duration_minutes=30)
+
+        async def fail_async(job_id: str) -> bool:
+            return False
+
+        mgr.set_print_handler(fail_async)
+        assert await mgr.process_job("job-fail-async") is False
+        assert mgr.get_status()["auto_printed_count"] == 0
+
+        # Session restarts while async print is in flight
+        async def slow_ok(job_id: str) -> dict[str, str]:
+            now[0] += 10.0
+            mgr.start(duration_minutes=15)
+            return {"status": "printed"}
+
+        mgr.set_print_handler(slow_ok)
+        res = await mgr.process_job("job-stale-session")
+        assert res == {"status": "printed"}
+        assert mgr.get_status()["auto_printed_count"] == 0
+
     def test_select_best_printer_for_job(self) -> None:
         spooler = MockSpooler()
 

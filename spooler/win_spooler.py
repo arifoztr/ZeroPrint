@@ -128,6 +128,7 @@ PRINTER_STATUS_OUT_OF_MEMORY: int = 0x00200000
 PRINTER_STATUS_DOOR_OPEN: int = 0x00400000
 PRINTER_STATUS_SERVER_UNKNOWN: int = 0x00800000
 PRINTER_STATUS_POWER_SAVE: int = 0x01000000
+PRINTER_ATTRIBUTE_WORK_OFFLINE: int = 0x00000400
 
 PRINTER_STATUS_MESSAGES: dict[int, str] = {
     PRINTER_STATUS_PAPER_OUT: "Yazıcıda kâğıt bitti",
@@ -433,8 +434,8 @@ def infer_printer_color_support(printer: PrinterInfo | dict[str, Any] | str) -> 
             cap = win32print.DeviceCapabilities(name, "", _DC_COLORDEVICE)
             if isinstance(cap, int) and not isinstance(cap, bool) and cap in (0, 1):
                 return bool(cap)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("DeviceCapabilities failed for '%s': %s", name, exc)
 
     low = name.lower()
     if not low:
@@ -838,14 +839,14 @@ class WindowsSpooler:
         if hasattr(win32print, "GetDefaultPrinter"):
             try:
                 default_printer = win32print.GetDefaultPrinter()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed to retrieve default printer: %s", exc)
                 default_printer = None
 
         try:
             flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
             raw_printers = win32print.EnumPrinters(flags)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error("Failed to enumerate printers via win32print: %s", exc)
             return []
 
@@ -858,6 +859,7 @@ class WindowsSpooler:
         for item in raw_printers:
             name = ""
             status = 0
+            attrs = 0
 
             if isinstance(item, dict):
                 name = str(item.get("pPrinterName") or item.get("name") or "").strip()
@@ -871,6 +873,16 @@ class WindowsSpooler:
                         status = int(item["status"])
                     except (ValueError, TypeError):
                         status = 0
+                if "Attributes" in item:
+                    try:
+                        attrs = int(item["Attributes"])
+                    except (ValueError, TypeError):
+                        attrs = 0
+                elif "attributes" in item:
+                    try:
+                        attrs = int(item["attributes"])
+                    except (ValueError, TypeError):
+                        attrs = 0
             elif isinstance(item, (tuple, list)):
                 if len(item) == 2:
                     name = str(item[0]).strip()
@@ -884,6 +896,8 @@ class WindowsSpooler:
                         status = int(item[18])
                     elif len(item) == 4 and isinstance(item[3], int):
                         status = int(item[3])
+                    if len(item) > 13 and isinstance(item[13], int):
+                        attrs = int(item[13])
             elif isinstance(item, str):
                 name = item.strip()
 
@@ -891,6 +905,9 @@ class WindowsSpooler:
                 continue
 
             seen_names.add(name)
+
+            if bool(attrs & PRINTER_ATTRIBUTE_WORK_OFFLINE):
+                status |= PRINTER_STATUS_OFFLINE
 
             # If status is still 0 and item didn't supply non-zero status,
             # query live status via GetPrinter if available.
@@ -905,14 +922,31 @@ class WindowsSpooler:
                         info_dict = win32print.GetPrinter(h_printer, 2)
                         if isinstance(info_dict, dict):
                             status = int(info_dict.get("Status", 0))
-                        elif (
-                            isinstance(info_dict, (tuple, list)) and len(info_dict) > 18
-                        ):
-                            status = int(info_dict[18])
+                            if "Attributes" in info_dict:
+                                try:
+                                    attrs = int(info_dict["Attributes"])
+                                except (ValueError, TypeError):
+                                    pass
+                            elif "attributes" in info_dict:
+                                try:
+                                    attrs = int(info_dict["attributes"])
+                                except (ValueError, TypeError):
+                                    pass
+                        elif isinstance(info_dict, (tuple, list)):
+                            if len(info_dict) > 18:
+                                status = int(info_dict[18])
+                            if len(info_dict) > 13:
+                                try:
+                                    attrs = int(info_dict[13])
+                                except (ValueError, TypeError):
+                                    pass
                     finally:
                         win32print.ClosePrinter(h_printer)
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("GetPrinter failed for '%s': %s", name, exc)
+
+            if bool(attrs & PRINTER_ATTRIBUTE_WORK_OFFLINE):
+                status |= PRINTER_STATUS_OFFLINE
 
             is_def = False
             if default_printer:
@@ -986,14 +1020,14 @@ class WindowsSpooler:
                 finally:
                     try:
                         win32print.EndPagePrinter(h_printer)
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         logger.warning(
                             "EndPagePrinter error on '%s': %s", printer_name, exc
                         )
             finally:
                 try:
                     win32print.EndDocPrinter(h_printer)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     logger.warning("EndDocPrinter error on '%s': %s", printer_name, exc)
 
             try:
@@ -1021,7 +1055,7 @@ class WindowsSpooler:
                     return info[7]
             finally:
                 win32print.ClosePrinter(h_printer)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("get_printer_devmode failed for '%s': %s", printer_name, exc)
             return None
         return None
@@ -1066,7 +1100,7 @@ class WindowsSpooler:
                     copies,
                 )
             return devmode
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to apply DEVMODE on '%s': %s", printer_name, exc)
             return None
 
@@ -1139,8 +1173,8 @@ class WindowsSpooler:
             try:
                 pythoncom.CoInitialize()
                 com_initialized = True
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("CoInitialize skipped: %s", exc)
 
         try:
             doc = pymupdf.open(stream=bytes(pdf_data), filetype="pdf")
@@ -1155,7 +1189,8 @@ class WindowsSpooler:
                         if first_page.rect.width > first_page.rect.height
                         else "portrait"
                     )
-                except Exception:
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Auto orientation check failed: %s", exc)
                     resolved_orientation = "portrait"
 
             dc = win32ui.CreateDC()
@@ -1239,7 +1274,7 @@ class WindowsSpooler:
             if doc_started and dc is not None:
                 try:
                     dc.AbortDoc()
-                except Exception as abort_exc:
+                except Exception as abort_exc:  # noqa: BLE001
                     logger.warning(
                         "AbortDoc error on '%s': %s", printer_name, abort_exc
                     )
@@ -1248,13 +1283,15 @@ class WindowsSpooler:
             if dc is not None:
                 try:
                     dc.DeleteDC()
-                except Exception as del_exc:
+                except Exception as del_exc:  # noqa: BLE001
                     logger.warning("DeleteDC error on '%s': %s", printer_name, del_exc)
             if doc is not None:
                 try:
                     doc.close()
-                except Exception:
-                    pass
+                except Exception as close_exc:  # noqa: BLE001
+                    logger.debug(
+                        "doc.close() error on '%s': %s", printer_name, close_exc
+                    )
             if (
                 com_initialized
                 and pythoncom is not None
@@ -1262,5 +1299,5 @@ class WindowsSpooler:
             ):
                 try:
                     pythoncom.CoUninitialize()
-                except Exception:
-                    pass
+                except Exception as com_exc:  # noqa: BLE001
+                    logger.debug("CoUninitialize error: %s", com_exc)

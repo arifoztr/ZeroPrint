@@ -1,6 +1,7 @@
 @echo off
 @setlocal enableextensions
 @cd /d "%~dp0"
+set "EXIT_CODE=0"
 
 echo ====================================================
 echo  ZeroPrint - Bagimlilik ve Arac Kurulumu (Windows)
@@ -20,6 +21,7 @@ if not errorlevel 1 (
 
 if "%PY_CMD%"=="" (
     echo [HATA] Python bulunamadi! Lutfen Python 3.10+ yukleyin ve PATH'e ekleyin.
+    set "EXIT_CODE=1"
     goto end
 )
 
@@ -33,6 +35,7 @@ if not exist ".venv\Scripts\python.exe" (
     %PY_CMD% -m venv .venv
     if errorlevel 1 (
         echo [HATA] Sanal ortam olusturulamadi!
+        set "EXIT_CODE=1"
         goto end
     )
     echo [OK] .venv basariyla olusturuldu.
@@ -49,6 +52,7 @@ call .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 (
     echo.
     echo [HATA] Bagimlilik kurulumunda hata olustu!
+    set "EXIT_CODE=1"
     goto end
 )
 
@@ -60,4 +64,4 @@ echo ====================================================
 :end
 echo.
 if not defined NO_PAUSE pause
-exit /b 0
+exit /b %EXIT_CODE%

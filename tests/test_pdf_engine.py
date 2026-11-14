@@ -297,6 +297,153 @@ class TestPdfInspection:
         # Should pass inspection cleanly
         assert inspect_pdf(data) == 1
 
+    def test_uri_action_with_embedded_dangerous_keys_rejected(self) -> None:
+        """/URI action containing /JS, /JavaScript, or dangerous keys must be rejected."""
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=100, height=100)
+        evil_link = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Link"),
+                NameObject("/Rect"): ArrayObject(
+                    [FloatObject(10), FloatObject(10), FloatObject(50), FloatObject(50)]
+                ),
+                NameObject("/A"): DictionaryObject(
+                    {
+                        NameObject("/S"): NameObject("/URI"),
+                        NameObject("/URI"): TextStringObject("https://example.com"),
+                        NameObject("/Launch"): TextStringObject("calc.exe"),
+                    }
+                ),
+            }
+        )
+        page[NameObject("/Annots")] = ArrayObject([evil_link])
+        bio = io.BytesIO()
+        writer.write(bio)
+
+        with pytest.raises(PdfPolicyError):
+            inspect_pdf(bio.getvalue())
+
+    def test_hex_escaped_names_and_import_reset_form_rejected(self) -> None:
+        """Hex-escaped dangerous PDF names (/J#61vaScript, /#4a#53) and /ImportData /ResetForm must be rejected."""
+        base_pdf = _make_pdf(1)
+
+        for escaped_token in (
+            b"/J#61vaScript",
+            b"/#4a#53",
+            b"/L#61unch",
+            b"/ImportData",
+            b"/ResetForm",
+        ):
+            injected = base_pdf.replace(
+                b"/Catalog", b"/Catalog " + escaped_token + b" true", 1
+            )
+            with pytest.raises(PdfPolicyError):
+                inspect_pdf(injected)
+
+    def test_circular_next_action_and_deep_nesting_protection(self) -> None:
+        """Circular /Next action references do not infinite-loop; depth > 64 raises PdfPolicyError."""
+        from core.pdf_engine import _scan_action
+
+        # Circular /Next reference with benign /URI actions
+        act_a: dict[str, Any] = {"/S": "/URI", "/URI": "https://example.com"}
+        act_b: dict[str, Any] = {
+            "/S": "/URI",
+            "/URI": "https://example.org",
+            "/Next": act_a,
+        }
+        act_a["/Next"] = act_b
+        # Must terminate cleanly without RecursionError
+        _scan_action(act_a, "test-circular")
+
+        # Deeply nested chain > 64 levels
+        head: dict[str, Any] = {"/S": "/URI", "/URI": "https://example.com"}
+        cur = head
+        for _ in range(70):
+            nxt: dict[str, Any] = {"/S": "/URI", "/URI": "https://example.com"}
+            cur["/Next"] = nxt
+            cur = nxt
+        with pytest.raises(PdfPolicyError, match="nesting depth exceeded"):
+            _scan_action(head, "test-deep")
+
+    def test_acroform_xfa_aa_and_field_actions_rejected(self) -> None:
+        """/AcroForm with /XFA, /AA, field /AA, or dangerous field /A must be rejected."""
+        # 1. /AcroForm /XFA
+        w_xfa = PdfWriter()
+        w_xfa.add_blank_page(width=100, height=100)
+        w_xfa._root_object[NameObject("/AcroForm")] = DictionaryObject(
+            {NameObject("/XFA"): TextStringObject("<xdp/>")}
+        )
+        b_xfa = io.BytesIO()
+        w_xfa.write(b_xfa)
+        with pytest.raises(PdfPolicyError, match="XFA"):
+            inspect_pdf(b_xfa.getvalue())
+
+        # 2. /AcroForm /AA
+        w_aa = PdfWriter()
+        w_aa.add_blank_page(width=100, height=100)
+        w_aa._root_object[NameObject("/AcroForm")] = DictionaryObject(
+            {
+                NameObject("/AA"): DictionaryObject(
+                    {NameObject("/C"): DictionaryObject({})}
+                )
+            }
+        )
+        b_aa = io.BytesIO()
+        w_aa.write(b_aa)
+        with pytest.raises(PdfPolicyError, match="AA"):
+            inspect_pdf(b_aa.getvalue())
+
+        # 3. /AcroForm /Fields with field /AA
+        w_field_aa = PdfWriter()
+        w_field_aa.add_blank_page(width=100, height=100)
+        w_field_aa._root_object[NameObject("/AcroForm")] = DictionaryObject(
+            {
+                NameObject("/Fields"): ArrayObject(
+                    [
+                        DictionaryObject(
+                            {
+                                NameObject("/AA"): DictionaryObject(
+                                    {NameObject("/K"): DictionaryObject({})}
+                                )
+                            }
+                        )
+                    ]
+                )
+            }
+        )
+        b_field_aa = io.BytesIO()
+        w_field_aa.write(b_field_aa)
+        with pytest.raises(PdfPolicyError, match="AA"):
+            inspect_pdf(b_field_aa.getvalue())
+
+        # 4. /AcroForm /Fields with benign field /A (/URI) passes, dangerous /A (/ResetForm) rejected
+        w_ok = PdfWriter()
+        w_ok.add_blank_page(width=100, height=100)
+        w_ok._root_object[NameObject("/AcroForm")] = DictionaryObject(
+            {
+                NameObject("/Fields"): ArrayObject(
+                    [
+                        DictionaryObject(
+                            {
+                                NameObject("/A"): DictionaryObject(
+                                    {
+                                        NameObject("/S"): NameObject("/URI"),
+                                        NameObject("/URI"): TextStringObject(
+                                            "https://example.com"
+                                        ),
+                                    }
+                                )
+                            }
+                        )
+                    ]
+                )
+            }
+        )
+        b_ok = io.BytesIO()
+        w_ok.write(b_ok)
+        assert inspect_pdf(b_ok.getvalue()) == 1
+
 
 class TestParsePageRange:
     """Tests for parse_page_range: happy paths and every error condition."""

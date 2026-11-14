@@ -7,6 +7,7 @@ and clean page extraction using pypdf.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 from typing import Any, Final
@@ -24,21 +25,23 @@ PDFValidationError = PdfPolicyError
 
 
 # Compatibility shim for callers/tests using writer.add_js (deprecated/removed in pypdf 7.0.0)
-try:
+with contextlib.suppress(ImportError, AttributeError):
     from pypdf.actions import JavaScript as _PypdfJavaScript
 
     def _compat_add_js(self: PdfWriter, javascript: str) -> None:
         self.add_open_action(_PypdfJavaScript(javascript))
 
     PdfWriter.add_js = _compat_add_js  # type: ignore[assignment]
-except Exception:  # pragma: no cover
-    pass
 
 
 # Raw byte pattern for dangerous PDF name tokens terminated by standard PDF delimiters or EOF
 _DANGEROUS_RAW_PATTERN: Final[re.Pattern[bytes]] = re.compile(
-    rb"/(?:JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|SubmitForm)(?=[\s/<>\[\](){\%#]|$)",
+    rb"/(?:JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|SubmitForm|ImportData|ResetForm)(?=[\s/<>\[\](){\%#]|$)",
     re.IGNORECASE,
+)
+
+_HEX_ESCAPED_NAME_PATTERN: Final[re.Pattern[bytes]] = re.compile(
+    rb"/[A-Za-z0-9_.\-+#]*#[0-9A-Fa-f]{2}[A-Za-z0-9_.\-+#]*"
 )
 
 _DANGEROUS_ACTION_NAMES: Final[set[str]] = {
@@ -54,12 +57,28 @@ _DANGEROUS_ACTION_NAMES: Final[set[str]] = {
 }
 
 
+def _scan_hex_escaped_names(raw_bytes: bytes) -> None:
+    """Decode #XX hex escapes in PDF name tokens and reject dangerous tokens."""
+    for match in _HEX_ESCAPED_NAME_PATTERN.finditer(raw_bytes):
+        token = match.group(0)
+        decoded = re.sub(
+            rb"#([0-9A-Fa-f]{2})",
+            lambda hx: bytes([int(hx.group(1), 16)]),
+            token,
+        )
+        if _DANGEROUS_RAW_PATTERN.search(decoded):
+            matched = decoded.decode("latin1", errors="replace")
+            raise PdfPolicyError(
+                f"Dangerous hex-escaped PDF token detected in raw bytes: {matched}"
+            )
+
+
 def _resolve(obj: object) -> object:
     """Safely dereference indirect PDF objects."""
     if hasattr(obj, "get_object"):
         try:
             return obj.get_object()  # type: ignore[no-any-return]
-        except Exception:
+        except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             return obj
     return obj
 
@@ -67,34 +86,99 @@ def _resolve(obj: object) -> object:
 def _check_action_dict(action: dict, location: str) -> None:
     """Verify an action dictionary does not execute prohibited operations."""
     action_type = str(action.get("/S", ""))
-    if action_type == "/URI":
-        # /URI actions are explicitly allowed
-        return
-    if action_type in _DANGEROUS_ACTION_NAMES or any(
-        k in _DANGEROUS_ACTION_NAMES for k in action
+    if (
+        any(k in _DANGEROUS_ACTION_NAMES for k in action)
+        or "/JS" in action
+        or "/JavaScript" in action
     ):
         raise PdfPolicyError(
             f"Dangerous action detected in {location}: {action_type or 'unknown'}"
         )
-    if "/JS" in action or "/JavaScript" in action:
-        raise PdfPolicyError(f"JavaScript detected in {location}")
+    if action_type == "/URI":
+        # /URI actions are explicitly allowed
+        return
+    if action_type in _DANGEROUS_ACTION_NAMES:
+        raise PdfPolicyError(
+            f"Dangerous action detected in {location}: {action_type or 'unknown'}"
+        )
 
 
-def _scan_action(act: object, location: str) -> None:
-    """Recursively scan an action or list of actions."""
+def _scan_action(
+    act: object,
+    location: str,
+    _visited: set[int] | None = None,
+    _depth: int = 0,
+) -> None:
+    """Recursively scan an action or list of actions with cycle and depth protection."""
+    if _depth > 64:
+        raise PdfPolicyError(f"Action nesting depth exceeded in {location}")
+    if _visited is None:
+        _visited = set()
+
     act_obj = _resolve(act)
+    obj_id = id(act_obj)
+    if obj_id in _visited:
+        return
+    _visited.add(obj_id)
+
     if isinstance(act_obj, dict):
         _check_action_dict(act_obj, location)
         if "/Next" in act_obj:
             next_acts = _resolve(act_obj["/Next"])
             if isinstance(next_acts, list):
                 for sub in next_acts:
-                    _scan_action(sub, f"{location} -> /Next")
+                    _scan_action(
+                        sub,
+                        f"{location} -> /Next",
+                        _visited=_visited,
+                        _depth=_depth + 1,
+                    )
             elif isinstance(next_acts, dict):
-                _scan_action(next_acts, f"{location} -> /Next")
+                _scan_action(
+                    next_acts,
+                    f"{location} -> /Next",
+                    _visited=_visited,
+                    _depth=_depth + 1,
+                )
     elif isinstance(act_obj, list):
         for sub in act_obj:
-            _scan_action(sub, location)
+            _scan_action(sub, location, _visited=_visited, _depth=_depth + 1)
+
+
+def _scan_acroform_fields(
+    fields: object,
+    _visited: set[int] | None = None,
+    _depth: int = 0,
+) -> None:
+    """Recursively scan /AcroForm /Fields entries for /AA and /A actions."""
+    if _depth > 64:
+        raise PdfPolicyError("AcroForm field nesting depth exceeded")
+    if _visited is None:
+        _visited = set()
+
+    resolved_fields = _resolve(fields)
+    if not isinstance(resolved_fields, list):
+        return
+
+    for item in resolved_fields:
+        field_obj = _resolve(item)
+        if not isinstance(field_obj, dict):
+            continue
+        obj_id = id(field_obj)
+        if obj_id in _visited:
+            continue
+        _visited.add(obj_id)
+
+        if "/AA" in field_obj:
+            raise PdfPolicyError(
+                "Dangerous AcroForm field /AA (Additional Actions) detected"
+            )
+        if "/A" in field_obj:
+            _scan_action(field_obj["/A"], "AcroForm field action")
+        if "/Kids" in field_obj:
+            _scan_acroform_fields(
+                field_obj["/Kids"], _visited=_visited, _depth=_depth + 1
+            )
 
 
 def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
@@ -125,11 +209,12 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
     if not raw_bytes or len(raw_bytes) == 0:
         raise PdfPolicyError("PDF data is empty (0 bytes)")
 
-    # 1. Scan raw bytes for dangerous token signatures
+    # 1. Scan raw bytes for dangerous token signatures (plain and #XX hex-escaped)
     raw_match = _DANGEROUS_RAW_PATTERN.search(raw_bytes)
     if raw_match:
         matched = raw_match.group(0).decode("latin1", errors="replace")
         raise PdfPolicyError(f"Dangerous PDF token detected in raw bytes: {matched}")
+    _scan_hex_escaped_names(raw_bytes)
 
     # 2. Parse PDF structure strictly in memory
     try:
@@ -155,13 +240,11 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
         )
 
     # 5. Check embedded file attachments
-    try:
+    with contextlib.suppress(
+        AttributeError, KeyError, TypeError, ValueError, RuntimeError
+    ):
         if bool(reader.attachments):
             raise PdfPolicyError("PDF contains embedded file attachments")
-    except PdfPolicyError:
-        raise
-    except Exception:
-        pass
 
     # 6. Scan document catalog (Names, OpenAction, AA)
     root = _resolve(reader.root_object)
@@ -179,9 +262,7 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
         if "/OpenAction" in root:
             oa = _resolve(root["/OpenAction"])
             if isinstance(oa, dict):
-                _check_action_dict(oa, "document /OpenAction")
-                if "/Next" in oa:
-                    _scan_action(oa["/Next"], "document /OpenAction -> /Next")
+                _scan_action(oa, "document /OpenAction")
 
         # Catalog Additional Actions (/AA)
         if "/AA" in root:
@@ -190,6 +271,19 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
                 raise PdfPolicyError(
                     "Dangerous document catalog /AA (Additional Actions) detected"
                 )
+
+        # AcroForm (/XFA, /AA, /Fields)
+        if "/AcroForm" in root:
+            acro = _resolve(root["/AcroForm"])
+            if isinstance(acro, dict):
+                if "/XFA" in acro:
+                    raise PdfPolicyError("Dangerous /AcroForm /XFA detected")
+                if "/AA" in acro:
+                    raise PdfPolicyError(
+                        "Dangerous /AcroForm /AA (Additional Actions) detected"
+                    )
+                if "/Fields" in acro:
+                    _scan_acroform_fields(acro["/Fields"])
 
     # 7. Scan individual pages (annotations and additional actions)
     for idx, page in enumerate(reader.pages):
@@ -653,15 +747,11 @@ def apply_print_layout_in_ram(
         return bytes(out_doc.tobytes())
     finally:
         if src_doc is not None:
-            try:
+            with contextlib.suppress(Exception):
                 src_doc.close()
-            except Exception:
-                pass
         if out_doc is not None:
-            try:
+            with contextlib.suppress(Exception):
                 out_doc.close()
-            except Exception:
-                pass
 
 
 def render_pdf_preview_base64(
@@ -732,10 +822,8 @@ def render_pdf_preview_base64(
         return previews
     finally:
         if doc is not None:
-            try:
+            with contextlib.suppress(Exception):
                 doc.close()
-            except Exception:
-                pass
 
 
 def is_image_color(
@@ -784,7 +872,7 @@ def is_image_color(
                     if color_pixels >= min_color_pixels:
                         return True
             return False
-    except Exception:
+    except (OSError, ValueError, SyntaxError, EOFError, RuntimeError):
         return False
 
 
@@ -837,7 +925,7 @@ def analyze_pdf_color_pages(
                 if page_indices is not None
                 else list(range(total_doc_pages))
             )
-        except Exception:
+        except (ValueError, TypeError, RuntimeError, OSError):
             target_count = len(page_indices) if page_indices is not None else 1
             return {
                 "total_selected_pages": target_count,
@@ -865,7 +953,7 @@ def analyze_pdf_color_pages(
                         if color_pixels >= min_color_pixels:
                             break
                 page_flags.append(color_pixels >= min_color_pixels)
-            except Exception:
+            except (ValueError, TypeError, RuntimeError, OSError):
                 page_flags.append(True)
 
         color_count = sum(1 for f in page_flags if f)
@@ -876,7 +964,7 @@ def analyze_pdf_color_pages(
             "bw_pages": bw_count,
             "page_is_color": page_flags,
         }
-    except Exception:
+    except (ValueError, TypeError, RuntimeError, OSError):
         fallback_len = (
             len(page_indices)
             if page_indices is not None
@@ -890,7 +978,5 @@ def analyze_pdf_color_pages(
         }
     finally:
         if doc is not None:
-            try:
+            with contextlib.suppress(Exception):
                 doc.close()
-            except Exception:
-                pass

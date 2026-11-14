@@ -268,10 +268,14 @@ class TestOfficeConverterCore:
     @pytest.mark.parametrize(
         "malicious_xml",
         [
-            b"<?xml version='1.0'?><!DOCTYPE foo [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>"
-            b"<w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>",
-            b"<?xml version='1.0'?><!DOCTYPE lolz [<!ENTITY lol 'lol'><!ENTITY lol2 '&lol;&lol;'>]>"
-            b"<w:document><w:body><w:p><w:r><w:t>&lol2;</w:t></w:r></w:p></w:body></w:document>",
+            (
+                b"<?xml version='1.0'?><!DOCTYPE foo [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>"
+                b"<w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>"
+            ),
+            (
+                b"<?xml version='1.0'?><!DOCTYPE lolz [<!ENTITY lol 'lol'><!ENTITY lol2 '&lol;&lol;'>]>"
+                b"<w:document><w:body><w:p><w:r><w:t>&lol2;</w:t></w:r></w:p></w:body></w:document>"
+            ),
         ],
     )
     def test_xxe_and_xml_entity_bombs_rejected(self, malicious_xml: bytes) -> None:
@@ -334,6 +338,79 @@ class TestOfficeConverterCore:
         pdf_bytes = convert_office_to_pdf(pptx_payload, "pptx")
         assert pdf_bytes.startswith(b"%PDF-")
         assert inspect_pdf(pdf_bytes) == 1
+
+    def test_office_max_pages_limit_enforced(self) -> None:
+        """DOCX > 50 pages and PPTX > 50 slides must raise OfficeConversionError."""
+        over_docx = build_docx_in_ram(
+            paragraphs=[f"Sayfa {i}" for i in range(52)],
+            page_breaks_after=set(range(51)),
+        )
+        with pytest.raises(OfficeConversionError, match="maximum allowed page limit"):
+            convert_office_to_pdf(over_docx, "docx")
+
+        over_pptx = build_pptx_in_ram(slides=[[f"Slayt {i}"] for i in range(51)])
+        with pytest.raises(OfficeConversionError, match="maximum allowed page limit"):
+            convert_office_to_pdf(over_pptx, "pptx")
+
+    def test_utf16_xxe_and_external_rels_rejected(self) -> None:
+        """UTF-16 encoded XXE payloads and TargetMode='External' in .rels must raise OfficeConversionError."""
+        utf16_xxe = (
+            "<?xml version='1.0' encoding='UTF-16'?>"
+            "<!DOCTYPE foo [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>"
+            "<w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>"
+        ).encode("utf-16")
+        bad_docx = build_docx_in_ram(raw_document_xml=utf16_xxe)
+        with pytest.raises(OfficeConversionError, match="(?i)XXE|DOCTYPE|ENTITY"):
+            convert_office_to_pdf(bad_docx, "docx")
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", b"<?xml version='1.0'?><Types></Types>")
+            zf.writestr(
+                "word/document.xml",
+                b"<?xml version='1.0'?><w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>",
+            )
+            zf.writestr(
+                "word/_rels/document.xml.rels",
+                b"<?xml version='1.0'?><Relationships>"
+                b"<Relationship Id='r1' Type='http://x' Target='http://evil.example/ssrf' TargetMode='External'/>"
+                b"</Relationships>",
+            )
+        with pytest.raises(OfficeConversionError, match="External relationship"):
+            convert_office_to_pdf(buf.getvalue(), "docx")
+
+    def test_zip_actual_stream_size_checked_against_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """_inspect_zip_security measures actual decompressed stream bytes even if limit is small."""
+        import core.office_converter as oc
+
+        monkeypatch.setattr(oc, "MAX_UNCOMPRESSED_BYTES", 500)
+        large_docx = build_docx_in_ram(paragraphs=["A" * 2000])
+        with pytest.raises(OfficeConversionError, match="uncompressed size exceeds"):
+            convert_office_to_pdf(large_docx, "docx")
+
+    def test_docx_bold_val_zero_and_false_respected(self) -> None:
+        """<w:b w:val='0'/> and <w:b w:val='false'/> must not set is_bold=True."""
+        import xml.etree.ElementTree as ET
+
+        from core.office_converter import _extract_docx_paragraph
+
+        p_zero = ET.fromstring(
+            "<w:p xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+            "<w:r><w:rPr><w:b w:val='0'/></w:rPr><w:t>Normal</w:t></w:r></w:p>"
+        )
+        p_false = ET.fromstring(
+            "<w:p xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+            "<w:r><w:rPr><w:b w:val='false'/></w:rPr><w:t>Normal</w:t></w:r></w:p>"
+        )
+        p_bold = ET.fromstring(
+            "<w:p xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+            "<w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r></w:p>"
+        )
+        assert _extract_docx_paragraph(p_zero)[1] is False
+        assert _extract_docx_paragraph(p_false)[1] is False
+        assert _extract_docx_paragraph(p_bold)[1] is True
 
 
 # ============================================================================

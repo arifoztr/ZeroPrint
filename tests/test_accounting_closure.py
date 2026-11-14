@@ -422,3 +422,81 @@ class TestDailyClosureWorkflow:
         summary = client.get("/api/kiosk/accounting/summary?period=today").json()
         assert summary["revenue"] == 20.00
         assert summary["job_count"] == 2
+
+    def test_close_day_rejects_nan_inf_and_negative_amounts(self) -> None:
+        store = AccountingStore()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        for bad_val in (float("nan"), float("inf"), float("-inf"), -1.0, "not-a-num"):
+            with pytest.raises(ValueError, match="INVALID_AMOUNT"):
+                store.close_day(today_str, counted_amount=bad_val, note="test")  # type: ignore[arg-type]
+
+    def test_after_closure_jobs_counts_only_completed(self) -> None:
+        store = AccountingStore()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        store.record_transaction("pre-1", "#01", 2, 0, 2, 3.00, status="completed")
+        store.close_day(today_str, counted_amount=3.00, note="")
+
+        store.record_transaction("post-cancel", "#02", 1, 0, 1, 0.0, status="cancelled")
+        store.record_transaction("post-err", "#03", 1, 0, 1, 0.0, status="error")
+        store.record_transaction("post-ok", "#04", 1, 0, 1, 1.50, status="completed")
+
+        status = store.get_closure_status(today_str)
+        assert status["after_closure_jobs"] == 1
+
+    def test_zero_trace_filename_never_persisted(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "zerotrace_fn.db"
+        store = AccountingStore(db_path=db_file)
+        try:
+            store.record_transaction(
+                job_id="zt-1",
+                tag="#01",
+                mono_sheets=1,
+                color_sheets=0,
+                total_sheets=1,
+                price=1.50,
+                filename="super_secret_patient_record.pdf",
+            )
+            assert store._records[-1].filename is None
+            row = store._conn.execute(
+                "SELECT filename FROM job_records WHERE job_id = ?", ("zt-1",)
+            ).fetchone()
+            assert row is not None
+            assert row["filename"] is None
+        finally:
+            store.close()
+
+    def test_close_day_rollback_on_sql_failure(self) -> None:
+        store = AccountingStore()
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        store.record_transaction("rb-1", "#01", 2, 0, 2, 3.00, status="completed")
+
+        real_conn = store._conn
+
+        class FailingUpdateConn:
+            def __init__(self, inner: sqlite3.Connection) -> None:
+                self._inner = inner
+
+            def execute(self, sql: str, params: tuple = ()):
+                if "UPDATE job_records" in sql:
+                    raise sqlite3.OperationalError("simulated failure")
+                return self._inner.execute(sql, params)
+
+            def commit(self) -> None:
+                self._inner.commit()
+
+            def rollback(self) -> None:
+                self._inner.rollback()
+
+        store._conn = FailingUpdateConn(real_conn)  # type: ignore[assignment]
+        try:
+            with pytest.raises(sqlite3.OperationalError, match="simulated failure"):
+                store.close_day(today_str, counted_amount=3.00, note="")
+        finally:
+            store._conn = real_conn
+
+        # Closure insert must have been rolled back
+        assert store.is_day_locked(today_str) is False
+        assert (
+            store._conn.execute("SELECT COUNT(*) FROM daily_closures").fetchone()[0]
+            == 0
+        )

@@ -8,11 +8,74 @@ and wiping payload buffers with 0x00 bytes upon shredding or TTL expiration.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Final
+
+
+def _ctr_sha256_xor(key_bytes: bytes, nonce_bytes: bytes, data: bytes) -> bytes:
+    """Generate a counter-mode SHA-256 keystream and XOR it with `data`."""
+    out = bytearray(len(data))
+    offset = 0
+    counter = 0
+    total = len(data)
+    while offset < total:
+        block = hashlib.sha256(
+            key_bytes + nonce_bytes + counter.to_bytes(8, "big")
+        ).digest()
+        take = min(len(block), total - offset)
+        for i in range(take):
+            out[offset + i] = data[offset + i] ^ block[i]
+        offset += take
+        counter += 1
+    return bytes(out)
+
+
+def _seal_envelope(
+    key_buf: bytearray, nonce_buf: bytearray, plaintext: bytes | bytearray
+) -> bytearray:
+    """Encrypt plaintext into an authenticated envelope (AES-256-GCM or CTR+HMAC fallback)."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        aesgcm = AESGCM(bytes(key_buf))
+        return bytearray(aesgcm.encrypt(bytes(nonce_buf), bytes(plaintext), None))
+    except ImportError:
+        raw_plain = bytes(plaintext)
+        key_bytes = bytes(key_buf)
+        nonce_bytes = bytes(nonce_buf)
+        ciphertext = _ctr_sha256_xor(key_bytes, nonce_bytes, raw_plain)
+        tag = hmac.new(key_bytes, nonce_bytes + ciphertext, hashlib.sha256).digest()
+        return bytearray(ciphertext + tag)
+
+
+def _open_envelope(
+    key_buf: bytearray, nonce_buf: bytearray, ciphertext_buf: bytearray
+) -> bytearray:
+    """Decrypt an authenticated envelope back into a mutable bytearray."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        aesgcm = AESGCM(bytes(key_buf))
+        return bytearray(aesgcm.decrypt(bytes(nonce_buf), bytes(ciphertext_buf), None))
+    except ImportError:
+        raw_ct = bytes(ciphertext_buf)
+        if len(raw_ct) < 32:
+            raise ValueError("Corrupted encrypted envelope") from None
+        ct_body, tag = raw_ct[:-32], raw_ct[-32:]
+        key_bytes = bytes(key_buf)
+        nonce_bytes = bytes(nonce_buf)
+        expected_tag = hmac.new(
+            key_bytes, nonce_bytes + ct_body, hashlib.sha256
+        ).digest()
+        if not hmac.compare_digest(tag, expected_tag):
+            raise ValueError("Envelope authentication failed")
+        return bytearray(_ctr_sha256_xor(key_bytes, nonce_bytes, ct_body))
 
 
 @dataclass
@@ -39,14 +102,24 @@ class PrintJob:
     is_vip: bool = False
     order_index: int = 0
     bundle_id: str | None = None
+    _aes_key: bytearray = field(default_factory=bytearray, repr=False)
+    _aes_nonce: bytearray = field(default_factory=bytearray, repr=False)
+    _ciphertext: bytearray = field(default_factory=bytearray, repr=False)
+
+    def decrypt_payload(self) -> bytearray:
+        """Decrypt the sealed RAM envelope into a mutable bytearray."""
+        if not self._ciphertext and not self._aes_key:
+            return bytearray(self.payload)
+        return _open_envelope(self._aes_key, self._aes_nonce, self._ciphertext)
 
     def shred(self) -> None:
         """
-        Securely zeroizes the payload buffer in-place (Zeroization).
+        Securely zeroizes payload, ciphertext, key, and nonce buffers in-place (Zeroization).
         Overwrites each byte with 0x00 to prevent RAM memory forensics.
         """
-        if self.payload:
-            self.payload[:] = b"\x00" * len(self.payload)
+        for buf in (self.payload, self._ciphertext, self._aes_key, self._aes_nonce):
+            if buf:
+                buf[:] = b"\x00" * len(buf)
 
     @property
     def size(self) -> int:
@@ -55,8 +128,11 @@ class PrintJob:
 
     @property
     def is_shredded(self) -> bool:
-        """Checks if the payload has been zeroized."""
-        return len(self.payload) == 0 or all(b == 0 for b in self.payload)
+        """Checks if the payload and envelope buffers have been zeroized."""
+        return all(
+            len(buf) == 0 or all(b == 0 for b in buf)
+            for buf in (self.payload, self._ciphertext, self._aes_key, self._aes_nonce)
+        )
 
 
 class EphemeralMemoryStore:
@@ -158,6 +234,9 @@ class EphemeralMemoryStore:
 
             job_id = str(uuid.uuid4())
             payload = bytearray(data)
+            aes_key = bytearray(secrets.token_bytes(32))
+            aes_nonce = bytearray(secrets.token_bytes(12))
+            ciphertext = _seal_envelope(aes_key, aes_nonce, data)
             timestamp = created_at if created_at is not None else time.time()
             if order_index is None:
                 assigned_order = self._order_counter
@@ -187,6 +266,9 @@ class EphemeralMemoryStore:
                 is_vip=effective_is_vip,
                 order_index=assigned_order,
                 bundle_id=norm_bundle_id,
+                _aes_key=aes_key,
+                _aes_nonce=aes_nonce,
+                _ciphertext=ciphertext,
             )
             self._jobs[job_id] = job
             return job
@@ -264,6 +346,25 @@ class EphemeralMemoryStore:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
+
+            norm_orientation: str | None = None
+            if orientation is not None:
+                norm_orientation = str(orientation).strip().lower() or "auto"
+                if norm_orientation not in ("auto", "portrait", "landscape"):
+                    raise ValueError(f"Invalid orientation: {orientation}")
+
+            norm_paper_size: str | None = None
+            if paper_size is not None:
+                norm_paper_size = str(paper_size).strip().upper() or "A4"
+                if norm_paper_size not in ("A4", "A3"):
+                    raise ValueError(f"Invalid paper_size: {paper_size}")
+
+            norm_nup: int | None = None
+            if nup is not None:
+                norm_nup = int(nup)
+                if norm_nup not in (1, 2, 4):
+                    raise ValueError(f"Invalid nup value: {nup}")
+
             if copies is not None:
                 job.copies = max(1, min(99, int(copies)))
             if color is not None:
@@ -272,18 +373,18 @@ class EphemeralMemoryStore:
                 job.duplex = bool(duplex)
             if page_range is not None:
                 job.page_range = str(page_range).strip() or "all"
-            if orientation is not None:
-                job.orientation = str(orientation).strip().lower() or "auto"
-            if paper_size is not None:
-                job.paper_size = str(paper_size).strip().upper() or "A4"
-            if nup is not None:
-                job.nup = int(nup)
+            if norm_orientation is not None:
+                job.orientation = norm_orientation
+            if norm_paper_size is not None:
+                job.paper_size = norm_paper_size
+            if norm_nup is not None:
+                job.nup = norm_nup
             if color_pages is not None:
-                job.color_pages = int(color_pages)
+                job.color_pages = max(0, int(color_pages))
             if bw_pages is not None:
-                job.bw_pages = int(bw_pages)
+                job.bw_pages = max(0, int(bw_pages))
             if total_faces is not None:
-                job.total_faces = int(total_faces)
+                job.total_faces = max(0, int(total_faces))
             return job
 
     def set_job_vip(self, job_id: str, is_vip: bool = True) -> bool:
@@ -301,6 +402,9 @@ class EphemeralMemoryStore:
             job = self._jobs.get(job_id)
             if job is None:
                 return False
+            if job.bundle_id is not None:
+                updated = self.set_bundle_vip(job.bundle_id, is_vip=is_vip)
+                return bool(updated)
             if job.is_vip == is_vip:
                 return True
             job.is_vip = is_vip
@@ -367,12 +471,23 @@ class EphemeralMemoryStore:
         with self._lock:
             if not job_ids:
                 return True
-            valid_ids = [jid for jid in job_ids if jid in self._jobs]
+            seen: set[str] = set()
+            valid_ids: list[str] = []
+            for jid in job_ids:
+                if jid in self._jobs and jid not in seen:
+                    seen.add(jid)
+                    valid_ids.append(jid)
             if not valid_ids:
                 return False
-            for idx, jid in enumerate(job_ids):
-                if jid in self._jobs:
-                    self._jobs[jid].order_index = idx
+            remaining_jobs = sorted(
+                (j for jid, j in self._jobs.items() if jid not in seen),
+                key=lambda j: (j.order_index, j.created_at),
+            )
+            for idx, jid in enumerate(valid_ids):
+                self._jobs[jid].order_index = idx
+            offset = len(valid_ids)
+            for idx, job in enumerate(remaining_jobs):
+                job.order_index = offset + idx
             return True
 
     def move_job(self, job_id: str, direction: str) -> bool:
@@ -503,28 +618,48 @@ class EphemeralMemoryStore:
                     count += 1
             return count
 
-    def cleanup_expired(self, ttl_seconds: float = DEFAULT_TTL_SECONDS) -> int:
+    def pop_expired_jobs(
+        self, ttl_seconds: float = DEFAULT_TTL_SECONDS, now: float | None = None
+    ) -> list[PrintJob]:
+        """
+        Atomically shreds and removes all jobs older than the given TTL.
+
+        Args:
+            ttl_seconds: Job expiration timeout in seconds (default 180s = 3 minutes).
+            now: Optional epoch timestamp override for deterministic expiration checks.
+
+        Returns:
+            List of expired PrintJob instances that were shredded and removed.
+        """
+        current_time = now if now is not None else time.time()
+        expired_jobs: list[PrintJob] = []
+        with self._lock:
+            expired_ids = [
+                jid
+                for jid, job in self._jobs.items()
+                if (current_time - job.created_at) >= ttl_seconds
+            ]
+            for jid in expired_ids:
+                job = self._jobs.pop(jid, None)
+                if job is not None:
+                    job.shred()
+                    expired_jobs.append(job)
+        return expired_jobs
+
+    def cleanup_expired(
+        self, ttl_seconds: float = DEFAULT_TTL_SECONDS, now: float | None = None
+    ) -> int:
         """
         Shreds all jobs older than the given TTL.
 
         Args:
             ttl_seconds: Job expiration timeout in seconds (default 180s = 3 minutes).
+            now: Optional epoch timestamp override for deterministic expiration checks.
 
         Returns:
             The number of expired jobs shredded.
         """
-        now = time.time()
-        count = 0
-        with self._lock:
-            expired_ids = [
-                jid
-                for jid, job in self._jobs.items()
-                if (now - job.created_at) >= ttl_seconds
-            ]
-            for jid in expired_ids:
-                if self.shred_job(jid):
-                    count += 1
-        return count
+        return len(self.pop_expired_jobs(ttl_seconds=ttl_seconds, now=now))
 
     def clear(self) -> int:
         """Shreds and removes all jobs currently in the store."""

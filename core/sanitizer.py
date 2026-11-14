@@ -76,7 +76,7 @@ class FileSanitizer:
 
         # 3. Check for ZIP container (PK\x03\x04) -> DOCX or PPTX
         if raw_bytes.startswith(b"PK\x03\x04"):
-            if not (lower_fn.endswith(".docx") or lower_fn.endswith(".pptx")):
+            if not lower_fn.endswith((".docx", ".pptx")):
                 raise SecurityViolationError(
                     f"ZIP container only permitted for .docx and .pptx files, received: '{filename}'"
                 )

@@ -303,6 +303,8 @@ class TestSuppliesTracker(unittest.TestCase):
             self.tracker.reload_toner("")
         with self.assertRaises(ValueError):
             self.tracker.reload_toner("staples")
+        with self.assertRaises(ValueError):
+            self.tracker.reload_toner(None)  # type: ignore[arg-type]
 
     def test_massive_print_exceeding_capacity_clamps_at_zero(self) -> None:
         """Printing much more than available capacity clamps remaining amounts at 0 without going negative."""

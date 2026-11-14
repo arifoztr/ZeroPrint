@@ -9,7 +9,13 @@ from unittest.mock import MagicMock, call, patch
 from fastapi import HTTPException
 from pypdf import PdfWriter
 
-from spooler.win_spooler import PrinterInfo, WindowsSpooler, resolve_target_printer
+from spooler.win_spooler import (
+    PRINTER_ATTRIBUTE_WORK_OFFLINE,
+    PRINTER_STATUS_OFFLINE,
+    PrinterInfo,
+    WindowsSpooler,
+    resolve_target_printer,
+)
 
 
 class TestWindowsSpooler(unittest.TestCase):
@@ -98,6 +104,53 @@ class TestWindowsSpooler(unittest.TestCase):
             [call("handle_Zebra_Thermal"), call("handle_Network_Copier")],
             any_order=True,
         )
+
+    @patch("spooler.win_spooler.win32print")
+    def test_list_printers_marks_work_offline_attribute_as_offline(
+        self, mock_win32print: MagicMock
+    ) -> None:
+        """PRINTER_ATTRIBUTE_WORK_OFFLINE (0x0400) sets PRINTER_STATUS_OFFLINE, is_ready=False, is_online=False."""
+        mock_win32print.PRINTER_ENUM_LOCAL = 2
+        mock_win32print.PRINTER_ENUM_CONNECTIONS = 4
+        mock_win32print.GetDefaultPrinter.return_value = "Offline_USB"
+        mock_win32print.EnumPrinters.return_value = [
+            {
+                "pPrinterName": "Offline_USB",
+                "Status": 0,
+                "Attributes": PRINTER_ATTRIBUTE_WORK_OFFLINE,
+            },
+            (2, "desc_dict", "Offline_Via_GetPrinter_Dict", "comment"),
+            (2, "desc_tuple", "Offline_Via_GetPrinter_Tuple", "comment"),
+            {"pPrinterName": "Online_USB", "Status": 0, "Attributes": 0},
+        ]
+
+        mock_win32print.OpenPrinter.side_effect = lambda name: f"h_{name}"
+
+        def fake_get_printer(handle: str, level: int):
+            if "Offline_Via_GetPrinter_Dict" in handle:
+                return {"Status": 0, "Attributes": PRINTER_ATTRIBUTE_WORK_OFFLINE}
+            if "Offline_Via_GetPrinter_Tuple" in handle:
+                # PRINTER_INFO_2 tuple: index 13 = Attributes, index 18 = Status
+                info = [None] * 21
+                info[13] = PRINTER_ATTRIBUTE_WORK_OFFLINE
+                info[18] = 0
+                return tuple(info)
+            return {"Status": 0, "Attributes": 0}
+
+        mock_win32print.GetPrinter.side_effect = fake_get_printer
+
+        printers = self.spooler.list_printers()
+        self.assertEqual(len(printers), 4)
+
+        for offline_printer in printers[:3]:
+            self.assertFalse(offline_printer.is_ready)
+            self.assertFalse(offline_printer.is_online)
+            self.assertNotEqual(offline_printer.status & PRINTER_STATUS_OFFLINE, 0)
+
+        online_printer = printers[3]
+        self.assertTrue(online_printer.is_ready)
+        self.assertTrue(online_printer.is_online)
+        self.assertEqual(online_printer.status & PRINTER_STATUS_OFFLINE, 0)
 
     @patch("spooler.win_spooler.win32print")
     def test_list_printers_graceful_when_get_default_printer_fails(

@@ -9,6 +9,7 @@ exported as clean, macro-free multi-page PDF bytes.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import posixpath
 import re
@@ -27,10 +28,16 @@ DEFAULT_DPI: Final[float] = 150.0
 
 # Maximum uncompressed archive size in RAM to prevent ZIP bombs (64 MB)
 MAX_UNCOMPRESSED_BYTES: Final[int] = 64 * 1024 * 1024
+MAX_OFFICE_PAGES: Final[int] = 50
 
 # Dangerous XML declarations (XXE / Billion Laughs entity expansion)
 _XXE_PATTERN: Final[re.Pattern[bytes]] = re.compile(
     rb"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b",
+    re.IGNORECASE,
+)
+
+_EXTERNAL_RELS_PATTERN: Final[re.Pattern[bytes]] = re.compile(
+    rb'TargetMode\s*=\s*["\']External["\']',
     re.IGNORECASE,
 )
 
@@ -98,7 +105,7 @@ def _load_font(
     for font_name in candidates:
         try:
             return ImageFont.truetype(font_name, size=size)
-        except Exception:
+        except (OSError, ValueError):
             continue
     try:
         return ImageFont.load_default(size=size)
@@ -116,7 +123,7 @@ def _measure_text_width(
         return 0.0
     try:
         return float(draw.textlength(text, font=font))
-    except Exception:  # pragma: no cover
+    except (AttributeError, TypeError, ValueError):  # pragma: no cover
         bbox = draw.textbbox((0, 0), text, font=font)
         return float(bbox[2] - bbox[0])
 
@@ -169,24 +176,59 @@ def _wrap_text(
     return wrapped_lines if wrapped_lines else [""]
 
 
+def _normalize_xml_bytes(raw_xml: bytes) -> bytes:
+    """Normalize UTF-16 encoded XML/rels bytes to UTF-8 for pattern scanning."""
+    if raw_xml.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw_xml.decode("utf-16").encode("utf-8", errors="ignore")
+        except UnicodeDecodeError:
+            pass
+    if b"\x00" in raw_xml:
+        for enc in ("utf-16-le", "utf-16-be", "utf-16"):
+            try:
+                decoded = raw_xml.decode(enc)
+                if "<" in decoded:
+                    return decoded.encode("utf-8", errors="ignore")
+            except UnicodeDecodeError:
+                continue
+        return raw_xml.replace(b"\x00", b"")
+    return raw_xml
+
+
 def _inspect_zip_security(zf: zipfile.ZipFile) -> None:
     """
-    Scan all ZIP archive entries for decompression bombs and XXE declarations in XML files.
+    Scan all ZIP archive entries by actual decompressed stream size, XXE declarations
+    (including UTF-16), and external relationship targets.
     """
-    total_uncompressed = 0
+    actual_total_uncompressed = 0
+    chunk_size = 65536
     for info in zf.infolist():
-        total_uncompressed += max(0, info.file_size)
-        if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
-            raise OfficeConversionError(
-                f"Archive uncompressed size exceeds safety limit ({MAX_UNCOMPRESSED_BYTES} bytes)."
-            )
-
         lower_name = info.filename.lower()
-        if lower_name.endswith((".xml", ".rels")):
-            raw_xml = zf.read(info.filename)
-            if _XXE_PATTERN.search(raw_xml):
+        is_xml_or_rels = lower_name.endswith((".xml", ".rels"))
+        chunks: list[bytes] = []
+
+        with zf.open(info) as member:
+            while True:
+                chunk = member.read(chunk_size)
+                if not chunk:
+                    break
+                actual_total_uncompressed += len(chunk)
+                if actual_total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+                    raise OfficeConversionError(
+                        f"Archive uncompressed size exceeds safety limit ({MAX_UNCOMPRESSED_BYTES} bytes)."
+                    )
+                if is_xml_or_rels:
+                    chunks.append(chunk)
+
+        if is_xml_or_rels:
+            norm_xml = _normalize_xml_bytes(b"".join(chunks))
+            if _XXE_PATTERN.search(norm_xml):
                 raise OfficeConversionError(
                     f"Security violation: XML DOCTYPE/ENTITY declaration (XXE) detected in '{info.filename}'."
+                )
+            if lower_name.endswith(".rels") and _EXTERNAL_RELS_PATTERN.search(norm_xml):
+                raise OfficeConversionError(
+                    "Security violation: External relationship target detected."
                 )
 
 
@@ -246,7 +288,13 @@ def _extract_docx_paragraph(
             else:
                 parts.append("\n")
         elif ename == "b":
-            is_bold = True
+            b_val = None
+            for attr_k, attr_v in elem.attrib.items():
+                if _local_name(attr_k) == "val":
+                    b_val = attr_v.strip().lower()
+                    break
+            if b_val not in ("0", "false"):
+                is_bold = True
         elif ename == "blip":
             for attr_k, attr_v in elem.attrib.items():
                 if _local_name(attr_k) == "embed" and attr_v:
@@ -327,7 +375,7 @@ def _parse_rels_map(
         root = _safe_parse_xml(zf.read(actual_rels), source_name=actual_rels)
     except OfficeConversionError:
         raise
-    except Exception:
+    except (KeyError, zipfile.BadZipFile, OSError):
         return {}
 
     rel_map: dict[str, str] = {}
@@ -410,6 +458,10 @@ def _convert_docx_to_pdf(zf: zipfile.ZipFile) -> bytes:
 
     def start_new_page() -> None:
         nonlocal current_page, draw, cursor_y
+        if len(pages) >= MAX_OFFICE_PAGES:
+            raise OfficeConversionError(
+                f"Document exceeds maximum allowed page limit ({MAX_OFFICE_PAGES})."
+            )
         current_page = Image.new(
             "RGB", (A4_PORTRAIT_WIDTH, A4_PORTRAIT_HEIGHT), color=(255, 255, 255)
         )
@@ -457,17 +509,24 @@ def _convert_docx_to_pdf(zf: zipfile.ZipFile) -> bytes:
                 media_norm = rels_map.get(rid)
                 actual_media = member_map.get(media_norm) if media_norm else None
                 if actual_media:
-                    try:
-                        with Image.open(io.BytesIO(zf.read(actual_media))) as emb_img:
-                            emb_rgb = emb_img.convert("RGB")
-                            emb_rgb.thumbnail((usable_width, 500))
-                            img_w, img_h = emb_rgb.size
-                            if cursor_y + img_h > max_y and cursor_y > margin_top:
-                                start_new_page()
-                            current_page.paste(emb_rgb, (margin_x, cursor_y))
-                            cursor_y += img_h + 16
-                    except Exception:
-                        pass
+                    with (
+                        contextlib.suppress(
+                            OSError,
+                            ValueError,
+                            SyntaxError,
+                            EOFError,
+                            RuntimeError,
+                            zipfile.BadZipFile,
+                        ),
+                        Image.open(io.BytesIO(zf.read(actual_media))) as emb_img,
+                    ):
+                        emb_rgb = emb_img.convert("RGB")
+                        emb_rgb.thumbnail((usable_width, 500))
+                        _img_w, img_h = emb_rgb.size
+                        if cursor_y + img_h > max_y and cursor_y > margin_top:
+                            start_new_page()
+                        current_page.paste(emb_rgb, (margin_x, cursor_y))
+                        cursor_y += img_h + 16
 
             if page_break_after:
                 pending_page_break = True
@@ -616,6 +675,11 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
         )
         return _images_to_pdf_bytes([blank_slide])
 
+    if len(slide_items) > MAX_OFFICE_PAGES:
+        raise OfficeConversionError(
+            f"Document exceeds maximum allowed page limit ({MAX_OFFICE_PAGES})."
+        )
+
     title_font = _load_font(size=38, bold=True)
     body_font = _load_font(size=26, bold=False)
     table_font = _load_font(size=20, bold=False)
@@ -645,12 +709,12 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
             if "security violation" in str(exc).lower() or "xxe" in str(exc).lower():
                 raise
             paragraphs, tables, embed_rids = [], [], []
-        except Exception:
+        except (KeyError, zipfile.BadZipFile, OSError, ValueError):
             paragraphs, tables, embed_rids = [], [], []
 
         cursor_y = margin_y
 
-        try:
+        with contextlib.suppress(AttributeError, TypeError, ValueError, OSError):
             if paragraphs:
                 # Render first paragraph as slide title
                 title_lines = _wrap_text(draw, paragraphs[0], title_font, usable_w)
@@ -712,8 +776,6 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
                         )
                     cursor_y += row_h
                 cursor_y += 16
-        except Exception:
-            pass
 
         # Resolve embedded images for this slide
         slide_filename = posixpath.basename(slide_path.replace("\\", "/"))
@@ -732,17 +794,24 @@ def _convert_pptx_to_pdf(zf: zipfile.ZipFile) -> bytes:
             candidate_media.append(media_files[slide_idx])
 
         for mpath in candidate_media:
-            try:
-                with Image.open(io.BytesIO(zf.read(mpath))) as m_img:
-                    m_rgb = m_img.convert("RGB")
-                    avail_h = max(120, (A4_LANDSCAPE_HEIGHT - 90) - cursor_y)
-                    m_rgb.thumbnail((usable_w, avail_h))
-                    mw, mh = m_rgb.size
-                    if cursor_y + mh <= A4_LANDSCAPE_HEIGHT - 50:
-                        slide_img.paste(m_rgb, (margin_x, cursor_y))
-                        cursor_y += mh + 15
-            except Exception:
-                pass
+            with (
+                contextlib.suppress(
+                    OSError,
+                    ValueError,
+                    SyntaxError,
+                    EOFError,
+                    RuntimeError,
+                    zipfile.BadZipFile,
+                ),
+                Image.open(io.BytesIO(zf.read(mpath))) as m_img,
+            ):
+                m_rgb = m_img.convert("RGB")
+                avail_h = max(120, (A4_LANDSCAPE_HEIGHT - 90) - cursor_y)
+                m_rgb.thumbnail((usable_w, avail_h))
+                _mw, mh = m_rgb.size
+                if cursor_y + mh <= A4_LANDSCAPE_HEIGHT - 50:
+                    slide_img.paste(m_rgb, (margin_x, cursor_y))
+                    cursor_y += mh + 15
 
         slide_pages.append(slide_img)
 

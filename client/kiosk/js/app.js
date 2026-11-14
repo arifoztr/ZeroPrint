@@ -8,6 +8,7 @@ let qrTimerInterval = null;
 let qrExpiresAt = 0;
 let isFetchingQR = false;
 let ws = null;
+let wsReconnectTimer = null;
 let availablePrinters = [];
 let selectedPrinter = (localStorage.getItem("zeroprint_selected_printer") || "auto").toUpperCase() === "AUTO"
     ? "auto"
@@ -770,19 +771,60 @@ window.addEventListener("focus", () => {
 });
 setInterval(() => fetchQR(false), 15000);
 
-btnCopyUrl.addEventListener("click", () => {
-    navigator.clipboard.writeText(mobileUrlText.textContent);
-    showToast("Mobil yükleme adresi kopyalandı", "success");
-});
+async function copyTextToClipboard(text, successMsg) {
+    const value = String(text || "");
+    if (!value) return;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(value);
+            showToast(successMsg, "success");
+            return;
+        }
+    } catch (_) {
+        // Fallback below for HTTP LAN origins or restricted clipboard access
+    }
+    let textarea = null;
+    try {
+        textarea = document.createElement("textarea");
+        textarea.value = value;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, textarea.value.length);
+        if (document.execCommand("copy")) {
+            showToast(successMsg, "success");
+        } else {
+            showToast("Pano kopyalama başarısız", "warning");
+        }
+    } catch (_) {
+        showToast("Pano kopyalama desteklenmiyor", "warning");
+    } finally {
+        if (textarea && textarea.parentNode) {
+            textarea.parentNode.removeChild(textarea);
+        }
+    }
+}
 
-btnCopyStationUrl.addEventListener("click", () => {
-    navigator.clipboard.writeText(stationUrlLink.textContent);
-    showToast("Müşteri istasyonu adresi kopyalandı", "success");
-});
+if (btnCopyUrl) {
+    btnCopyUrl.addEventListener("click", () => {
+        copyTextToClipboard(mobileUrlText ? mobileUrlText.textContent : "", "Mobil yükleme adresi kopyalandı");
+    });
+}
 
-btnOpenStation.addEventListener("click", () => {
-    window.open(stationUrlLink.href || "/station/", "_blank");
-});
+if (btnCopyStationUrl) {
+    btnCopyStationUrl.addEventListener("click", () => {
+        copyTextToClipboard(stationUrlLink ? stationUrlLink.textContent : "", "Müşteri istasyonu adresi kopyalandı");
+    });
+}
+
+if (btnOpenStation) {
+    btnOpenStation.addEventListener("click", () => {
+        window.open(stationUrlLink.href || "/station/", "_blank");
+    });
+}
 
 // =========================================================================
 // ACTIVE SPOOLER QUEUE MANAGEMENT
@@ -798,15 +840,49 @@ async function fetchJobs() {
     }
 }
 
+function countPagesInRange(pageRange, totalDocPages) {
+    const total = Math.max(1, parseInt(totalDocPages || 1, 10) || 1);
+    if (!pageRange) return total;
+    const norm = String(pageRange).trim().toLowerCase();
+    if (!norm || norm === "all") return total;
+    if (norm === "odd") return Math.ceil(total / 2);
+    if (norm === "even") return total >= 2 ? Math.floor(total / 2) : total;
+
+    const selected = new Set();
+    const parts = norm.replace(/\s+/g, "").split(",");
+    for (const part of parts) {
+        if (!part) continue;
+        if (part.includes("-")) {
+            const bounds = part.split("-");
+            if (bounds.length !== 2) continue;
+            const start = Number(bounds[0]);
+            const end = Number(bounds[1]);
+            if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < 1 || start > end) continue;
+            const cappedEnd = Math.min(end, total);
+            for (let p = start; p <= cappedEnd; p++) {
+                selected.add(p);
+            }
+        } else {
+            const p = Number(part);
+            if (Number.isInteger(p) && p >= 1 && p <= total) {
+                selected.add(p);
+            }
+        }
+    }
+    return selected.size > 0 ? selected.size : total;
+}
+
 function calculateJobPricing(job) {
     const pagesCount = job.pages || 1;
     const copiesCount = job.copies || 1;
     const nup = parseInt(job.nup || 1, 10);
-    const rawFacesPerCopy = Math.ceil(pagesCount / nup);
-    const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2) : rawFacesPerCopy;
-
     const hasBackendBreakdown = (typeof job.color_pages === "number" || typeof job.bw_pages === "number")
         && ((job.color_pages || 0) + (job.bw_pages || 0) > 0);
+    const effectiveSelectedPages = (!hasBackendBreakdown && job.page_range && job.page_range !== "all")
+        ? countPagesInRange(job.page_range, pagesCount)
+        : pagesCount;
+    const rawFacesPerCopy = Math.ceil(effectiveSelectedPages / nup);
+    const fallbackSheetsPerCopy = job.duplex ? Math.ceil(rawFacesPerCopy / 2) : rawFacesPerCopy;
 
     let colorPages = 0;
     let bwPages = 0;
@@ -1523,7 +1599,13 @@ async function printAllQueue() {
                 "Content-Type": "application/json",
                 "X-Kiosk-Token": getKioskToken()
             },
-            body: JSON.stringify({ target: "all", printer: targetPrinter })
+            body: JSON.stringify({
+                target: "all",
+                printer: targetPrinter,
+                payment_method: getSelectedPaymentMethod() || "cash",
+                unit_price_bw: (!isNaN(priceBw) && priceBw >= 0) ? Number(priceBw) : 1.5,
+                unit_price_color: (!isNaN(priceColor) && priceColor >= 0) ? Number(priceColor) : 5.0
+            })
         });
         if (!batchRes.ok) {
             const errData = await batchRes.json().catch(() => ({}));
@@ -1534,7 +1616,13 @@ async function printAllQueue() {
         sessionPrintedCount += successCount;
         sessionWipedCount += successCount;
         updateTelemetryCounters();
-        if (successCount > 0) recordPrintedJobsToPos(jobsSnapshot);
+        if (successCount > 0) {
+            const printedIds = Array.isArray(batchData.job_ids) ? new Set(batchData.job_ids.map(String)) : null;
+            const printedJobs = printedIds
+                ? jobsSnapshot.filter(j => printedIds.has(String(j.job_id)))
+                : jobsSnapshot;
+            recordPrintedJobsToPos(printedJobs);
+        }
         await fetchJobs();
         await fetchAccountingReport();
         await fetchSupplies();
@@ -2055,13 +2143,100 @@ btnRefreshQueue.addEventListener("click", () => {
 // =========================================================================
 // WEBSOCKET REAL-TIME TELEMETRY
 // =========================================================================
+function handleWsEvent(data) {
+    if (!data || typeof data !== "object") return;
+    const eventType = data.event;
+    if (eventType === "job_added") {
+        playNotificationSound();
+        const prefix = data.bundle_id ? "Sepete yeni dosya eklendi" : "Yeni iş geldi";
+        showToast(`${prefix}: ${data.tag || ""} (${data.filename || "belge"})`, "success");
+        fetchJobs();
+        fetchAccountingReport();
+        fetchHistory();
+        fetchSupplies();
+        checkAutopilotStatus();
+    } else if (eventType === "job_printed") {
+        if (!wasRecentlyPrintedLocally(data.job_id) && (data.printer || data.routing_reason)) {
+            showToast(formatRoutingToast(data.tag || "İş", data), "success");
+        }
+        if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+            ingestRuntimeAlerts(data.alerts, true);
+        }
+        fetchJobs();
+        fetchAccountingReport();
+        fetchHistory();
+        fetchSupplies();
+        fetchPrinters();
+        checkAutopilotStatus();
+    } else if (eventType === "job_failed") {
+        showToast(`${data.tag || "İş"} yazdırılamadı`, "error");
+        fetchJobs();
+        fetchAccountingReport();
+        fetchHistory();
+        fetchSupplies();
+        fetchPrinters();
+        checkAutopilotStatus();
+    } else if (eventType === "printer_alert") {
+        const incoming = Array.isArray(data.alerts)
+            ? data.alerts
+            : (data.alert ? [data.alert] : (data.message ? [data] : []));
+        if (incoming.length > 0) {
+            ingestRuntimeAlerts(incoming, true);
+            const first = normalizeAlertItem(incoming[0]);
+            if (first) {
+                const toastType = first.severity === "critical" ? "error" : "warning";
+                const pPrefix = first.printer ? `[${first.printer}] ` : "";
+                showToast(`${pPrefix}${first.message}`, toastType);
+            }
+        }
+        fetchSupplies();
+        fetchPrinters();
+    } else if (eventType === "bundle_cancelled") {
+        showToast(`${data.tag || "Sepet"} iptal edildi`, "info");
+        fetchJobs();
+        fetchAccountingReport();
+        fetchHistory();
+        fetchSupplies();
+        checkAutopilotStatus();
+    } else if (eventType === "job_done" || eventType === "job_cancelled") {
+        fetchJobs();
+        fetchAccountingReport();
+        fetchHistory();
+        fetchSupplies();
+        checkAutopilotStatus();
+    } else if (eventType === "job_reordered" || eventType === "queue_reordered" || eventType === "job_updated" || eventType === "job_settings_updated") {
+        fetchJobs();
+        fetchAccountingReport();
+        fetchSupplies();
+    } else if (eventType === "history_cleared") {
+        fetchHistory(false);
+    } else if (eventType === "daily_closed") {
+        fetchClosureBannerStatus();
+        fetchAccountingReport(false);
+    } else if (eventType && (eventType.startsWith("autopilot_") || eventType.includes("autopilot"))) {
+        checkAutopilotStatus();
+    }
+}
+
 function connectWebSocket() {
+    if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+    }
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/ws/kiosk`;
 
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+        if (wsReconnectTimer) {
+            clearTimeout(wsReconnectTimer);
+            wsReconnectTimer = null;
+        }
         connBadge.classList.remove("offline");
         connText.textContent = "Bağlı";
         if (wsDot) wsDot.classList.remove("offline");
@@ -2071,68 +2246,7 @@ function connectWebSocket() {
     ws.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
-            if (data.event === "job_added") {
-                playNotificationSound();
-                const prefix = data.bundle_id ? "Sepete yeni dosya eklendi" : "Yeni iş geldi";
-                showToast(`${prefix}: ${data.tag || ""} (${data.filename || "belge"})`, "success");
-                fetchJobs();
-                fetchAccountingReport();
-                fetchHistory();
-                fetchSupplies();
-                checkAutopilotStatus();
-            } else if (data.event === "job_printed") {
-                if (!wasRecentlyPrintedLocally(data.job_id) && (data.printer || data.routing_reason)) {
-                    showToast(formatRoutingToast(data.tag || "İş", data), "success");
-                }
-                if (Array.isArray(data.alerts) && data.alerts.length > 0) {
-                    ingestRuntimeAlerts(data.alerts, true);
-                }
-                fetchJobs();
-                fetchAccountingReport();
-                fetchHistory();
-                fetchSupplies();
-                fetchPrinters();
-                checkAutopilotStatus();
-            } else if (data.event === "printer_alert") {
-                const incoming = Array.isArray(data.alerts)
-                    ? data.alerts
-                    : (data.alert ? [data.alert] : (data.message ? [data] : []));
-                if (incoming.length > 0) {
-                    ingestRuntimeAlerts(incoming, true);
-                    const first = normalizeAlertItem(incoming[0]);
-                    if (first) {
-                        const toastType = first.severity === "critical" ? "error" : "warning";
-                        const pPrefix = first.printer ? `[${first.printer}] ` : "";
-                        showToast(`${pPrefix}${first.message}`, toastType);
-                    }
-                }
-                fetchSupplies();
-                fetchPrinters();
-            } else if (data.event === "bundle_cancelled") {
-                showToast(`${data.tag || "Sepet"} iptal edildi`, "info");
-                fetchJobs();
-                fetchAccountingReport();
-                fetchHistory();
-                fetchSupplies();
-                checkAutopilotStatus();
-            } else if (data.event === "job_done" || data.event === "job_cancelled") {
-                fetchJobs();
-                fetchAccountingReport();
-                fetchHistory();
-                fetchSupplies();
-                checkAutopilotStatus();
-            } else if (data.event === "job_reordered" || data.event === "job_updated" || data.event === "job_settings_updated") {
-                fetchJobs();
-                fetchAccountingReport();
-                fetchSupplies();
-            } else if (data.event === "history_cleared") {
-                fetchHistory(false);
-            } else if (data.event === "daily_closed") {
-                fetchClosureBannerStatus();
-                fetchAccountingReport(false);
-            } else if (data.event && (data.event.startsWith("autopilot_") || data.event.includes("autopilot"))) {
-                checkAutopilotStatus();
-            }
+            handleWsEvent(data);
         } catch (e) {
             console.error("WS parse error:", e);
         }
@@ -2143,7 +2257,11 @@ function connectWebSocket() {
         connText.textContent = "Bağlantı Yok";
         if (wsDot) wsDot.classList.add("offline");
         if (wsStatus) wsStatus.textContent = "Yeniden Bağlanıyor...";
-        setTimeout(connectWebSocket, 3000);
+        if (wsReconnectTimer) {
+            clearTimeout(wsReconnectTimer);
+            wsReconnectTimer = null;
+        }
+        wsReconnectTimer = setTimeout(connectWebSocket, 2500);
     };
 
     ws.onerror = (err) => {
@@ -2227,8 +2345,8 @@ function renderZReportModal(data) {
     if (zStatRevenue) zStatRevenue.textContent = `₺${rev}`;
 
     if (zStatPaymentBreakdown) {
-        const pb = data.payment_breakdown || {};
-        const parts = Object.entries(pb).map(([k, v]) => `${k.toUpperCase()}: ₺${Number(v).toFixed(2)}`);
+        const pm = data.payment_methods || data.payment_breakdown || {};
+        const parts = Object.entries(pm).map(([k, v]) => `${k.toUpperCase()}: ₺${Number(v).toFixed(2)}`);
         zStatPaymentBreakdown.textContent = parts.length > 0 ? parts.join(" | ") : "Nakit: ₺" + rev;
     }
 
@@ -2491,10 +2609,12 @@ function renderSupplies(data) {
     if (modalPaperPctVal) modalPaperPctVal.textContent = `%${paper.percent ?? 0}`;
     if (modalPaperCapacity) modalPaperCapacity.textContent = `${paper.remaining ?? 0} / ${paper.capacity ?? 500} Yaprak`;
     if (modalPaperBar) modalPaperBar.style.width = `${Math.min(100, Math.max(0, paper.percent ?? 0))}%`;
-    if (modalPaperStatusBadge) {
-        modalPaperStatusBadge.textContent = paper.message || "Normal";
-        modalPaperStatusBadge.className = `tech-spec-tag status-${paper.status || 'ok'}`;
-    }
+    const applyModalSupplyBadge = (badgeEl, item) => {
+        if (!badgeEl) return;
+        badgeEl.textContent = (item && item.message) || "Normal";
+        badgeEl.className = `status-pill status-${(item && item.status) || "ok"}`;
+    };
+    applyModalSupplyBadge(modalPaperStatusBadge, paper);
 
     const modalMonoPctVal = document.getElementById("modalMonoPctVal");
     const modalMonoCapacity = document.getElementById("modalMonoCapacity");
@@ -2504,10 +2624,7 @@ function renderSupplies(data) {
     if (modalMonoPctVal) modalMonoPctVal.textContent = `%${mono.percent ?? 0}`;
     if (modalMonoCapacity) modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${mono.capacity ?? 2500} Sayfa`;
     if (modalMonoBar) modalMonoBar.style.width = `${Math.min(100, Math.max(0, mono.percent ?? 0))}%`;
-    if (modalMonoStatusBadge) {
-        modalMonoStatusBadge.textContent = mono.message || "Normal";
-        modalMonoStatusBadge.className = `tech-spec-tag status-${mono.status || 'ok'}`;
-    }
+    applyModalSupplyBadge(modalMonoStatusBadge, mono);
 
     const modalColorPctVal = document.getElementById("modalColorPctVal");
     const modalColorCapacity = document.getElementById("modalColorCapacity");
@@ -2517,10 +2634,7 @@ function renderSupplies(data) {
     if (modalColorPctVal) modalColorPctVal.textContent = `%${color.percent ?? 0}`;
     if (modalColorCapacity) modalColorCapacity.textContent = `${color.remaining ?? 0} / ${color.capacity ?? 1500} Sayfa`;
     if (modalColorBar) modalColorBar.style.width = `${Math.min(100, Math.max(0, color.percent ?? 0))}%`;
-    if (modalColorStatusBadge) {
-        modalColorStatusBadge.textContent = color.message || "Normal";
-        modalColorStatusBadge.className = `tech-spec-tag status-${color.status || 'ok'}`;
-    }
+    applyModalSupplyBadge(modalColorStatusBadge, color);
 
     // Hardware Alerts List
     const hardwareAlertsList = document.getElementById("hardwareAlertsList");
@@ -2871,23 +2985,57 @@ function formatClosureTime(value) {
 }
 
 function normalizeClosurePayload(raw, fallbackDate) {
-    const src = raw || {};
+    const src = (raw && typeof raw === "object")
+        ? (raw.closure && typeof raw.closure === "object" ? { ...raw, ...raw.closure } : raw)
+        : {};
     const summaryObj = src.summary && typeof src.summary === "object" ? src.summary : {};
-    const closureObj = src.closure && typeof src.closure === "object" ? src.closure : {};
-    const date = src.date || closureObj.date_str || closureObj.date || fallbackDate || getTodayIsoLocal();
-    const completedJobs = Number(summaryObj.completed_jobs ?? src.completed_jobs ?? src.total_jobs ?? 0);
-    const bwPages = Number(summaryObj.mono_sheets ?? src.bw_pages ?? src.mono_sheets ?? src.bw_sheets ?? 0);
-    const colorPages = Number(summaryObj.color_sheets ?? src.color_pages ?? src.color_sheets ?? 0);
-    const cancelledJobs = Number(summaryObj.cancelled_jobs ?? src.cancelled_jobs ?? 0);
-    const systemRevenue = Number(summaryObj.system_revenue ?? src.total_revenue ?? src.system_revenue ?? 0);
-    const closedAt = closureObj.closed_at_str || src.closed_at_str || src.closed_at || closureObj.closed_at || "";
-    const isClosed = Boolean(src.is_closed ?? src.closed ?? (src.closure && Object.keys(closureObj).length > 0));
-    const countedRaw = src.counted_amount ?? closureObj.counted_amount;
+    const date = src.date || src.date_str || src.dateStr || fallbackDate || getTodayIsoLocal();
+    const completedJobs = Number(
+        summaryObj.completed_jobs ?? summaryObj.printed_jobs ??
+        src.printed_jobs ?? src.printedJobs ??
+        src.completed_jobs ?? src.completedJobs ??
+        src.total_jobs ?? src.totalJobs ?? 0
+    );
+    const bwPages = Number(
+        summaryObj.mono_sheets ?? summaryObj.bw_pages ??
+        src.mono_sheets ?? src.monoSheets ??
+        src.bw_pages ?? src.bwPages ?? src.bw_sheets ?? 0
+    );
+    const colorPages = Number(
+        summaryObj.color_sheets ?? summaryObj.color_pages ??
+        src.color_sheets ?? src.colorSheets ??
+        src.color_pages ?? src.colorPages ?? 0
+    );
+    const totalSheets = Number(
+        summaryObj.total_sheets ?? src.total_sheets ?? src.totalSheets ?? (bwPages + colorPages)
+    );
+    const cancelledJobs = Number(
+        summaryObj.cancelled_jobs ?? src.cancelled_jobs ?? src.cancelledJobs ?? 0
+    );
+    const systemRevenue = Number(
+        summaryObj.system_revenue ?? summaryObj.total_revenue ??
+        src.system_revenue ?? src.systemRevenue ??
+        src.total_revenue ?? src.totalRevenue ?? 0
+    );
+    const cashTotal = Number(summaryObj.cash_total ?? src.cash_total ?? src.cashTotal ?? 0);
+    const cardTotal = Number(summaryObj.card_total ?? src.card_total ?? src.cardTotal ?? 0);
+    const transferTotal = Number(summaryObj.transfer_total ?? src.transfer_total ?? src.transferTotal ?? 0);
+    const closedAt =
+        src.closed_at_iso || src.closedAtIso ||
+        src.closed_at_str || src.closedAtStr ||
+        src.closed_at || src.closedAt || "";
+    const closureSeq = src.closure_seq ?? src.closureSeq ?? src.id ?? null;
+    const hasClosureObj = Boolean(
+        raw && typeof raw === "object" && raw.closure && typeof raw.closure === "object" && Object.keys(raw.closure).length > 0
+    );
+    const isClosed = Boolean(src.is_closed ?? src.isClosed ?? src.closed ?? hasClosureObj);
+    const countedRaw = src.counted_amount ?? src.countedAmount;
     const countedAmount = countedRaw !== undefined && countedRaw !== null ? Number(countedRaw) : null;
-    const note = String(src.note ?? closureObj.note ?? "");
-    const postClosureJobs = Number(src.after_closure_jobs ?? src.post_closure_jobs ?? 0);
+    const note = String(src.note ?? "");
+    const postClosureJobs = Number(src.after_closure_jobs ?? src.post_closure_jobs ?? src.postClosureJobs ?? 0);
     const unclosedPreviousDate =
         src.unclosed_previous_date ||
+        src.unclosedPreviousDate ||
         src.unclosed_date ||
         src.pending_closure_date ||
         null;
@@ -2895,12 +3043,21 @@ function normalizeClosurePayload(raw, fallbackDate) {
     return {
         date,
         completedJobs,
+        printedJobs: completedJobs,
         bwPages,
+        monoSheets: bwPages,
         colorPages,
+        colorSheets: colorPages,
+        totalSheets,
         cancelledJobs,
         systemRevenue: Math.round(systemRevenue * 100) / 100,
+        totalRevenue: Math.round(systemRevenue * 100) / 100,
+        cashTotal: Math.round(cashTotal * 100) / 100,
+        cardTotal: Math.round(cardTotal * 100) / 100,
+        transferTotal: Math.round(transferTotal * 100) / 100,
         isClosed,
         closedAt,
+        closureSeq,
         countedAmount,
         note,
         postClosureJobs,
@@ -3267,61 +3424,98 @@ function initClosureHandlers() {
         });
     }
 
-    if (btnSubmitConfirm) {
-        btnSubmitConfirm.addEventListener("click", async () => {
-            if (closureState.isSubmitting) return;
-            const summary = closureState.data;
-            if (!summary) return;
+    async function fetchAccountingSummary() {
+        return await fetchAccountingReport(false);
+    }
 
-            const diffState = updateClosureDiffUI();
-            if (!diffState.valid) return;
-            const note = (noteEl ? noteEl.value : "").trim();
+    function applyClosureState(data, summaryFallback = null) {
+        const base = (summaryFallback && typeof summaryFallback === "object")
+            ? summaryFallback
+            : (closureState.data || {});
+        const rawClosure = (data && data.closure && typeof data.closure === "object") ? data.closure : {};
+        const merged = {
+            ...base,
+            ...(data && typeof data === "object" ? data : {}),
+            ...rawClosure,
+            date: (data && data.date) || rawClosure.date_str || rawClosure.date || base.date,
+            is_closed: true,
+            counted_amount: rawClosure.counted_amount ?? data?.counted_amount ?? base.counted_amount ?? base.countedAmount,
+            note: rawClosure.note ?? data?.note ?? base.note ?? "",
+            closed_at: rawClosure.closed_at_str || rawClosure.closed_at || data?.closed_at || new Date().toISOString()
+        };
+        renderClosurePage(merged, merged.date);
+        if (data && data.receipt_text) {
+            const printPre = document.getElementById("zReportPrintPre");
+            if (printPre) printPre.textContent = data.receipt_text;
+        }
+        return merged;
+    }
 
-            closureState.isSubmitting = true;
-            btnSubmitConfirm.disabled = true;
-            btnSubmitConfirm.textContent = "Kapatılıyor...";
+    async function confirmEndOfDayClosure() {
+        if (closureState.isSubmitting) return;
+        const summary = closureState.data;
+        if (!summary) return;
 
-            try {
-                const res = await fetch("/api/kiosk/accounting/closure", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        date: summary.date,
-                        counted_amount: diffState.counted,
-                        note
-                    })
-                });
+        const diffState = updateClosureDiffUI();
+        if (!diffState.valid) return;
+        const note = (noteEl ? noteEl.value : "").trim();
 
-                const resData = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    throw new Error(resData.detail || resData.message || "Gün sonu kapanışı kaydedilemedi.");
-                }
+        closureState.isSubmitting = true;
+        btnSubmitConfirm.disabled = true;
+        btnSubmitConfirm.textContent = "Kapatılıyor...";
 
-                closeConfirmModal();
+        try {
+            const res = await fetch("/api/kiosk/accounting/closure", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    date: summary.date,
+                    counted_amount: diffState.counted,
+                    note
+                })
+            });
 
-                const merged = {
-                    ...summary,
-                    ...resData,
-                    date: resData.date || summary.date,
-                    is_closed: true,
-                    counted_amount: resData.counted_amount ?? diffState.counted,
-                    note: resData.note ?? note,
-                    closed_at: resData.closed_at || new Date().toISOString()
-                };
-                renderClosurePage(merged, merged.date);
-
-                await fetchClosureBannerStatus();
-                await fetchAccountingReport(false);
-
-                showToast("Gün sonu kapanışı tamamlandı.", "success");
-            } catch (err) {
-                showToast(err.message || "Kapanış işlemi başarısız oldu.", "error");
-            } finally {
-                closureState.isSubmitting = false;
-                btnSubmitConfirm.disabled = false;
-                btnSubmitConfirm.textContent = "Onayla ve kapat";
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.detail || data.message || "Gün sonu kapanışı kaydedilemedi.");
             }
-        });
+
+            closeConfirmModal();
+            applyClosureState(data, {
+                ...summary,
+                counted_amount: diffState.counted,
+                note
+            });
+
+            if (data && data.daily_report && typeof data.daily_report === "object" && !Array.isArray(data.daily_report)) {
+                cachedAccountingData = data.daily_report;
+                if (data.daily_report.total_revenue !== undefined) {
+                    posStats = {
+                        mono_pages: Number(data.daily_report.mono_sheets || 0),
+                        color_pages: Number(data.daily_report.color_sheets || 0),
+                        ciro: Number(data.daily_report.total_revenue || 0),
+                    };
+                    savePosStats();
+                    renderPosStats();
+                }
+                renderZReportModal(data.daily_report);
+            } else {
+                await fetchAccountingSummary();
+            }
+
+            await fetchClosureBannerStatus();
+            showToast("Gün sonu kapanışı tamamlandı.", "success");
+        } catch (err) {
+            showToast(err.message || "Kapanış işlemi başarısız oldu.", "error");
+        } finally {
+            closureState.isSubmitting = false;
+            btnSubmitConfirm.disabled = false;
+            btnSubmitConfirm.textContent = "Onayla ve kapat";
+        }
+    }
+
+    if (btnSubmitConfirm) {
+        btnSubmitConfirm.addEventListener("click", confirmEndOfDayClosure);
     }
 
     const btnPrintClosure = document.getElementById("btnPrintClosure");
