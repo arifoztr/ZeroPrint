@@ -118,6 +118,71 @@ _MIGRATIONS: list[tuple[int, str, str, str]] = [
         ALTER TABLE job_records DROP COLUMN history_hidden;
         """,
     ),
+    (
+        3,
+        "003_allow_multiple_daily_closures",
+        """
+        CREATE TABLE daily_closures_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date_str TEXT NOT NULL,
+            completed_jobs INTEGER,
+            cancelled_jobs INTEGER,
+            error_jobs INTEGER,
+            mono_sheets INTEGER,
+            color_sheets INTEGER,
+            system_revenue REAL,
+            counted_amount REAL,
+            difference REAL,
+            note TEXT,
+            closed_at REAL,
+            closed_at_str TEXT
+        );
+        INSERT INTO daily_closures_new (
+            id, date_str, completed_jobs, cancelled_jobs, error_jobs,
+            mono_sheets, color_sheets, system_revenue, counted_amount,
+            difference, note, closed_at, closed_at_str
+        )
+        SELECT
+            id, date_str, completed_jobs, cancelled_jobs, error_jobs,
+            mono_sheets, color_sheets, system_revenue, counted_amount,
+            difference, note, closed_at, closed_at_str
+        FROM daily_closures;
+        DROP TABLE daily_closures;
+        ALTER TABLE daily_closures_new RENAME TO daily_closures;
+        CREATE INDEX IF NOT EXISTS idx_daily_closures_date ON daily_closures(date_str);
+        """,
+        """
+        DROP INDEX IF EXISTS idx_daily_closures_date;
+        CREATE TABLE daily_closures_old (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date_str TEXT UNIQUE NOT NULL,
+            completed_jobs INTEGER,
+            cancelled_jobs INTEGER,
+            error_jobs INTEGER,
+            mono_sheets INTEGER,
+            color_sheets INTEGER,
+            system_revenue REAL,
+            counted_amount REAL,
+            difference REAL,
+            note TEXT,
+            closed_at REAL,
+            closed_at_str TEXT
+        );
+        INSERT INTO daily_closures_old (
+            id, date_str, completed_jobs, cancelled_jobs, error_jobs,
+            mono_sheets, color_sheets, system_revenue, counted_amount,
+            difference, note, closed_at, closed_at_str
+        )
+        SELECT
+            id, date_str, completed_jobs, cancelled_jobs, error_jobs,
+            mono_sheets, color_sheets, system_revenue, counted_amount,
+            difference, note, closed_at, closed_at_str
+        FROM daily_closures
+        WHERE id IN (SELECT MAX(id) FROM daily_closures GROUP BY date_str);
+        DROP TABLE daily_closures;
+        ALTER TABLE daily_closures_old RENAME TO daily_closures;
+        """,
+    ),
 ]
 
 
@@ -693,70 +758,91 @@ class AccountingStore:
             "system_revenue": round(system_revenue, 2),
         }
 
+    @staticmethod
+    def _closure_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        """Convert a `daily_closures` database row to an API-ready dictionary."""
+        mono = int(row["mono_sheets"] or 0)
+        color = int(row["color_sheets"] or 0)
+        return {
+            "id": row["id"],
+            "date_str": row["date_str"],
+            "completed_jobs": row["completed_jobs"],
+            "cancelled_jobs": row["cancelled_jobs"],
+            "error_jobs": row["error_jobs"],
+            "mono_sheets": mono,
+            "color_sheets": color,
+            "total_sheets": mono + color,
+            "system_revenue": row["system_revenue"],
+            "counted_amount": row["counted_amount"],
+            "difference": row["difference"],
+            "note": row["note"],
+            "closed_at": row["closed_at"],
+            "closed_at_str": row["closed_at_str"],
+        }
+
     def get_closure_status(self, date_str: str | None = None) -> dict[str, Any]:
         """
         Return daily closure status, summary metrics, post-closure job count,
         and the most recent unclosed previous date if any.
+        Supports multiple shift/end-of-day closures on the same date.
         """
         with self._lock:
             today_str = datetime.now().strftime("%Y-%m-%d")
             target_date = (date_str or today_str).strip()
 
-            closure_row = self._conn.execute(
-                "SELECT * FROM daily_closures WHERE date_str = ?",
+            closure_rows = self._conn.execute(
+                "SELECT * FROM daily_closures WHERE date_str = ? ORDER BY id DESC",
                 (target_date,),
-            ).fetchone()
+            ).fetchall()
+            closures_list = [self._closure_row_to_dict(r) for r in closure_rows]
+            latest_closure = closures_list[0] if closures_list else None
 
-            if closure_row is not None:
-                is_closed = True
-                mono = int(closure_row["mono_sheets"] or 0)
-                color = int(closure_row["color_sheets"] or 0)
-                closure_dict: dict[str, Any] | None = {
-                    "id": closure_row["id"],
-                    "date_str": closure_row["date_str"],
-                    "completed_jobs": closure_row["completed_jobs"],
-                    "cancelled_jobs": closure_row["cancelled_jobs"],
-                    "error_jobs": closure_row["error_jobs"],
-                    "mono_sheets": mono,
-                    "color_sheets": color,
-                    "total_sheets": mono + color,
-                    "system_revenue": closure_row["system_revenue"],
-                    "counted_amount": closure_row["counted_amount"],
-                    "difference": closure_row["difference"],
-                    "note": closure_row["note"],
-                    "closed_at": closure_row["closed_at"],
-                    "closed_at_str": closure_row["closed_at_str"],
-                }
-                summary = {
-                    "completed_jobs": closure_row["completed_jobs"],
-                    "cancelled_jobs": closure_row["cancelled_jobs"],
-                    "error_jobs": closure_row["error_jobs"],
-                    "mono_sheets": mono,
-                    "color_sheets": color,
-                    "total_sheets": mono + color,
-                    "system_revenue": closure_row["system_revenue"],
-                }
+            open_summary = self._summarize_unclosed_rows(target_date)
+            open_total_jobs = (
+                int(open_summary["completed_jobs"])
+                + int(open_summary["cancelled_jobs"])
+                + int(open_summary["error_jobs"])
+            )
+
+            if latest_closure is not None:
                 after_row = self._conn.execute(
                     """
                     SELECT COUNT(*) AS cnt
                     FROM job_records
-                    WHERE date_str = ? AND after_closure = 1 AND status = 'completed'
+                    WHERE date_str = ?
+                      AND after_closure = 1
+                      AND closure_id IS NULL
+                      AND status = 'completed'
                     """,
                     (target_date,),
                 ).fetchone()
                 after_closure_jobs = int(after_row["cnt"]) if after_row else 0
             else:
+                after_closure_jobs = 0
+
+            if latest_closure is not None and open_total_jobs == 0:
+                is_closed = True
+                closure_dict: dict[str, Any] | None = latest_closure
+                summary = {
+                    "completed_jobs": latest_closure["completed_jobs"],
+                    "cancelled_jobs": latest_closure["cancelled_jobs"],
+                    "error_jobs": latest_closure["error_jobs"],
+                    "mono_sheets": latest_closure["mono_sheets"],
+                    "color_sheets": latest_closure["color_sheets"],
+                    "total_sheets": latest_closure["total_sheets"],
+                    "system_revenue": latest_closure["system_revenue"],
+                }
+            else:
                 is_closed = False
                 closure_dict = None
-                summary = self._summarize_unclosed_rows(target_date)
-                after_closure_jobs = 0
+                summary = open_summary
 
             prev_row = self._conn.execute(
                 """
                 SELECT MAX(date_str) AS prev_date
                 FROM job_records
                 WHERE date_str < ?
-                  AND date_str NOT IN (SELECT date_str FROM daily_closures)
+                  AND closure_id IS NULL
                 """,
                 (today_str,),
             ).fetchone()
@@ -769,8 +855,12 @@ class AccountingStore:
             return {
                 "date": target_date,
                 "summary": summary,
+                "open_summary": open_summary,
                 "is_closed": is_closed,
                 "closure": closure_dict,
+                "last_closure": latest_closure,
+                "closure_count": len(closures_list),
+                "closures": closures_list,
                 "after_closure_jobs": after_closure_jobs,
                 "unclosed_previous_date": unclosed_previous_date,
             }
@@ -782,11 +872,11 @@ class AccountingStore:
         note: str = "",
     ) -> dict[str, Any]:
         """
-        Close and lock the specified date (defaults to today).
+        Close and lock currently unclosed transactions for the specified date (defaults to today).
+        Multiple closures on the same date are allowed (e.g. midday shift + end-of-day).
 
         Raises:
             ValueError("INVALID_AMOUNT"): if counted_amount is NaN, Inf, negative, or non-numeric.
-            ValueError("ALREADY_CLOSED"): if the day is already closed.
             ValueError("NOTE_REQUIRED"): if there is a cash discrepancy without a note.
         """
         try:
@@ -798,13 +888,6 @@ class AccountingStore:
 
         with self._lock:
             target_date = (date_str or datetime.now().strftime("%Y-%m-%d")).strip()
-
-            existing = self._conn.execute(
-                "SELECT 1 FROM daily_closures WHERE date_str = ?",
-                (target_date,),
-            ).fetchone()
-            if existing is not None:
-                raise ValueError("ALREADY_CLOSED")
 
             summary = self._summarize_unclosed_rows(target_date)
             system_revenue = float(summary["system_revenue"])
@@ -1112,32 +1195,13 @@ class AccountingStore:
                 SELECT *
                 FROM daily_closures
                 WHERE date_str BETWEEN ? AND ?
-                ORDER BY date_str DESC
+                ORDER BY date_str DESC, id DESC
                 """,
                 (start_str, end_str),
             ).fetchall()
-            closures: list[dict[str, Any]] = []
-            for row in closure_rows:
-                c_mono = int(row["mono_sheets"] or 0)
-                c_color = int(row["color_sheets"] or 0)
-                closures.append(
-                    {
-                        "id": row["id"],
-                        "date_str": row["date_str"],
-                        "completed_jobs": row["completed_jobs"],
-                        "cancelled_jobs": row["cancelled_jobs"],
-                        "error_jobs": row["error_jobs"],
-                        "mono_sheets": c_mono,
-                        "color_sheets": c_color,
-                        "total_sheets": c_mono + c_color,
-                        "system_revenue": row["system_revenue"],
-                        "counted_amount": row["counted_amount"],
-                        "difference": row["difference"],
-                        "note": row["note"],
-                        "closed_at": row["closed_at"],
-                        "closed_at_str": row["closed_at_str"],
-                    }
-                )
+            closures: list[dict[str, Any]] = [
+                self._closure_row_to_dict(row) for row in closure_rows
+            ]
 
         return {
             "period": norm_period,
@@ -1206,7 +1270,7 @@ class AccountingStore:
                         note, closed_at_str
                     FROM daily_closures
                     WHERE date_str BETWEEN ? AND ?
-                    ORDER BY date_str DESC
+                    ORDER BY date_str DESC, id DESC
                     """,
                     (start_str, end_str),
                 ).fetchall()

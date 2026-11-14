@@ -88,6 +88,7 @@ REQUIRED_SPEC_TOKENS: tuple[str, ...] = (
     "PIL",
     "cryptography",
     "multipart",
+    "cloudflared",
 )
 
 
@@ -175,7 +176,18 @@ def run_build(
             )
         return 1
 
+    has_cloudflared = any(
+        (root / "tools" / name).is_file() for name in ("cloudflared.exe", "cloudflared")
+    )
     print("  * Kaynak & Spec Kontrolü: BAŞARILI (Tüm modüller ve client/ hazır)")
+    print(
+        "  * Cloudflared Paketi   : "
+        + (
+            "Gömülü (tools/cloudflared)"
+            if has_cloudflared
+            else "Bulunamadı (Yerel Wi-Fi modu)"
+        )
+    )
 
     if verify_only:
         cmd_preview = " ".join(build_pyinstaller_command(root, clean=clean))

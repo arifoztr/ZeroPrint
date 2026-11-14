@@ -2439,7 +2439,17 @@ if (btnPrintZReport) {
         const text = cachedAccountingData ? cachedAccountingData.receipt_text : (zReceiptText ? zReceiptText.textContent : "");
         if (zReportPrintPre && zReportPrintTarget) {
             zReportPrintPre.textContent = text;
-            window.print();
+            const originalTitle = document.title;
+            const dateStr = (cachedAccountingData && (cachedAccountingData.date || cachedAccountingData.date_str)) || getTodayIsoLocal();
+            const nowTime = new Date().toTimeString().slice(0, 5).replace(":", "-");
+            document.title = `Gun-Sonu-Z-Raporu_${dateStr}_${nowTime}`;
+            try {
+                window.print();
+            } finally {
+                setTimeout(() => {
+                    document.title = originalTitle;
+                }, 1000);
+            }
         }
     });
 }
@@ -3061,7 +3071,10 @@ function normalizeClosurePayload(raw, fallbackDate) {
         countedAmount,
         note,
         postClosureJobs,
-        unclosedPreviousDate
+        unclosedPreviousDate,
+        openSummary: raw && typeof raw === "object" && raw.open_summary ? raw.open_summary : null,
+        closureCount: Number((raw && typeof raw === "object" ? raw.closure_count : null) ?? src.closure_count ?? 0),
+        lastClosure: (raw && typeof raw === "object" && raw.last_closure) ? raw.last_closure : (src.last_closure || null)
     };
 }
 
@@ -3203,9 +3216,26 @@ function renderClosurePage(rawData, requestedDate) {
     if (elTotalRev) elTotalRev.textContent = formatTrCurrency(summary.systemRevenue);
     if (elSystemRev) elSystemRev.textContent = formatTrCurrency(summary.systemRevenue);
 
-    if (elPostInfo && elPostCount) {
-        if (summary.isClosed && summary.postClosureJobs > 0) {
-            elPostCount.textContent = String(summary.postClosureJobs);
+    if (elPostInfo) {
+        if (!summary.isClosed && summary.closureCount > 0) {
+            const prevTime = summary.lastClosure
+                ? formatClosureTime(summary.lastClosure.closed_at_str || summary.lastClosure.closed_at)
+                : "";
+            const timeNote = prevTime ? ` (son: ${prevTime})` : "";
+            elPostInfo.innerHTML = "";
+            elPostInfo.appendChild(
+                document.createTextNode(
+                    `Bugün ${summary.closureCount} kapanış alındı${timeNote}. Bu sayım sonraki açık işlemleri kapsar.`
+                )
+            );
+            elPostInfo.hidden = false;
+        } else if (summary.isClosed && summary.postClosureJobs > 0) {
+            elPostInfo.innerHTML = "";
+            elPostInfo.appendChild(document.createTextNode("Kapanış sonrası iş: "));
+            const strongEl = document.createElement("strong");
+            strongEl.id = "closurePostClosureCount";
+            strongEl.textContent = String(summary.postClosureJobs);
+            elPostInfo.appendChild(strongEl);
             elPostInfo.hidden = false;
         } else {
             elPostInfo.hidden = true;
@@ -3218,6 +3248,7 @@ function renderClosurePage(rawData, requestedDate) {
     const closedBadgeEl = document.getElementById("closureClosedStatus");
     const btnCloseDay = document.getElementById("btnCloseDay");
     const btnPrintClosure = document.getElementById("btnPrintClosure");
+    const btnNewClosure = document.getElementById("btnNewClosure");
     const errorEl = document.getElementById("closureInlineError");
 
     if (errorEl) errorEl.hidden = true;
@@ -3237,11 +3268,12 @@ function renderClosurePage(rawData, requestedDate) {
         }
         if (closedBadgeEl) {
             const timeStr = formatClosureTime(summary.closedAt);
-            closedBadgeEl.textContent = timeStr ? `Bu gün kapatıldı (${timeStr})` : "Bu gün kapatıldı";
+            closedBadgeEl.textContent = timeStr ? `Son kapanış (${timeStr})` : "Kapanış alındı";
             closedBadgeEl.hidden = false;
         }
         if (btnCloseDay) btnCloseDay.hidden = true;
         if (btnPrintClosure) btnPrintClosure.hidden = false;
+        if (btnNewClosure) btnNewClosure.hidden = false;
 
         const diffState = updateClosureDiffUI();
         if (noteGroupEl) {
@@ -3264,6 +3296,7 @@ function renderClosurePage(rawData, requestedDate) {
         if (closedBadgeEl) closedBadgeEl.hidden = true;
         if (btnCloseDay) btnCloseDay.hidden = false;
         if (btnPrintClosure) btnPrintClosure.hidden = true;
+        if (btnNewClosure) btnNewClosure.hidden = true;
         updateClosureDiffUI();
     }
 }
@@ -3433,12 +3466,24 @@ function initClosureHandlers() {
             ? summaryFallback
             : (closureState.data || {});
         const rawClosure = (data && data.closure && typeof data.closure === "object") ? data.closure : {};
+        const prevCount = Number(base.closureCount ?? base.closure_count ?? 0);
         const merged = {
             ...base,
             ...(data && typeof data === "object" ? data : {}),
             ...rawClosure,
             date: (data && data.date) || rawClosure.date_str || rawClosure.date || base.date,
             is_closed: true,
+            open_summary: {
+                completed_jobs: 0,
+                cancelled_jobs: 0,
+                error_jobs: 0,
+                mono_sheets: 0,
+                color_sheets: 0,
+                total_sheets: 0,
+                system_revenue: 0
+            },
+            closure_count: prevCount + 1,
+            last_closure: Object.keys(rawClosure).length > 0 ? rawClosure : (base.lastClosure || null),
             counted_amount: rawClosure.counted_amount ?? data?.counted_amount ?? base.counted_amount ?? base.countedAmount,
             note: rawClosure.note ?? data?.note ?? base.note ?? "",
             closed_at: rawClosure.closed_at_str || rawClosure.closed_at || data?.closed_at || new Date().toISOString()
@@ -3518,6 +3563,37 @@ function initClosureHandlers() {
         btnSubmitConfirm.addEventListener("click", confirmEndOfDayClosure);
     }
 
+    const btnNewClosure = document.getElementById("btnNewClosure");
+    if (btnNewClosure) {
+        btnNewClosure.addEventListener("click", () => {
+            const current = closureState.data;
+            if (!current) return;
+            const emptyOpenSummary = {
+                completed_jobs: 0,
+                cancelled_jobs: 0,
+                error_jobs: 0,
+                mono_sheets: 0,
+                color_sheets: 0,
+                total_sheets: 0,
+                system_revenue: 0
+            };
+            renderClosurePage(
+                {
+                    date: current.date,
+                    is_closed: false,
+                    summary: current.openSummary || emptyOpenSummary,
+                    open_summary: current.openSummary || emptyOpenSummary,
+                    closure: null,
+                    closure_count: current.closureCount || 1,
+                    last_closure: current.lastClosure || { closed_at_str: current.closedAt }
+                },
+                current.date
+            );
+            const inp = document.getElementById("closureCountedInput");
+            if (inp) inp.focus();
+        });
+    }
+
     const btnPrintClosure = document.getElementById("btnPrintClosure");
     if (btnPrintClosure) {
         btnPrintClosure.addEventListener("click", () => {
@@ -3529,7 +3605,27 @@ function initClosureHandlers() {
             if (printPre) {
                 printPre.textContent = buildClosurePrintText(summary, countedVal, diff, summary.note);
             }
-            window.print();
+            const originalTitle = document.title;
+            const dateStr = summary.date || getTodayIsoLocal();
+            let timeStr = "";
+            if (summary.closedAt) {
+                const rawTime = String(summary.closedAt);
+                const match = rawTime.match(/(\d{1,2})[:.](\d{2})/);
+                if (match) {
+                    timeStr = `_${match[1].padStart(2, "0")}-${match[2]}`;
+                }
+            }
+            if (!timeStr) {
+                timeStr = `_${new Date().toTimeString().slice(0, 5).replace(":", "-")}`;
+            }
+            document.title = `Gun-Sonu-Kapanis-Ozeti_${dateStr}${timeStr}`;
+            try {
+                window.print();
+            } finally {
+                setTimeout(() => {
+                    document.title = originalTitle;
+                }, 1000);
+            }
         });
     }
     if (window.location.hash === "#closure") {
@@ -3831,9 +3927,14 @@ function renderReportsClosures(closuresList) {
         const hasDiff = Math.abs(diff) >= 0.005;
         const diffText = hasDiff ? formatTrSignedCurrency(diff) : formatTrCurrency(0);
 
+        const timeStr = formatClosureTime(item.closed_at_str || item.closed_at || "");
+        const dateLabel = dateStr
+            ? (timeStr ? `${formatTrDayWeekday(dateStr)} · ${timeStr}` : formatTrDayWeekday(dateStr))
+            : "--";
+
         return `
             <tr data-closure-idx="${idx}" tabindex="0" class="${hasDiff ? "is-diff-row" : ""}">
-                <td>${escapeHtml(dateStr ? formatTrDayWeekday(dateStr) : "--")}</td>
+                <td>${escapeHtml(dateLabel)}</td>
                 <td class="num-col">${escapeHtml(formatTrCurrency(systemRev))}</td>
                 <td class="num-col">${escapeHtml(completed.toLocaleString("tr-TR"))}</td>
                 <td class="num-col diff-col">${escapeHtml(diffText)}</td>

@@ -198,11 +198,12 @@ class TestCancelledAndErrorRecording:
 class TestDailyClosureWorkflow:
     """Verify end-of-day closure, locking, discrepancy note, and previous unclosed day."""
 
-    def test_close_day_note_required_and_double_close_blocked(self) -> None:
+    def test_close_day_note_required_and_multiple_closures_allowed(self) -> None:
         client, state, _ = make_test_environment()
         state.accounting.reset_daily_ledger()
         today_str = datetime.now().strftime("%Y-%m-%d")
 
+        # Shift 1 (e.g. 13:15 midday closure)
         state.accounting.record_transaction(
             job_id="c-1",
             tag="#01",
@@ -237,31 +238,78 @@ class TestDailyClosureWorkflow:
         assert "GÜN SONU KAPANIŞ FİŞİ" in data["receipt_text"]
         assert state.accounting.is_day_locked(today_str) is True
 
-        # Second closure on same day -> 409
-        res_dup = client.post(
-            "/api/kiosk/accounting/closure",
-            json={"date": today_str, "counted_amount": 8.00, "note": "tekrar"},
+        # Shift 2 (e.g. 20:00 evening closure on the same day after new jobs)
+        state.accounting.record_transaction(
+            job_id="c-2",
+            tag="#02",
+            mono_sheets=0,
+            color_sheets=2,
+            total_sheets=2,
+            price=25.00,
+            status="completed",
         )
-        assert res_dup.status_code == 409
+        status_before_second = client.get(
+            f"/api/kiosk/accounting/closure/status?date={today_str}"
+        ).json()
+        assert status_before_second["is_closed"] is False
+        assert status_before_second["closure_count"] == 1
+        assert status_before_second["summary"]["completed_jobs"] == 1
+        assert status_before_second["summary"]["system_revenue"] == 25.00
 
-    def test_after_closure_job_marking(self) -> None:
+        res_second = client.post(
+            "/api/kiosk/accounting/closure",
+            json={"date": today_str, "counted_amount": 25.00, "note": ""},
+        )
+        assert res_second.status_code == 200
+        data2 = res_second.json()
+        assert data2["closure"]["system_revenue"] == 25.00
+        assert data2["closure"]["completed_jobs"] == 1
+        assert data2["closure"]["difference"] == 0.0
+
+        # Closing again with 0 new jobs (e.g. quiet evening) also succeeds
+        res_third = client.post(
+            "/api/kiosk/accounting/closure",
+            json={"date": today_str, "counted_amount": 0.0, "note": ""},
+        )
+        assert res_third.status_code == 200
+        assert res_third.json()["closure"]["system_revenue"] == 0.0
+
+        summary = client.get("/api/kiosk/accounting/summary?period=today").json()
+        assert summary["revenue"] == 35.00
+        assert len(summary["closures"]) == 3
+
+    def test_after_closure_job_marking_reopens_shift_until_next_closure(self) -> None:
         store = AccountingStore()
         today_str = datetime.now().strftime("%Y-%m-%d")
 
         store.record_transaction("pre-1", "#01", 2, 0, 2, 5.00, status="completed")
         store.close_day(today_str, counted_amount=5.00, note="")
 
-        # Record a job after closure
+        status_immediately = store.get_closure_status(today_str)
+        assert status_immediately["is_closed"] is True
+        assert status_immediately["closure_count"] == 1
+        assert status_immediately["after_closure_jobs"] == 0
+
+        # Record a job after first closure -> day opens for the next closure
         after_rec = store.record_transaction(
             "post-1", "#02", 1, 0, 1, 2.00, status="completed"
         )
         assert after_rec["after_closure"] is True
 
         status = store.get_closure_status(today_str)
-        assert status["is_closed"] is True
+        assert status["is_closed"] is False
+        assert status["closure_count"] == 1
         assert status["after_closure_jobs"] == 1
         assert status["summary"]["completed_jobs"] == 1
-        assert status["summary"]["system_revenue"] == 5.00
+        assert status["summary"]["system_revenue"] == 2.00
+
+        # Second closure closes post-1 and resets after_closure_jobs to 0
+        second = store.close_day(today_str, counted_amount=2.00, note="")
+        assert second["closure"]["system_revenue"] == 2.00
+        status_after_second = store.get_closure_status(today_str)
+        assert status_after_second["is_closed"] is True
+        assert status_after_second["closure_count"] == 2
+        assert status_after_second["after_closure_jobs"] == 0
 
     def test_unclosed_previous_date_detection(self) -> None:
         store = AccountingStore()
@@ -500,3 +548,53 @@ class TestDailyClosureWorkflow:
             store._conn.execute("SELECT COUNT(*) FROM daily_closures").fetchone()[0]
             == 0
         )
+
+    def test_migration_v3_lifts_unique_constraint_on_existing_db(
+        self, tmp_path: Path
+    ) -> None:
+        db_file = tmp_path / "legacy_unique_closure.db"
+        conn = sqlite3.connect(db_file)
+        conn.executescript(
+            """
+            CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at REAL NOT NULL,
+                down_sql TEXT NOT NULL
+            );
+            CREATE TABLE job_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT, tag TEXT, filename TEXT, pages INTEGER,
+                mono_sheets INTEGER, color_sheets INTEGER, total_sheets INTEGER,
+                duplex INTEGER, copies INTEGER, price REAL, payment_method TEXT,
+                status TEXT NOT NULL DEFAULT 'completed',
+                timestamp REAL, date_str TEXT, time_str TEXT, hour INTEGER,
+                after_closure INTEGER NOT NULL DEFAULT 0, closure_id INTEGER,
+                history_hidden INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE daily_closures (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date_str TEXT UNIQUE NOT NULL,
+                completed_jobs INTEGER, cancelled_jobs INTEGER, error_jobs INTEGER,
+                mono_sheets INTEGER, color_sheets INTEGER,
+                system_revenue REAL, counted_amount REAL, difference REAL,
+                note TEXT, closed_at REAL, closed_at_str TEXT
+            );
+            INSERT INTO schema_migrations (version, name, applied_at, down_sql)
+            VALUES (1, '001', 1.0, ''), (2, '002', 2.0, '');
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        store = AccountingStore(db_path=db_file)
+        try:
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            store.record_transaction("m-1", "#01", 2, 0, 2, 4.00, status="completed")
+            store.close_day(today_str, counted_amount=4.00)
+            store.record_transaction("m-2", "#02", 3, 0, 3, 6.00, status="completed")
+            second = store.close_day(today_str, counted_amount=6.00)
+            assert second["closure"]["system_revenue"] == 6.00
+            assert store.get_closure_status(today_str)["closure_count"] == 2
+        finally:
+            store.close()

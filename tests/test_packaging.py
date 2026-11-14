@@ -187,3 +187,39 @@ def test_build_exe_detects_missing_files_in_incomplete_root(tmp_path: Path) -> N
     # Also test graceful exit code 2 when PyInstaller is not installed during non-verify build
     with patch("scripts.build_exe.is_pyinstaller_installed", return_value=False):
         assert run_build(verify_only=False, project_root=PROJECT_ROOT) == 2
+
+
+def test_find_cloudflared_uses_bundled_meipass_when_moved(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """When ZeroPrint.exe is moved without external tools/, find_cloudflared resolves sys._MEIPASS/tools/."""
+    import server.tunnel
+
+    moved_dir = tmp_path / "C_ZeroPrint"
+    moved_dir.mkdir(parents=True, exist_ok=True)
+    moved_exe = moved_dir / "ZeroPrint.exe"
+    moved_exe.write_bytes(b"MZ")
+
+    meipass_dir = tmp_path / "_MEI_BUNDLED"
+    meipass_tools = meipass_dir / "tools"
+    meipass_tools.mkdir(parents=True, exist_ok=True)
+    bundled_cf = meipass_tools / "cloudflared.exe"
+    bundled_cf.write_bytes(b"MZ-BUNDLED")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(moved_exe))
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass_dir), raising=False)
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+
+    assert server.tunnel.get_base_dir() == moved_dir.resolve()
+    assert Path(server.tunnel.find_cloudflared()).resolve() == bundled_cf.resolve()
+    assert Path(kiosk_desktop.find_cloudflared()).resolve() == bundled_cf.resolve()
+
+    # External tools/cloudflared.exe next to ZeroPrint.exe overrides the bundled copy.
+    external_tools = moved_dir / "tools"
+    external_tools.mkdir(parents=True, exist_ok=True)
+    external_cf = external_tools / "cloudflared.exe"
+    external_cf.write_bytes(b"MZ-EXTERNAL")
+
+    assert Path(server.tunnel.find_cloudflared()).resolve() == external_cf.resolve()
+    assert Path(kiosk_desktop.find_cloudflared()).resolve() == external_cf.resolve()
