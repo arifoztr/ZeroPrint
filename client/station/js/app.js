@@ -743,6 +743,9 @@ async function fetchQR(forceRetryOnSameToken = false) {
         if (!res.ok) throw new Error("QR alınamadı");
         const prevToken = currentToken;
         const data = await res.json();
+        if (data.station_theme) {
+            applyStationTheme(data.station_theme);
+        }
         currentToken = data.token;
         qrStepTotal = 45;
         qrTimeRemaining = Math.max(1, Number(data.seconds_remaining) || 45);
@@ -1530,9 +1533,109 @@ btnSubmit.addEventListener("click", async () => {
     }
 });
 
+// Tema Altyapısı (Kasa Paneli Senkronizasyonu)
+const STATION_THEME_CACHE_KEY = "zeroprint_station_theme_cache";
+const stationThemeMediaQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+let currentStationThemeMode = "system";
+let kioskThemeWs = null;
+let kioskThemeWsReconnectTimer = null;
+
+function resolveStationTheme(mode) {
+    if (mode === "light" || mode === "dark") return mode;
+    return stationThemeMediaQuery && stationThemeMediaQuery.matches ? "dark" : "light";
+}
+
+function applyStationTheme(mode) {
+    const normalized = (mode === "light" || mode === "dark" || mode === "system") ? mode : "system";
+    currentStationThemeMode = normalized;
+    try {
+        localStorage.setItem(STATION_THEME_CACHE_KEY, normalized);
+    } catch (e) {}
+    const resolved = resolveStationTheme(normalized);
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.style.colorScheme = resolved;
+}
+
+if (stationThemeMediaQuery) {
+    const handleSystemThemeChange = () => {
+        if (currentStationThemeMode === "system") {
+            const resolved = resolveStationTheme("system");
+            document.documentElement.setAttribute("data-theme", resolved);
+            document.documentElement.style.colorScheme = resolved;
+        }
+    };
+    if (typeof stationThemeMediaQuery.addEventListener === "function") {
+        stationThemeMediaQuery.addEventListener("change", handleSystemThemeChange);
+    } else if (typeof stationThemeMediaQuery.addListener === "function") {
+        stationThemeMediaQuery.addListener(handleSystemThemeChange);
+    }
+}
+
+async function fetchInitialStationTheme() {
+    try {
+        const res = await fetch("/api/kiosk/config", { cache: "no-store" });
+        if (!res.ok) return;
+        const cfg = await res.json();
+        if (cfg && cfg.station_theme) {
+            applyStationTheme(cfg.station_theme);
+        }
+    } catch (err) {
+        // Ağ hatası olursa cache'teki tema korunur
+    }
+}
+
+function connectKioskThemeSocket() {
+    if (kioskThemeWs && (kioskThemeWs.readyState === WebSocket.OPEN || kioskThemeWs.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${window.location.host}/ws/station`;
+    try {
+        kioskThemeWs = new WebSocket(wsUrl);
+    } catch (err) {
+        scheduleKioskThemeWsReconnect();
+        return;
+    }
+
+    kioskThemeWs.onmessage = (event) => {
+        try {
+            const msg = JSON.parse(event.data);
+            if (msg && msg.event === "station_theme_changed" && msg.theme) {
+                applyStationTheme(msg.theme);
+            }
+        } catch (err) {}
+    };
+
+    kioskThemeWs.onclose = () => {
+        kioskThemeWs = null;
+        scheduleKioskThemeWsReconnect();
+    };
+
+    kioskThemeWs.onerror = () => {
+        if (kioskThemeWs) {
+            try { kioskThemeWs.close(); } catch (err) {}
+        }
+    };
+}
+
+function scheduleKioskThemeWsReconnect() {
+    if (kioskThemeWsReconnectTimer) return;
+    kioskThemeWsReconnectTimer = setTimeout(() => {
+        kioskThemeWsReconnectTimer = null;
+        connectKioskThemeSocket();
+    }, 3000);
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
+    try {
+        const cachedTheme = localStorage.getItem(STATION_THEME_CACHE_KEY);
+        if (cachedTheme) applyStationTheme(cachedTheme);
+    } catch (e) {}
+    requestAnimationFrame(() => document.documentElement.setAttribute("data-theme-ready", "1"));
     updateBundleUI();
     updateSelectionSummary();
+    fetchInitialStationTheme();
+    connectKioskThemeSocket();
     await fetchQR();
     startQRCountdown();
 });

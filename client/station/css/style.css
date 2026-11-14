@@ -1,4 +1,5 @@
 :root {
+    color-scheme: dark;
     --bg: #121316;
     --surface: #1a1c21;
     --surface-2: #24272e;
@@ -22,6 +23,40 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
     --radius: 8px;
+}
+
+[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f4f5f7;
+    --surface: #ffffff;
+    --surface-2: #eef0f3;
+    --border: #e2e5ea;
+    --text: #14171f;
+    --text-muted: #586170;
+    --accent: #2954d9;
+    --accent-hover: #1e42b8;
+    --accent-soft: rgba(41, 84, 217, 0.12);
+    --accent-contrast: #ffffff;
+    --success: #178043;
+    --success-soft: rgba(23, 128, 67, 0.12);
+    --warning: #b45309;
+    --warning-soft: rgba(180, 83, 9, 0.12);
+    --danger: #c81e1e;
+    --danger-soft: rgba(200, 30, 30, 0.10);
+    --qr-bg: #ffffff;
+    --backdrop: rgba(15, 23, 42, 0.45);
+}
+
+html[data-theme-ready="1"] body,
+html[data-theme-ready="1"] .station-header,
+html[data-theme-ready="1"] .panel,
+html[data-theme-ready="1"] .panel-header,
+html[data-theme-ready="1"] .qr-stage,
+html[data-theme-ready="1"] .drop-area,
+html[data-theme-ready="1"] .modal-content,
+html[data-theme-ready="1"] .zoom-content,
+html[data-theme-ready="1"] .crop-modal-content {
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 *,

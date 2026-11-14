@@ -7,6 +7,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+        (function () {
+            try {
+                var mode = localStorage.getItem('zeroprint_kiosk_theme') || 'system';
+                var resolved = mode === 'system'
+                    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                    : mode;
+                document.documentElement.setAttribute('data-theme', resolved);
+                document.documentElement.style.colorScheme = resolved;
+            } catch (e) {}
+        })();
+    </script>
     <link rel="stylesheet" href="css/style.css?v=20261113a">
 </head>
 <body>
@@ -152,7 +164,7 @@
                         </div>
                         <!-- Hızlı İşlemler Çubuğu -->
                         <div id="kiosk-quick-actions" class="quick-actions-bar">
-                            <span class="quick-actions-label">Hızlı İşlemler</span>
+                            <span class="quick-actions-label">Hızlı işlemler</span>
                             <div class="quick-actions-group">
                                 <button type="button" id="btn-quick-print-next" class="btn btn-accent btn-sm">Sıradaki işi yazdır</button>
                                 <button type="button" id="btn-quick-print-all" class="btn btn-secondary btn-sm">Tüm kuyruğu bas</button>
@@ -502,6 +514,29 @@
                             <button type="button" id="btnRefreshPrinters" class="btn btn-secondary">
                                 Yazıcıları yenile
                             </button>
+                        </div>
+                    </section>
+
+                    <section class="card settings-card">
+                        <h2 class="card-title">Görünüm</h2>
+                        <p class="card-subtitle">Kasa paneli ve müşteri ekranı için renk temasını seçin.</p>
+                        <div class="appearance-rows">
+                            <div class="appearance-row">
+                                <span class="appearance-label">Kasa paneli</span>
+                                <div class="theme-segmented" id="kioskThemeControl" role="group" aria-label="Kasa paneli teması">
+                                    <button type="button" class="theme-seg-btn" data-theme-value="light" aria-pressed="false">Açık</button>
+                                    <button type="button" class="theme-seg-btn" data-theme-value="dark" aria-pressed="false">Koyu</button>
+                                    <button type="button" class="theme-seg-btn" data-theme-value="system" aria-pressed="false">Sistem</button>
+                                </div>
+                            </div>
+                            <div class="appearance-row">
+                                <span class="appearance-label">Müşteri ekranı</span>
+                                <div class="theme-segmented" id="stationThemeControl" role="group" aria-label="Müşteri ekranı teması">
+                                    <button type="button" class="theme-seg-btn" data-theme-value="light" aria-pressed="false">Açık</button>
+                                    <button type="button" class="theme-seg-btn" data-theme-value="dark" aria-pressed="false">Koyu</button>
+                                    <button type="button" class="theme-seg-btn" data-theme-value="system" aria-pressed="false">Sistem</button>
+                                </div>
+                            </div>
                         </div>
                     </section>
                 </div>

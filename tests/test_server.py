@@ -961,6 +961,7 @@ def test_kiosk_qr_station_url_and_public_base_url_config() -> None:
         assert cfg_res.json() == {
             "status": "ok",
             "public_base_url": "https://kirtasiye.trycloudflare.com",
+            "station_theme": "system",
         }
 
         qr2 = client.get("/api/kiosk/qr").json()
@@ -981,7 +982,11 @@ def test_kiosk_qr_station_url_and_public_base_url_config() -> None:
         # 4. Clearing public_base_url via empty string reverts to LAN IP
         clear_res = client.post("/api/kiosk/config", json={"public_base_url": "   "})
         assert clear_res.status_code == 200
-        assert clear_res.json() == {"status": "ok", "public_base_url": None}
+        assert clear_res.json() == {
+            "status": "ok",
+            "public_base_url": None,
+            "station_theme": "system",
+        }
 
         qr3 = client.get("/api/kiosk/qr").json()
         assert qr3["public_base_url"] is None

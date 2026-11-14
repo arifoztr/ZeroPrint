@@ -4277,3 +4277,98 @@ function initReportsHandlers() {
 }
 
 window.addEventListener("DOMContentLoaded", initReportsHandlers);
+
+// =========================================================================
+// THEME MANAGER (Kasa Paneli & Müşteri Ekranı)
+// =========================================================================
+function initThemeManager() {
+    const KIOSK_THEME_KEY = "zeroprint_kiosk_theme";
+    const STATION_THEME_KEY = "zeroprint_station_theme";
+    const VALID_MODES = ["light", "dark", "system"];
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const kioskControl = document.getElementById("kioskThemeControl");
+    const stationControl = document.getElementById("stationThemeControl");
+
+    function normalizeThemeMode(value) {
+        return VALID_MODES.includes(value) ? value : "system";
+    }
+
+    function resolveThemeMode(mode) {
+        if (mode === "system") {
+            return mediaQuery.matches ? "dark" : "light";
+        }
+        return mode;
+    }
+
+    function applyKioskTheme(mode) {
+        const resolved = resolveThemeMode(mode);
+        document.documentElement.setAttribute("data-theme", resolved);
+        document.documentElement.style.colorScheme = resolved;
+    }
+
+    function updateSegmentedControl(container, activeMode) {
+        if (!container) return;
+        container.querySelectorAll(".theme-seg-btn").forEach((btn) => {
+            const isActive = btn.dataset.themeValue === activeMode;
+            btn.classList.toggle("active", isActive);
+            btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        });
+    }
+
+    function syncStationThemeToServer(mode) {
+        fetch("/api/kiosk/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ station_theme: mode })
+        }).catch(() => {});
+    }
+
+    let currentKioskMode = normalizeThemeMode(localStorage.getItem(KIOSK_THEME_KEY));
+    const savedStationRaw = localStorage.getItem(STATION_THEME_KEY);
+    let currentStationMode = normalizeThemeMode(savedStationRaw);
+
+    applyKioskTheme(currentKioskMode);
+    updateSegmentedControl(kioskControl, currentKioskMode);
+    updateSegmentedControl(stationControl, currentStationMode);
+
+    if (savedStationRaw && VALID_MODES.includes(savedStationRaw)) {
+        syncStationThemeToServer(currentStationMode);
+    }
+
+    if (kioskControl) {
+        kioskControl.addEventListener("click", (e) => {
+            const btn = e.target.closest(".theme-seg-btn");
+            if (!btn) return;
+            const nextMode = normalizeThemeMode(btn.dataset.themeValue);
+            currentKioskMode = nextMode;
+            localStorage.setItem(KIOSK_THEME_KEY, nextMode);
+            applyKioskTheme(nextMode);
+            updateSegmentedControl(kioskControl, nextMode);
+        });
+    }
+
+    if (stationControl) {
+        stationControl.addEventListener("click", (e) => {
+            const btn = e.target.closest(".theme-seg-btn");
+            if (!btn) return;
+            const nextMode = normalizeThemeMode(btn.dataset.themeValue);
+            currentStationMode = nextMode;
+            localStorage.setItem(STATION_THEME_KEY, nextMode);
+            updateSegmentedControl(stationControl, nextMode);
+            syncStationThemeToServer(nextMode);
+        });
+    }
+
+    mediaQuery.addEventListener("change", () => {
+        if (currentKioskMode === "system") {
+            applyKioskTheme("system");
+        }
+    });
+
+    requestAnimationFrame(() => {
+        document.documentElement.setAttribute("data-theme-ready", "1");
+    });
+}
+
+window.addEventListener("DOMContentLoaded", initThemeManager);

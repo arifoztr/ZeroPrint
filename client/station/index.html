@@ -7,6 +7,22 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <script>
+        (function () {
+            var mode = 'system';
+            try {
+                mode = localStorage.getItem('zeroprint_station_theme_cache') || 'system';
+            } catch (e) {}
+            if (mode !== 'light' && mode !== 'dark' && mode !== 'system') {
+                mode = 'system';
+            }
+            var resolved = mode === 'system'
+                ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                : mode;
+            document.documentElement.setAttribute('data-theme', resolved);
+            document.documentElement.style.colorScheme = resolved;
+        })();
+    </script>
     <link rel="stylesheet" href="css/style.css?v=20261112d">
 </head>
 <body>

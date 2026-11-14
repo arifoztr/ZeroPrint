@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import socket
 import sys
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -42,6 +42,7 @@ class PrintRequest(BaseModel):
 
 class KioskConfigRequest(BaseModel):
     public_base_url: str | None = None
+    station_theme: Literal["light", "dark", "system"] | None = None
 
 
 class SuppliesResetRequest(BaseModel):

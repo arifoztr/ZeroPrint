@@ -71,9 +71,13 @@ class AppState:
     spooler: WindowsSpooler = field(default_factory=WindowsSpooler)
     sanitizer: FileSanitizer = field(default_factory=FileSanitizer)
     ws_manager: KioskConnectionManager = field(default_factory=KioskConnectionManager)
+    station_ws_manager: KioskConnectionManager = field(
+        default_factory=KioskConnectionManager
+    )
     job_clients: dict[str, str] = field(default_factory=dict)
     job_pages: dict[str, int | None] = field(default_factory=dict)
     public_base_url: str | None = field(default_factory=_default_public_base_url)
+    station_theme: str = "system"
     accounting: AccountingStore = field(default_factory=get_accounting_store)
     supplies: SuppliesTracker = field(default_factory=get_supplies_tracker)
     autopilot: AutoPilotManager = field(default_factory=AutoPilotManager)

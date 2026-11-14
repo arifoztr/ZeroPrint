@@ -216,6 +216,22 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
             logger.debug("Kiosk WebSocket error: %s", exc)
             manager.disconnect(websocket)
 
+    @app.websocket("/ws/station")
+    async def websocket_station(websocket: WebSocket) -> None:
+        if is_tunnel_request(websocket):
+            await websocket.close(code=1008)
+            return
+        manager = get_state().station_ws_manager
+        await manager.connect(websocket)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            manager.disconnect(websocket)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Station WebSocket error: %s", exc)
+            manager.disconnect(websocket)
+
     return app
 
 

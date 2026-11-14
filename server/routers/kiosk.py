@@ -65,27 +65,53 @@ async def get_kiosk_qr(request: Request, response: Response) -> dict[str, Any]:
         "lan_ip": lan_ip,
         "station_url": station_url,
         "public_base_url": state.public_base_url,
+        "station_theme": state.station_theme,
+    }
+
+
+@router.get("/kiosk/config")
+async def get_kiosk_config(response: Response) -> dict[str, Any]:
+    """Return current kiosk configuration including public URL and station theme."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    state = _routes_attr("get_state", get_state)()
+    return {
+        "public_base_url": state.public_base_url,
+        "station_theme": state.station_theme,
     }
 
 
 @router.post("/kiosk/config")
 async def update_kiosk_config(body: KioskConfigRequest) -> dict[str, Any]:
-    """Configure or clear the public/tunnel base URL for dynamic QR generation."""
+    """Configure or clear the public/tunnel base URL and station theme."""
     state = _routes_attr("get_state", get_state)()
-    raw_url = (body.public_base_url or "").strip()
-    if raw_url:
-        if not raw_url.startswith(("http://", "https://")):
-            raise HTTPException(
-                status_code=400,
-                detail="public_base_url must start with http:// or https://",
+    if body.public_base_url is not None:
+        raw_url = body.public_base_url.strip()
+        if raw_url:
+            if not raw_url.startswith(("http://", "https://")):
+                raise HTTPException(
+                    status_code=400,
+                    detail="public_base_url must start with http:// or https://",
+                )
+            state.public_base_url = raw_url.rstrip("/")
+        else:
+            state.public_base_url = None
+
+    if body.station_theme is not None:
+        state.station_theme = body.station_theme
+        try:
+            await state.station_ws_manager.broadcast_json(
+                {
+                    "event": "station_theme_changed",
+                    "theme": state.station_theme,
+                }
             )
-        state.public_base_url = raw_url.rstrip("/")
-    else:
-        state.public_base_url = None
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to broadcast station_theme_changed: %s", exc)
 
     return {
         "status": "ok",
         "public_base_url": state.public_base_url,
+        "station_theme": state.station_theme,
     }
 
 
