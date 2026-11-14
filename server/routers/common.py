@@ -734,6 +734,7 @@ async def execute_print_job(
             duplex=bool(getattr(job, "duplex", False)),
             copies=copies_count,
             status="completed",
+            printer_name=target_printer,
         )
 
         # Deduct supplies in thread-safe tracker and refresh post-print supply alerts
@@ -775,6 +776,13 @@ async def execute_print_job(
                 duplex=bool(getattr(job, "duplex", False)),
                 copies=err_copies,
                 status="error",
+                printer_name=(
+                    target_printer
+                    if target_printer
+                    and str(target_printer).strip().lower()
+                    not in ("", "auto", "otomatik")
+                    else None
+                ),
             )
         except Exception as acc_exc:  # noqa: BLE001
             logger.debug(

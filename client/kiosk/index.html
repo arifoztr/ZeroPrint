@@ -76,6 +76,16 @@
                     <span id="posMono" style="display: none;">0</span>
                     <span id="posColor" style="display: none;">0</span>
 
+                    <button type="button" id="btnToggleQrPanel" class="btn btn-secondary btn-sm qr-toggle-btn" aria-expanded="true" aria-controls="queueAsidePanel" title="Sağdaki QR panelini gizle">
+                        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="7"/>
+                            <rect x="14" y="3" width="7" height="7"/>
+                            <rect x="3" y="14" width="7" height="7"/>
+                            <path d="M14 14h3v3h-3zM20 14v3h-3M14 20h3M20 20h1"/>
+                        </svg>
+                        <span id="btnToggleQrPanelLabel">QR Gizle</span>
+                    </button>
+
                     <button type="button" id="btnSoundToggle" class="btn btn-ghost btn-icon sound-toggle active" aria-label="Ses açık" title="Ses açık — Yeni işlerde sesli uyarı">
                         <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -123,7 +133,7 @@
 
             <!-- SAYFA 1: BASKI KUYRUĞU -->
             <main class="content-area page-view active" id="page-queue">
-                <div class="queue-layout">
+                <div class="queue-layout" id="queueLayout">
                     <!-- SOL/ANA SÜTUN -->
                     <div class="queue-main">
                         <!-- Canlı Donanım & Sarf Uyarı Banner'ı -->
@@ -242,10 +252,17 @@
                     </div>
 
                     <!-- SAĞ PANEL (280px) -->
-                    <aside class="queue-aside">
+                    <aside class="queue-aside" id="queueAsidePanel" aria-label="Müşteri QR kodu ve bağlantı bilgileri">
                         <!-- Müşteri QR Kodu Kartı -->
                         <section class="card qr-card">
-                            <h2 class="card-title">Müşteri QR kodu</h2>
+                            <div class="qr-card-header">
+                                <h2 class="card-title">Müşteri QR kodu</h2>
+                                <button type="button" id="btnCollapseQrPanel" class="btn btn-ghost btn-xs btn-qr-collapse" aria-label="QR panelini gizle" aria-controls="queueAsidePanel" aria-expanded="true" title="QR panelini gizle">
+                                    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="9 18 15 12 9 6"/>
+                                    </svg>
+                                </button>
+                            </div>
                             <div id="qrContainer" class="qr-box">
                                 <div class="qr-white-frame">
                                     <img id="qr-img" src="" alt="Müşteri QR kodu">
@@ -400,6 +417,14 @@
                             </article>
                         </section>
                     </div>
+
+                    <section id="repPrinterBreakdownCard" class="card reports-printer-card" aria-label="Yazıcı dağılımı">
+                        <div class="reports-chart-head">
+                            <h2 class="card-title">Yazıcı dağılımı</h2>
+                            <span class="reports-chart-meta" id="repPrinterBreakdownMeta"></span>
+                        </div>
+                        <div id="repPrinterBreakdown" class="reports-printer-list"></div>
+                    </section>
 
                     <section class="card reports-closures-card">
                         <div class="card-header-row">
@@ -597,7 +622,7 @@
                 <div class="z-stat-card">
                     <span class="z-stat-label">Toplam iş adedi</span>
                     <div class="z-stat-val"><span id="zStatJobs">0</span> <small class="z-unit">adet</small></div>
-                    <div class="z-stat-sub">Tamamlanan baskı işleri</div>
+                    <div id="zStatPrinterBreakdown" class="z-stat-sub">Tamamlanan baskı işleri</div>
                 </div>
 
                 <div class="z-stat-card">

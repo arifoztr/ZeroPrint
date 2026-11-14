@@ -2012,6 +2012,11 @@ function buildHistoryRow(item) {
     colMode.className = "history-type";
     colMode.textContent = item.color_label || "Siyah-Beyaz";
 
+    const colPrinter = document.createElement("div");
+    colPrinter.className = "history-printer";
+    colPrinter.textContent = item.printer_name || "—";
+    colPrinter.title = item.printer_name ? `Yazıcı: ${item.printer_name}` : "Yazıcı bilgisi yok";
+
     const colSheets = document.createElement("div");
     colSheets.className = "history-sheets";
     const totalSheets = item.total_sheets || 1;
@@ -2040,6 +2045,7 @@ function buildHistoryRow(item) {
 
     row.appendChild(colTag);
     row.appendChild(colMode);
+    row.appendChild(colPrinter);
     row.appendChild(colSheets);
     row.appendChild(colTime);
     row.appendChild(colPrice);
@@ -2352,6 +2358,20 @@ function renderZReportModal(data) {
 
     // 2. Toplam İş
     if (zStatJobs) zStatJobs.textContent = String(data.total_jobs || 0);
+    const zStatPrinterBreakdown = document.getElementById("zStatPrinterBreakdown");
+    if (zStatPrinterBreakdown) {
+        const printerEntries = data.printer_breakdown && typeof data.printer_breakdown === "object"
+            ? Object.entries(data.printer_breakdown).filter(([, count]) => Number(count) > 0)
+            : [];
+        if (printerEntries.length > 0) {
+            printerEntries.sort((a, b) => Number(b[1]) - Number(a[1]));
+            zStatPrinterBreakdown.textContent = printerEntries
+                .map(([name, count]) => `${name}: ${Number(count)}`)
+                .join(" · ");
+        } else {
+            zStatPrinterBreakdown.textContent = "Tamamlanan baskı işleri";
+        }
+    }
 
     // 3. Toplam Yaprak & Dağılım
     const totalSheets = Number(data.total_sheets || 0);
@@ -2814,6 +2834,10 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (page === "closure" && !options.skipLoad) {
             loadClosureStatus(options.targetDate || null);
         }
+        const topbarQrToggleBtn = document.getElementById("btnToggleQrPanel");
+        if (topbarQrToggleBtn) {
+            topbarQrToggleBtn.hidden = page !== "queue";
+        }
         if (headerMenuDropdown) {
             headerMenuDropdown.classList.remove("open");
         }
@@ -2831,6 +2855,67 @@ window.addEventListener("DOMContentLoaded", async () => {
             switchSidebarPage(btn.dataset.page || "queue");
         });
     });
+
+    // Collapsible Right QR Panel (persisted in localStorage)
+    const QR_PANEL_STORAGE_KEY = "zeroprint_kiosk_qr_collapsed";
+    const queueLayout = document.getElementById("queueLayout");
+    const queueAsidePanel = document.getElementById("queueAsidePanel");
+    const btnToggleQrPanel = document.getElementById("btnToggleQrPanel");
+    const btnToggleQrPanelLabel = document.getElementById("btnToggleQrPanelLabel");
+    const btnCollapseQrPanel = document.getElementById("btnCollapseQrPanel");
+
+    function applyQrPanelState(collapsed, persist = false) {
+        const isCollapsed = Boolean(collapsed);
+        if (queueLayout) {
+            queueLayout.classList.toggle("qr-collapsed", isCollapsed);
+        }
+        if (queueAsidePanel) {
+            queueAsidePanel.hidden = isCollapsed;
+        }
+        if (btnToggleQrPanel) {
+            btnToggleQrPanel.setAttribute("aria-expanded", String(!isCollapsed));
+            btnToggleQrPanel.classList.toggle("is-collapsed", isCollapsed);
+            const labelText = isCollapsed ? "Sağdaki QR panelini göster" : "Sağdaki QR panelini gizle";
+            btnToggleQrPanel.setAttribute("title", labelText);
+            btnToggleQrPanel.setAttribute("aria-label", labelText);
+        }
+        if (btnToggleQrPanelLabel) {
+            btnToggleQrPanelLabel.textContent = isCollapsed ? "QR Göster" : "QR Gizle";
+        }
+        if (btnCollapseQrPanel) {
+            btnCollapseQrPanel.setAttribute("aria-expanded", String(!isCollapsed));
+        }
+        if (persist) {
+            try {
+                localStorage.setItem(QR_PANEL_STORAGE_KEY, isCollapsed ? "true" : "false");
+            } catch (_) {
+                // Ignore storage quota / privacy mode errors
+            }
+        }
+    }
+
+    let initialQrCollapsed = false;
+    try {
+        initialQrCollapsed = localStorage.getItem(QR_PANEL_STORAGE_KEY) === "true";
+    } catch (_) {
+        initialQrCollapsed = false;
+    }
+    applyQrPanelState(initialQrCollapsed, false);
+
+    if (btnToggleQrPanel) {
+        btnToggleQrPanel.addEventListener("click", () => {
+            const currentlyCollapsed = queueLayout
+                ? queueLayout.classList.contains("qr-collapsed")
+                : Boolean(queueAsidePanel && queueAsidePanel.hidden);
+            applyQrPanelState(!currentlyCollapsed, true);
+        });
+    }
+
+    if (btnCollapseQrPanel) {
+        btnCollapseQrPanel.addEventListener("click", () => {
+            applyQrPanelState(true, true);
+        });
+    }
 
     // Collapsible Connection Card (closed by default)
     const connectionCard = document.getElementById("connectionCard");
@@ -3943,6 +4028,67 @@ function renderReportsClosures(closuresList) {
     }).join("");
 }
 
+function renderReportsPrinterBreakdown(rawBreakdown, jobCount) {
+    const cardEl = document.getElementById("repPrinterBreakdownCard");
+    const listEl = document.getElementById("repPrinterBreakdown");
+    const metaEl = document.getElementById("repPrinterBreakdownMeta");
+    if (!cardEl || !listEl) return;
+
+    if (!jobCount) {
+        cardEl.hidden = true;
+        listEl.innerHTML = "";
+        if (metaEl) metaEl.textContent = "";
+        return;
+    }
+
+    cardEl.hidden = false;
+
+    let entries = [];
+    if (Array.isArray(rawBreakdown)) {
+        entries = rawBreakdown
+            .map((item) => ({
+                printer_name: String((item && (item.printer_name || item.name)) || "Bilinmeyen Yazıcı"),
+                jobs: Number((item && (item.jobs ?? item.count)) || 0) || 0
+            }))
+            .filter((item) => item.jobs > 0);
+    } else if (rawBreakdown && typeof rawBreakdown === "object") {
+        entries = Object.entries(rawBreakdown)
+            .map(([name, count]) => ({
+                printer_name: String(name || "Bilinmeyen Yazıcı"),
+                jobs: Number(count || 0) || 0
+            }))
+            .filter((item) => item.jobs > 0);
+    }
+
+    entries.sort((a, b) => b.jobs - a.jobs);
+
+    if (entries.length === 0) {
+        if (metaEl) metaEl.textContent = "";
+        listEl.innerHTML = `<p class="reports-printer-empty">Bu dönemde yazıcı dağılımı kaydı yok.</p>`;
+        return;
+    }
+
+    const totalJobs = entries.reduce((sum, item) => sum + item.jobs, 0);
+    if (metaEl) {
+        metaEl.textContent = `${totalJobs.toLocaleString("tr-TR")} iş · ${entries.length} yazıcı`;
+    }
+
+    listEl.innerHTML = entries.map((item) => {
+        const pct = totalJobs > 0 ? Math.round((item.jobs / totalJobs) * 100) : 0;
+        return `
+            <div class="reports-printer-row">
+                <div class="reports-printer-head">
+                    <span class="reports-printer-name" title="${escapeHtml(item.printer_name)}">${escapeHtml(item.printer_name)}</span>
+                    <span class="reports-printer-stats">${item.jobs.toLocaleString("tr-TR")} iş (%${pct})</span>
+                </div>
+                <div class="reports-printer-track">
+                    <div class="reports-printer-fill" style="width: ${pct}%;"></div>
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
 function renderReportsSummary(raw) {
     const data = raw || {};
     reportsState.data = data;
@@ -3993,6 +4139,7 @@ function renderReportsSummary(raw) {
     }
 
     const closuresList = data.closures || data.daily_closures || [];
+    renderReportsPrinterBreakdown(data.printer_breakdown, jobCount);
     renderReportsClosures(closuresList);
 }
 

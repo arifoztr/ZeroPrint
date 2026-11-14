@@ -55,6 +55,7 @@ class TransactionRecord:
     after_closure: bool = False
     closure_id: int | None = None
     history_hidden: bool = False
+    printer_name: str | None = None
 
 
 _MIGRATIONS: list[tuple[int, str, str, str]] = [
@@ -183,6 +184,16 @@ _MIGRATIONS: list[tuple[int, str, str, str]] = [
         ALTER TABLE daily_closures_old RENAME TO daily_closures;
         """,
     ),
+    (
+        4,
+        "004_add_printer_name",
+        """
+        ALTER TABLE job_records ADD COLUMN printer_name TEXT;
+        """,
+        """
+        ALTER TABLE job_records DROP COLUMN printer_name;
+        """,
+    ),
 ]
 
 
@@ -249,12 +260,34 @@ class AccountingStore:
             }
             pending = [m for m in _MIGRATIONS if m[0] not in applied]
             if not pending:
+                if self._table_exists("job_records"):
+                    cols = {
+                        r["name"]
+                        for r in self._conn.execute(
+                            "PRAGMA table_info(job_records)"
+                        ).fetchall()
+                    }
+                    if "printer_name" not in cols and 3 in applied:
+                        self._conn.execute(
+                            "ALTER TABLE job_records ADD COLUMN printer_name TEXT"
+                        )
+                        self._conn.commit()
                 return
 
             self._backup_file_db()
 
             for version, name, up_sql, down_sql in pending:
-                self._conn.executescript(up_sql)
+                if name == "004_add_printer_name" and self._table_exists("job_records"):
+                    cols = {
+                        r["name"]
+                        for r in self._conn.execute(
+                            "PRAGMA table_info(job_records)"
+                        ).fetchall()
+                    }
+                    if "printer_name" not in cols:
+                        self._conn.executescript(up_sql)
+                else:
+                    self._conn.executescript(up_sql)
                 self._conn.execute(
                     """
                     INSERT INTO schema_migrations (version, name, applied_at, down_sql)
@@ -323,6 +356,11 @@ class AccountingStore:
                         if "history_hidden" in row.keys()  # noqa: SIM118
                         else False
                     ),
+                    printer_name=(
+                        row["printer_name"]
+                        if "printer_name" in row.keys()  # noqa: SIM118
+                        else None
+                    ),
                 )
                 for row in rows
             ]
@@ -361,6 +399,7 @@ class AccountingStore:
         copies: int | None = None,
         status: str = "completed",
         filename: str | None = None,
+        printer_name: str | None = None,
     ) -> dict[str, Any]:
         """
         Record a print job (completed, cancelled, or error) in the accounting ledger.
@@ -392,6 +431,11 @@ class AccountingStore:
         p_pages = max(0, int(pages))
         duplex_db = None if duplex is None else (1 if duplex else 0)
         safe_filename: str | None = None
+        clean_printer = (
+            printer_name.strip()
+            if isinstance(printer_name, str) and printer_name.strip()
+            else None
+        )
 
         with self._lock:
             is_closed_day = (
@@ -411,8 +455,8 @@ class AccountingStore:
                         job_id, tag, filename, pages, mono_sheets, color_sheets,
                         total_sheets, duplex, copies, price, payment_method, status,
                         timestamp, date_str, time_str, hour, after_closure, closure_id,
-                        history_hidden
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        history_hidden, printer_name
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(job_id),
@@ -434,6 +478,7 @@ class AccountingStore:
                         1 if after_closure else 0,
                         closure_id,
                         0,
+                        clean_printer,
                     ),
                 )
                 self._conn.commit()
@@ -461,6 +506,7 @@ class AccountingStore:
                 after_closure=after_closure,
                 closure_id=closure_id,
                 history_hidden=False,
+                printer_name=clean_printer,
             )
             self._records.append(record)
 
@@ -479,6 +525,7 @@ class AccountingStore:
             "duplex": record.duplex,
             "copies": record.copies,
             "after_closure": record.after_closure,
+            "printer_name": record.printer_name,
         }
 
     def get_daily_report(self, date_str: str | None = None) -> dict[str, Any]:
@@ -520,10 +567,15 @@ class AccountingStore:
             )
 
             payment_breakdown: dict[str, float] = {}
+            printer_breakdown: dict[str, int] = {}
             for r in daily_txs:
                 payment_breakdown[r.payment_method] = round(
                     payment_breakdown.get(r.payment_method, 0.0) + r.price, 2
                 )
+                if r.printer_name:
+                    printer_breakdown[r.printer_name] = (
+                        printer_breakdown.get(r.printer_name, 0) + 1
+                    )
 
             hourly_distribution: list[dict[str, Any]] = []
             for h in range(24):
@@ -582,6 +634,7 @@ class AccountingStore:
                 "color_ratio": color_ratio,
                 "total_revenue": total_revenue,
                 "payment_methods": payment_breakdown,
+                "printer_breakdown": printer_breakdown,
                 "hourly_distribution": hourly_distribution,
                 "receipt_text": receipt_text,
             }
@@ -620,6 +673,7 @@ class AccountingStore:
                         "duplex": r.duplex,
                         "copies": r.copies,
                         "after_closure": r.after_closure,
+                        "printer_name": r.printer_name,
                         "timestamp": r.timestamp,
                         "date": r.date_str,
                         "time": r.time_str,
@@ -698,6 +752,7 @@ class AccountingStore:
                     "price",
                     "payment_method",
                     "pages",
+                    "printer_name",
                 ]
             )
             for r in records:
@@ -714,6 +769,7 @@ class AccountingStore:
                         f"{r.price:.2f}",
                         _sanitize_csv_cell(r.payment_method),
                         r.pages,
+                        _sanitize_csv_cell(r.printer_name or ""),
                     ]
                 )
             return output.getvalue()
@@ -1199,6 +1255,24 @@ class AccountingStore:
                 """,
                 (start_str, end_str),
             ).fetchall()
+            printer_rows = self._conn.execute(
+                """
+                SELECT printer_name, COUNT(*) AS jobs
+                FROM job_records
+                WHERE status = 'completed'
+                  AND date_str BETWEEN ? AND ?
+                  AND printer_name IS NOT NULL
+                  AND TRIM(printer_name) != ''
+                GROUP BY printer_name
+                ORDER BY jobs DESC, printer_name ASC
+                """,
+                (start_str, end_str),
+            ).fetchall()
+            printer_breakdown = [
+                {"printer_name": r["printer_name"], "jobs": int(r["jobs"] or 0)}
+                for r in printer_rows
+            ]
+
             closures: list[dict[str, Any]] = [
                 self._closure_row_to_dict(row) for row in closure_rows
             ]
@@ -1222,6 +1296,7 @@ class AccountingStore:
             "avg_change_pct": avg_change_pct,
             "daily_revenue": daily_revenue,
             "hourly_density": hourly_density,
+            "printer_breakdown": printer_breakdown,
             "closures": closures,
         }
 
@@ -1302,13 +1377,14 @@ class AccountingStore:
                         "Çift Yüz",
                         "Kopya",
                         "Tutar",
+                        "Yazıcı",
                     ]
                 )
                 rows = self._conn.execute(
                     """
                     SELECT
                         date_str, time_str, tag, status, pages, mono_sheets,
-                        color_sheets, duplex, copies, price
+                        color_sheets, duplex, copies, price, printer_name
                     FROM job_records
                     WHERE date_str BETWEEN ? AND ?
                     ORDER BY date_str DESC, time_str DESC, id DESC
@@ -1333,6 +1409,7 @@ class AccountingStore:
                             duplex_val,
                             r["copies"] if r["copies"] is not None else "",
                             f"{float(r['price'] or 0.0):.2f}",
+                            _sanitize_csv_cell(r["printer_name"] or ""),
                         ]
                     )
 

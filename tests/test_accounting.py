@@ -127,6 +127,7 @@ class TestAccountingStoreCore:
             price=3.00,
             payment_method="cash",
             pages=2,
+            printer_name="HP LaserJet",
         )
 
         csv_text = store.export_csv()
@@ -145,6 +146,7 @@ class TestAccountingStoreCore:
             "price",
             "payment_method",
             "pages",
+            "printer_name",
         ]
         row = lines[1].split(",")
         assert row[3] == "j-csv"
@@ -155,6 +157,7 @@ class TestAccountingStoreCore:
         assert row[8] == "3.00"
         assert row[9] == "cash"
         assert row[10] == "2"
+        assert row[11] == "HP LaserJet"
 
     def test_reset_daily_ledger(self) -> None:
         store = AccountingStore()
@@ -294,6 +297,14 @@ class TestAccountingApiIntegration:
         assert report["total_sheets"] == 2  # 1 page x 2 copies
         assert report["total_revenue"] == 5.00
         assert report["payment_methods"]["pos_card"] == 5.00
+        assert report["printer_breakdown"] == {"DeskJet": 1}
+
+        hist_res = client.get("/api/kiosk/history")
+        assert hist_res.status_code == 200
+        hist = hist_res.json()
+        assert len(hist) == 1
+        assert hist[0]["job_id"] == job_id
+        assert hist[0]["printer_name"] == "DeskJet"
 
 
 class TestAccountingAuditorEdgeCases:
@@ -515,3 +526,174 @@ class TestAccountingAuditorEdgeCases:
         assert data[0]["tag"] == "#99"
         assert data[0]["price"] == 1.50
         assert data[0]["color_label"] == "Siyah-Beyaz"
+        assert data[0]["printer_name"] is None
+
+
+class TestPrinterNameTracking:
+    """Verify printer_name migration, Zero-Trace compliance, and API/batch/bundle flows."""
+
+    def test_migration_003_adds_printer_name_on_existing_v2_db(self, tmp_path) -> None:
+        import sqlite3
+        import time
+
+        db_file = tmp_path / "legacy_v2.db"
+        conn = sqlite3.connect(db_file)
+        conn.executescript(
+            """
+            CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at REAL NOT NULL,
+                down_sql TEXT NOT NULL
+            );
+            CREATE TABLE job_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT,
+                tag TEXT,
+                filename TEXT,
+                pages INTEGER,
+                mono_sheets INTEGER,
+                color_sheets INTEGER,
+                total_sheets INTEGER,
+                duplex INTEGER,
+                copies INTEGER,
+                price REAL,
+                payment_method TEXT,
+                status TEXT NOT NULL DEFAULT 'completed',
+                timestamp REAL,
+                date_str TEXT,
+                time_str TEXT,
+                hour INTEGER,
+                after_closure INTEGER NOT NULL DEFAULT 0,
+                closure_id INTEGER,
+                history_hidden INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE daily_closures (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date_str TEXT UNIQUE NOT NULL,
+                completed_jobs INTEGER,
+                cancelled_jobs INTEGER,
+                error_jobs INTEGER,
+                mono_sheets INTEGER,
+                color_sheets INTEGER,
+                system_revenue REAL,
+                counted_amount REAL,
+                difference REAL,
+                note TEXT,
+                closed_at REAL,
+                closed_at_str TEXT
+            );
+            INSERT INTO job_records (
+                job_id, tag, filename, pages, mono_sheets, color_sheets,
+                total_sheets, duplex, copies, price, payment_method, status,
+                timestamp, date_str, time_str, hour, after_closure, closure_id,
+                history_hidden
+            ) VALUES (
+                'old-1', '#01', NULL, 2, 2, 0, 2, 0, 1, 3.0, 'cash', 'completed',
+                1700000000.0, '2026-01-01', '10:00:00', 10, 0, NULL, 0
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO schema_migrations VALUES (1, '001_initial_accounting_tables', ?, '')",
+            (time.time(),),
+        )
+        conn.execute(
+            "INSERT INTO schema_migrations VALUES (2, '002_add_history_hidden', ?, '')",
+            (time.time(),),
+        )
+        conn.commit()
+        conn.close()
+
+        store = AccountingStore(db_path=db_file)
+        try:
+            mig_row = store._conn.execute(
+                "SELECT name FROM schema_migrations WHERE version = 4"
+            ).fetchone()
+            assert mig_row is not None
+            assert mig_row["name"] == "004_add_printer_name"
+
+            # Legacy row remains readable with printer_name=None
+            hist = store.get_history()
+            assert len(hist) == 1
+            assert hist[0]["job_id"] == "old-1"
+            assert hist[0]["printer_name"] is None
+
+            # New row persists printer_name and preserves Zero-Trace (filename=None)
+            rec = store.record_transaction(
+                job_id="new-2",
+                tag="#02",
+                mono_sheets=1,
+                color_sheets=0,
+                total_sheets=1,
+                price=1.5,
+                pages=1,
+                printer_name="  Canon Pixma  ",
+            )
+            assert rec["printer_name"] == "Canon Pixma"
+            row = store._conn.execute(
+                "SELECT filename, printer_name FROM job_records WHERE job_id = 'new-2'"
+            ).fetchone()
+            assert row["filename"] is None
+            assert row["printer_name"] == "Canon Pixma"
+
+            # Rollback migration 3 works cleanly
+            assert store.rollback_migration(4) is True
+            cols = {
+                r["name"]
+                for r in store._conn.execute(
+                    "PRAGMA table_info(job_records)"
+                ).fetchall()
+            }
+            assert "printer_name" not in cols
+        finally:
+            store.close()
+
+    def test_auto_printer_and_batch_bundle_record_actual_printer(self) -> None:
+        client, state, _ = make_test_environment()
+        state.accounting.reset_daily_ledger()
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n188\n%%EOF"
+
+        def _upload_one(bundle_id: str | None = None) -> str:
+            token = state.qr_manager.current_token()
+            ch = state.pow_manager.generate_challenge()
+            nonce = solve_pow(ch["challenge"], ch["difficulty"])
+            data = {
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": str(nonce),
+                "copies": "1",
+                "color": "false",
+            }
+            if bundle_id:
+                data["bundle_id"] = bundle_id
+            res = client.post(
+                "/api/upload",
+                data=data,
+                files={"file": ("doc.pdf", pdf_bytes, "application/pdf")},
+            )
+            assert res.status_code == 200, res.text
+            return res.json()["job_id"]
+
+        # 1. Batch print with explicit printer
+        j_batch = _upload_one()
+        b_res = client.post(
+            "/api/kiosk/jobs/print-batch",
+            json={"job_ids": [j_batch], "printer": "LaserJet_Pro"},
+        )
+        assert b_res.status_code == 200, b_res.text
+
+        # 2. Bundle print with auto routing (mocked spooler default is Test_Printer)
+        j_bundle = _upload_one(bundle_id="bnd-printer-1")
+        bnd_res = client.post(
+            "/api/bundles/bnd-printer-1/print",
+            json={"printer": "auto", "payment_method": "cash"},
+        )
+        assert bnd_res.status_code == 200, bnd_res.text
+        actual_bundle_printer = bnd_res.json()["results"][0]["printer"]
+        assert actual_bundle_printer != "auto"
+
+        hist = client.get("/api/kiosk/history").json()
+        by_id = {item["job_id"]: item for item in hist}
+        assert by_id[j_batch]["printer_name"] == "LaserJet_Pro"
+        assert by_id[j_bundle]["printer_name"] == actual_bundle_printer

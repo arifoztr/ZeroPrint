@@ -28,6 +28,7 @@ def _insert_job(
     tag: str = "#01",
     duplex: bool | None = False,
     copies: int | None = 1,
+    printer_name: str | None = None,
 ) -> None:
     duplex_db = None if duplex is None else (1 if duplex else 0)
     store._conn.execute(
@@ -35,8 +36,9 @@ def _insert_job(
         INSERT INTO job_records (
             job_id, tag, filename, pages, mono_sheets, color_sheets,
             total_sheets, duplex, copies, price, payment_method, status,
-            timestamp, date_str, time_str, hour, after_closure, closure_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            timestamp, date_str, time_str, hour, after_closure, closure_id,
+            printer_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             job_id,
@@ -57,6 +59,7 @@ def _insert_job(
             hour,
             0,
             None,
+            printer_name,
         ),
     )
     store._conn.commit()
@@ -285,6 +288,7 @@ class TestSummaryCsvExportAndEndpoints:
                 duplex=True,
                 copies=2,
                 price=12.5,
+                printer_name="Epson L3250",
             )
             store.close_day(
                 date_str="2026-04-10",
@@ -336,10 +340,12 @@ class TestSummaryCsvExportAndEndpoints:
                 "Çift Yüz",
                 "Kopya",
                 "Tutar",
+                "Yazıcı",
             ]
             assert job_rows[1][2] == "'=SUM(A1)"
             assert job_rows[1][7] == "Evet"
             assert job_rows[1][9] == "12.50"
+            assert job_rows[1][10] == "Epson L3250"
         finally:
             store.close()
 
@@ -353,6 +359,7 @@ class TestSummaryCsvExportAndEndpoints:
             price=18.0,
             mono_sheets=6,
             color_sheets=0,
+            printer_name="HP LaserJet",
         )
 
         res = client.get("/api/kiosk/accounting/summary?period=week")
@@ -361,6 +368,7 @@ class TestSummaryCsvExportAndEndpoints:
         assert data["period"] == "week"
         assert data["revenue"] == 18.0
         assert data["job_count"] == 1
+        assert data["printer_breakdown"] == [{"printer_name": "HP LaserJet", "jobs": 1}]
         assert len(data["daily_revenue"]) == 7
 
         bad_res = client.get("/api/kiosk/accounting/summary?period=invalid")
