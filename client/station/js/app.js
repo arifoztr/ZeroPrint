@@ -93,6 +93,7 @@ let isDuplex = true;
 let selectedPaperSize = "A4";
 let selectedOrientation = "auto";
 let selectedNup = 1;
+let autoNupFromLandscape = false;
 let autoResetTimer = null;
 let isCustomRangeMode = false;
 let applyAllFeedbackTimer = null;
@@ -312,6 +313,42 @@ function saveActiveEntrySettings() {
     s.cropBox = selectedCropBox ? [...selectedCropBox] : null;
 }
 
+function setOrientationSelection(orientation) {
+    selectedOrientation = (orientation === "portrait" || orientation === "landscape") ? orientation : "auto";
+    if (btnOrientAuto) btnOrientAuto.classList.toggle("active", selectedOrientation === "auto");
+    if (btnOrientPortrait) btnOrientPortrait.classList.toggle("active", selectedOrientation === "portrait");
+    if (btnOrientLandscape) btnOrientLandscape.classList.toggle("active", selectedOrientation === "landscape");
+}
+
+function setNupSelection(nup) {
+    selectedNup = (nup === 2 || nup === 4) ? nup : 1;
+    if (btnNup1) btnNup1.classList.toggle("active", selectedNup === 1);
+    if (btnNup2) btnNup2.classList.toggle("active", selectedNup === 2);
+    if (btnNup4) btnNup4.classList.toggle("active", selectedNup === 4);
+}
+
+function handleOrientationChange(orientation) {
+    setOrientationSelection(orientation);
+    if (selectedOrientation === "landscape") {
+        if (selectedNup === 1) {
+            setNupSelection(2);
+            autoNupFromLandscape = true;
+        }
+    } else if (autoNupFromLandscape && selectedNup === 2) {
+        setNupSelection(1);
+        autoNupFromLandscape = false;
+    } else {
+        autoNupFromLandscape = false;
+    }
+    onActiveSettingsMutated(true);
+}
+
+function handleNupChange(nup) {
+    autoNupFromLandscape = false;
+    setNupSelection(nup);
+    onActiveSettingsMutated(true);
+}
+
 function loadActiveEntrySettings() {
     const entry = getActiveEntry();
     if (!entry) return;
@@ -332,15 +369,9 @@ function loadActiveEntrySettings() {
     btnPaperA4.classList.toggle("active", selectedPaperSize === "A4");
     btnPaperA3.classList.toggle("active", selectedPaperSize === "A3");
 
-    selectedOrientation = (s.orientation === "portrait" || s.orientation === "landscape") ? s.orientation : "auto";
-    btnOrientAuto.classList.toggle("active", selectedOrientation === "auto");
-    btnOrientPortrait.classList.toggle("active", selectedOrientation === "portrait");
-    btnOrientLandscape.classList.toggle("active", selectedOrientation === "landscape");
-
-    selectedNup = (s.nup === 2 || s.nup === 4) ? s.nup : 1;
-    btnNup1.classList.toggle("active", selectedNup === 1);
-    btnNup2.classList.toggle("active", selectedNup === 2);
-    btnNup4.classList.toggle("active", selectedNup === 4);
+    autoNupFromLandscape = false;
+    setOrientationSelection(s.orientation);
+    setNupSelection(s.nup);
 
     if (s.pageRangeMode === "custom") {
         pageRangeInput.value = s.pageRangeValue || "";
@@ -1003,49 +1034,13 @@ btnPaperA3.addEventListener("click", () => {
     onActiveSettingsMutated(true);
 });
 
-btnOrientAuto.addEventListener("click", () => {
-    selectedOrientation = "auto";
-    btnOrientAuto.classList.add("active");
-    btnOrientPortrait.classList.remove("active");
-    btnOrientLandscape.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
-btnOrientPortrait.addEventListener("click", () => {
-    selectedOrientation = "portrait";
-    btnOrientPortrait.classList.add("active");
-    btnOrientAuto.classList.remove("active");
-    btnOrientLandscape.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
-btnOrientLandscape.addEventListener("click", () => {
-    selectedOrientation = "landscape";
-    btnOrientLandscape.classList.add("active");
-    btnOrientAuto.classList.remove("active");
-    btnOrientPortrait.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
+btnOrientAuto.addEventListener("click", () => handleOrientationChange("auto"));
+btnOrientPortrait.addEventListener("click", () => handleOrientationChange("portrait"));
+btnOrientLandscape.addEventListener("click", () => handleOrientationChange("landscape"));
 
-btnNup1.addEventListener("click", () => {
-    selectedNup = 1;
-    btnNup1.classList.add("active");
-    btnNup2.classList.remove("active");
-    btnNup4.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
-btnNup2.addEventListener("click", () => {
-    selectedNup = 2;
-    btnNup2.classList.add("active");
-    btnNup1.classList.remove("active");
-    btnNup4.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
-btnNup4.addEventListener("click", () => {
-    selectedNup = 4;
-    btnNup4.classList.add("active");
-    btnNup1.classList.remove("active");
-    btnNup2.classList.remove("active");
-    onActiveSettingsMutated(true);
-});
+btnNup1.addEventListener("click", () => handleNupChange(1));
+btnNup2.addEventListener("click", () => handleNupChange(2));
+btnNup4.addEventListener("click", () => handleNupChange(4));
 
 function validatePageRange(val) {
     if (!val || val.trim().toLowerCase() === "all" || val.trim().toLowerCase() === "odd" || val.trim().toLowerCase() === "even") {
@@ -1161,14 +1156,9 @@ function resetStationForm(clearBundle = true) {
     selectedPaperSize = "A4";
     btnPaperA4.classList.add("active");
     btnPaperA3.classList.remove("active");
-    selectedOrientation = "auto";
-    btnOrientAuto.classList.add("active");
-    btnOrientPortrait.classList.remove("active");
-    btnOrientLandscape.classList.remove("active");
-    selectedNup = 1;
-    btnNup1.classList.add("active");
-    btnNup2.classList.remove("active");
-    btnNup4.classList.remove("active");
+    autoNupFromLandscape = false;
+    setOrientationSelection("auto");
+    setNupSelection(1);
     pageRangeInput.value = "all";
     syncPageRangeQuickBar(false);
 

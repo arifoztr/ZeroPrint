@@ -19,6 +19,7 @@ let latestPrinterAlerts = [];
 let latestRuntimeAlerts = [];
 let dismissedAlertSignature = "";
 let editingJobId = null;
+let autoEditNupFromLandscape = false;
 let cachedJobs = [];
 const JOB_TTL_SECONDS = 180;
 
@@ -1331,6 +1332,7 @@ function renderQueue(jobs) {
 function openJobEditModal(job) {
     if (!job || !jobEditModal) return;
     editingJobId = job.job_id;
+    autoEditNupFromLandscape = false;
     if (editJobSubtitle) editJobSubtitle.textContent = `${job.tag || "#---"} · ${job.filename || "belge.pdf"}`;
     if (editJobCopies) editJobCopies.value = String(Math.max(1, parseInt(job.copies || 1, 10) || 1));
     if (editJobColor) editJobColor.value = job.color ? "true" : "false";
@@ -1343,6 +1345,7 @@ function openJobEditModal(job) {
 }
 
 function closeJobEditModal() {
+    autoEditNupFromLandscape = false;
     editingJobId = null;
     if (jobEditModal) jobEditModal.style.display = "none";
 }
@@ -1390,6 +1393,22 @@ async function saveJobEditModal() {
     }
 }
 
+if (editJobOrientation) {
+    editJobOrientation.addEventListener("change", () => {
+        if (editJobOrientation.value === "landscape" && editJobNup && editJobNup.value === "1") {
+            editJobNup.value = "2";
+            autoEditNupFromLandscape = true;
+        } else if ((editJobOrientation.value === "auto" || editJobOrientation.value === "portrait") && autoEditNupFromLandscape && editJobNup && editJobNup.value === "2") {
+            editJobNup.value = "1";
+            autoEditNupFromLandscape = false;
+        }
+    });
+}
+if (editJobNup) {
+    editJobNup.addEventListener("change", () => {
+        autoEditNupFromLandscape = false;
+    });
+}
 if (btnCloseJobEdit) btnCloseJobEdit.addEventListener("click", closeJobEditModal);
 if (btnCancelJobEdit) btnCancelJobEdit.addEventListener("click", closeJobEditModal);
 if (btnSaveJobEdit) btnSaveJobEdit.addEventListener("click", saveJobEditModal);

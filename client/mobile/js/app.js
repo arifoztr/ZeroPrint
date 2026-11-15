@@ -83,6 +83,7 @@ let isDuplex = true;
 let selectedPaperSize = "A4";
 let selectedOrientation = "auto";
 let selectedNup = 1;
+let autoNupFromLandscape = false;
 let countdownTimer = null;
 
 // Active Multi-File Bundle State (Single Queue Tag)
@@ -291,6 +292,46 @@ function syncControlsToActiveEntry() {
     }
 }
 
+function setOrientationSelection(orientation) {
+    selectedOrientation = ["auto", "portrait", "landscape"].includes(orientation) ? orientation : "auto";
+    if (btnOrientAuto) btnOrientAuto.classList.toggle("active", selectedOrientation === "auto");
+    if (btnOrientPortrait) btnOrientPortrait.classList.toggle("active", selectedOrientation === "portrait");
+    if (btnOrientLandscape) btnOrientLandscape.classList.toggle("active", selectedOrientation === "landscape");
+}
+
+function setNupSelection(nup) {
+    selectedNup = [1, 2, 4].includes(nup) ? nup : 1;
+    if (btnNup1) btnNup1.classList.toggle("active", selectedNup === 1);
+    if (btnNup2) btnNup2.classList.toggle("active", selectedNup === 2);
+    if (btnNup4) btnNup4.classList.toggle("active", selectedNup === 4);
+}
+
+function handleOrientationChange(orientation) {
+    setOrientationSelection(orientation);
+    if (selectedOrientation === "landscape") {
+        if (selectedNup === 1) {
+            setNupSelection(2);
+            autoNupFromLandscape = true;
+        }
+    } else if (autoNupFromLandscape && selectedNup === 2) {
+        setNupSelection(1);
+        autoNupFromLandscape = false;
+    } else {
+        autoNupFromLandscape = false;
+    }
+    syncControlsToActiveEntry();
+    updateActiveChipBadge();
+    schedulePreview();
+}
+
+function handleNupChange(nup) {
+    autoNupFromLandscape = false;
+    setNupSelection(nup);
+    syncControlsToActiveEntry();
+    updateActiveChipBadge();
+    schedulePreview();
+}
+
 function applyEntryToControls(entry) {
     const s = entry ? entry.settings : createDefaultFileSettings();
 
@@ -309,15 +350,9 @@ function applyEntryToControls(entry) {
     if (btnPaperA4) btnPaperA4.classList.toggle("active", selectedPaperSize === "A4");
     if (btnPaperA3) btnPaperA3.classList.toggle("active", selectedPaperSize === "A3");
 
-    selectedOrientation = ["auto", "portrait", "landscape"].includes(s.orientation) ? s.orientation : "auto";
-    if (btnOrientAuto) btnOrientAuto.classList.toggle("active", selectedOrientation === "auto");
-    if (btnOrientPortrait) btnOrientPortrait.classList.toggle("active", selectedOrientation === "portrait");
-    if (btnOrientLandscape) btnOrientLandscape.classList.toggle("active", selectedOrientation === "landscape");
-
-    selectedNup = [1, 2, 4].includes(s.nup) ? s.nup : 1;
-    if (btnNup1) btnNup1.classList.toggle("active", selectedNup === 1);
-    if (btnNup2) btnNup2.classList.toggle("active", selectedNup === 2);
-    if (btnNup4) btnNup4.classList.toggle("active", selectedNup === 4);
+    autoNupFromLandscape = false;
+    setOrientationSelection(s.orientation);
+    setNupSelection(s.nup);
 
     if (pageRangeInput) {
         pageRangeInput.value = s.pageRangeMode === "custom"
@@ -997,62 +1032,14 @@ btnPaperA3.addEventListener("click", () => {
 });
 
 // Orientation toggles
-btnOrientAuto.addEventListener("click", () => {
-    selectedOrientation = "auto";
-    btnOrientAuto.classList.add("active");
-    btnOrientPortrait.classList.remove("active");
-    btnOrientLandscape.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
-btnOrientPortrait.addEventListener("click", () => {
-    selectedOrientation = "portrait";
-    btnOrientPortrait.classList.add("active");
-    btnOrientAuto.classList.remove("active");
-    btnOrientLandscape.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
-btnOrientLandscape.addEventListener("click", () => {
-    selectedOrientation = "landscape";
-    btnOrientLandscape.classList.add("active");
-    btnOrientAuto.classList.remove("active");
-    btnOrientPortrait.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
+btnOrientAuto.addEventListener("click", () => handleOrientationChange("auto"));
+btnOrientPortrait.addEventListener("click", () => handleOrientationChange("portrait"));
+btnOrientLandscape.addEventListener("click", () => handleOrientationChange("landscape"));
 
 // Handout N-up toggles
-btnNup1.addEventListener("click", () => {
-    selectedNup = 1;
-    btnNup1.classList.add("active");
-    btnNup2.classList.remove("active");
-    btnNup4.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
-btnNup2.addEventListener("click", () => {
-    selectedNup = 2;
-    btnNup2.classList.add("active");
-    btnNup1.classList.remove("active");
-    btnNup4.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
-btnNup4.addEventListener("click", () => {
-    selectedNup = 4;
-    btnNup4.classList.add("active");
-    btnNup1.classList.remove("active");
-    btnNup2.classList.remove("active");
-    syncControlsToActiveEntry();
-    updateActiveChipBadge();
-    schedulePreview();
-});
+btnNup1.addEventListener("click", () => handleNupChange(1));
+btnNup2.addEventListener("click", () => handleNupChange(2));
+btnNup4.addEventListener("click", () => handleNupChange(4));
 
 // =========================================================================
 // Submit Flow (Independent Per-File Upload under Single Bundle Tag)
