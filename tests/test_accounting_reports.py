@@ -304,7 +304,8 @@ class TestSummaryCsvExportAndEndpoints:
             )
             assert closures_bytes.startswith(b"\xef\xbb\xbf")
             closures_text = closures_bytes.decode("utf-8-sig")
-            rows = list(csv.reader(io.StringIO(closures_text)))
+            assert ";" in closures_text.splitlines()[0]
+            rows = list(csv.reader(io.StringIO(closures_text), delimiter=";"))
             assert rows[0] == [
                 "Tarih",
                 "Tamamlanan İş",
@@ -318,7 +319,11 @@ class TestSummaryCsvExportAndEndpoints:
                 "Kapanış Saati",
             ]
             assert rows[1][0] == "2026-04-10"
+            assert rows[1][5] == "12.50"
+            assert rows[1][6] == "10.00"
+            assert rows[1][7] == "-2.50"
             assert rows[1][8] == "'+eksik sayım"
+            assert "T" not in rows[1][9]
 
             jobs_bytes = store.export_period_csv(
                 period="custom",
@@ -328,7 +333,8 @@ class TestSummaryCsvExportAndEndpoints:
             )
             assert jobs_bytes.startswith(b"\xef\xbb\xbf")
             jobs_text = jobs_bytes.decode("utf-8-sig")
-            job_rows = list(csv.reader(io.StringIO(jobs_text)))
+            assert ";" in jobs_text.splitlines()[0]
+            job_rows = list(csv.reader(io.StringIO(jobs_text), delimiter=";"))
             assert job_rows[0] == [
                 "Tarih",
                 "Saat",
@@ -381,3 +387,12 @@ class TestSummaryCsvExportAndEndpoints:
         assert export_res.headers["content-type"].startswith("text/csv")
         assert "attachment;" in export_res.headers["content-disposition"]
         assert export_res.content.startswith(b"\xef\xbb\xbf")
+        exported_rows = list(
+            csv.reader(
+                io.StringIO(export_res.content.decode("utf-8-sig")),
+                delimiter=";",
+            )
+        )
+        assert len(exported_rows) == 2
+        assert len(exported_rows[0]) == 11
+        assert exported_rows[1][10] == "HP LaserJet"

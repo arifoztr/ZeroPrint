@@ -251,6 +251,7 @@ class TestAccountingApiIntegration:
         assert res.status_code == 200
         assert res.headers["content-type"].startswith("text/csv")
         assert "attachment; filename=" in res.headers["content-disposition"]
+        assert res.content.startswith(b"\xef\xbb\xbf")
         assert "api-exp" in res.text
 
         # Invalid format

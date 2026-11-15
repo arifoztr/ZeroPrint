@@ -84,11 +84,12 @@ async def export_accounting_report(
             detail=f"Unsupported export format: {format}. Supported: 'csv'",
         )
     csv_content = state.accounting.export_csv(date)
+    csv_bytes = csv_content.encode("utf-8-sig")
     safe_date = re.sub(r"[^0-9A-Za-z_-]", "", date or "") or "today"
     filename = f"z_report_{safe_date}.csv"
     return Response(
-        content=csv_content,
-        media_type="text/csv",
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
         },

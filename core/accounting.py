@@ -1319,7 +1319,7 @@ class AccountingStore:
         end_str = curr_end.isoformat()
 
         output = io.StringIO()
-        writer = csv.writer(output)
+        writer = csv.writer(output, delimiter=";")
 
         with self._lock:
             if norm_scope == "closures":
@@ -1350,6 +1350,7 @@ class AccountingStore:
                     (start_str, end_str),
                 ).fetchall()
                 for r in rows:
+                    closed_at_display = str(r["closed_at_str"] or "").replace("T", " ")
                     writer.writerow(
                         [
                             r["date_str"],
@@ -1361,7 +1362,7 @@ class AccountingStore:
                             f"{float(r['counted_amount'] or 0.0):.2f}",
                             f"{float(r['difference'] or 0.0):.2f}",
                             _sanitize_csv_cell(r["note"] or ""),
-                            _sanitize_csv_cell(r["closed_at_str"] or ""),
+                            _sanitize_csv_cell(closed_at_display),
                         ]
                     )
             else:
