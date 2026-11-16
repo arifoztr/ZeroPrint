@@ -1286,6 +1286,23 @@ if (btnPresetM10) {
     });
 }
 
+let activeCropObjectUrl = null;
+
+function revokeCropObjectUrl() {
+    if (activeCropObjectUrl) {
+        try {
+            URL.revokeObjectURL(activeCropObjectUrl);
+        } catch (e) {}
+        activeCropObjectUrl = null;
+    }
+}
+
+function closeCropModal() {
+    if (cropModal) cropModal.style.display = "none";
+    if (cropTargetImg) cropTargetImg.src = "";
+    revokeCropObjectUrl();
+}
+
 if (btnCropOpen) {
     btnCropOpen.addEventListener("click", () => {
         const activeEntry = getActiveFileEntry();
@@ -1306,19 +1323,27 @@ if (btnCropOpen) {
             btnPresetM10.classList.toggle("active", lPct === 10 && tPct === 10 && rPct === 10 && bPct === 10);
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            if (cropTargetImg) cropTargetImg.src = e.target.result;
+        revokeCropObjectUrl();
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+            activeCropObjectUrl = URL.createObjectURL(file);
+            if (cropTargetImg) cropTargetImg.src = activeCropObjectUrl;
             if (cropModal) cropModal.style.display = "flex";
             updateCropOverlayUI();
-        };
-        reader.readAsDataURL(file);
+        } else {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (cropTargetImg) cropTargetImg.src = e.target.result;
+                if (cropModal) cropModal.style.display = "flex";
+                updateCropOverlayUI();
+            };
+            reader.readAsDataURL(file);
+        }
     });
 }
 
 if (btnCropClose) {
     btnCropClose.addEventListener("click", () => {
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
     });
 }
 
@@ -1332,7 +1357,7 @@ if (btnCropReset) {
         selectedCropBox = null;
         if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
         syncControlsToActiveEntry();
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
         schedulePreview();
     });
 }
@@ -1352,7 +1377,7 @@ if (btnCropApply) {
             if (cropStatusBadge) cropStatusBadge.textContent = "Kırpıldı";
         }
         syncControlsToActiveEntry();
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
         schedulePreview();
     });
 }
@@ -1361,6 +1386,9 @@ if (btnCropApply) {
 // Reset
 // =========================================================================
 function resetMobileForm(clearBundle = true) {
+    closeCropModal();
+    if (previewZoomModal) previewZoomModal.style.display = "none";
+    if (zoomImg) zoomImg.src = "";
     fileEntries = [];
     activeFileIndex = 0;
     selectedFiles = [];

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -81,6 +82,27 @@ class AppState:
     accounting: AccountingStore = field(default_factory=get_accounting_store)
     supplies: SuppliesTracker = field(default_factory=get_supplies_tracker)
     autopilot: AutoPilotManager = field(default_factory=AutoPilotManager)
+    printing_jobs: set[str] = field(default_factory=set)
+    _printing_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
+    bundle_pending_bytes: dict[str, int] = field(default_factory=dict)
+    _bundle_quota_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
+
+    def claim_job_for_print(self, job_id: str) -> bool:
+        """Atomically claim `job_id` for printing; return False if already printing."""
+        with self._printing_lock:
+            if job_id in self.printing_jobs:
+                return False
+            self.printing_jobs.add(job_id)
+            return True
+
+    def release_job_for_print(self, job_id: str) -> None:
+        """Release the in-progress print claim for `job_id`."""
+        with self._printing_lock:
+            self.printing_jobs.discard(job_id)
 
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""

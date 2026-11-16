@@ -3186,3 +3186,256 @@ def test_frontend_anti_ai_slop_no_emojis_and_no_backdrop_blur() -> None:
             assert "blur(" not in css_lower, f"blur() found in {role}/css/style.css"
     finally:
         reset_state()
+
+
+def test_lan_client_restricted_from_kiosk_and_allowed_mobile_and_public_kiosk_get() -> (
+    None
+):
+    """Non-loopback LAN clients cannot access kiosk/admin endpoints/WS, but can use mobile, QR, config, and upload."""
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    _, state, _ = make_test_environment()
+    try:
+        app = create_app(kiosk_manager=state.ws_manager)
+        lan_client = TestClient(app, client=("192.168.1.50", 54321))
+
+        # Blocked kiosk/admin endpoints for LAN clients -> 403
+        for method, path in (
+            ("GET", "/"),
+            ("GET", "/kiosk"),
+            ("GET", "/kiosk/"),
+            ("GET", "/client/kiosk/index.html"),
+            ("GET", "/api/jobs"),
+            ("GET", "/api/bundles"),
+            ("GET", "/api/kiosk/accounting/report"),
+            ("GET", "/api/kiosk/supplies"),
+            ("POST", "/api/kiosk/config"),
+            ("POST", "/api/kiosk/qr"),
+        ):
+            res = lan_client.request(method, path, follow_redirects=False)
+            assert res.status_code == 403, f"Expected 403 for LAN {method} {path}"
+            assert (
+                res.json()["detail"] == "Kiosk endpoints are restricted to local LAN."
+            )
+
+        # Blocked WebSocket /ws/kiosk for LAN clients -> 1008
+        with (
+            pytest.raises(WebSocketDisconnect) as exc_info,
+            lan_client.websocket_connect("/ws/kiosk"),
+        ):
+            pass
+        assert exc_info.value.code == 1008
+        assert len(state.ws_manager.active_connections) == 0
+
+        # Allowed endpoints for LAN clients
+        res_qr = lan_client.get("/api/kiosk/qr")
+        assert res_qr.status_code == 200
+        token = res_qr.json()["token"]
+
+        res_cfg = lan_client.get("/api/kiosk/config")
+        assert res_cfg.status_code == 200
+
+        res_mobile = lan_client.get("/mobile/", follow_redirects=False)
+        assert res_mobile.status_code == 307
+        assert res_mobile.headers["location"] == "/client/mobile/index.html"
+
+        res_station = lan_client.get("/station/", follow_redirects=False)
+        assert res_station.status_code == 307
+        assert res_station.headers["location"] == "/client/station/index.html"
+
+        ch = lan_client.get("/api/challenge").json()
+        nonce = solve_pow(ch["challenge"], ch["difficulty"])
+        pdf_bytes = create_valid_pdf_bytes(1)
+        res_upload = lan_client.post(
+            "/api/upload",
+            files={"file": ("lan_doc.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+            },
+        )
+        assert res_upload.status_code == 200
+        job_id = res_upload.json()["job_id"]
+        assert state.job_clients[job_id] == "192.168.1.50"
+
+        # Tunnel requests must also block /station* and /api/printers, while allowing GET /api/kiosk/config
+        local_client = TestClient(app)
+        tunnel_headers = {"CF-Connecting-IP": "203.0.113.42", "CF-Ray": "89abcdef-IST"}
+        for path in (
+            "/station",
+            "/station/",
+            "/client/station/index.html",
+            "/api/printers",
+        ):
+            res_tun = local_client.get(
+                path, headers=tunnel_headers, follow_redirects=False
+            )
+            assert res_tun.status_code == 403, f"Expected 403 for tunnel GET {path}"
+
+        res_tun_cfg = local_client.get("/api/kiosk/config", headers=tunnel_headers)
+        assert res_tun_cfg.status_code == 200
+    finally:
+        reset_state()
+
+
+def test_concurrent_execute_print_job_returns_409_conflict() -> None:
+    """Concurrent print attempts on the same job_id are rejected with HTTP 409."""
+    import threading
+
+    from fastapi import HTTPException
+
+    from server.routes import execute_print_job
+
+    client, state, spooler = make_test_environment()
+    try:
+        token = state.qr_manager.current_token()
+        ch = client.get("/api/challenge").json()
+        nonce = solve_pow(ch["challenge"], ch["difficulty"])
+        res = client.post(
+            "/api/upload",
+            files={"file": ("race.pdf", create_valid_pdf_bytes(1), "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch["challenge"],
+                "pow_nonce": nonce,
+            },
+        )
+        assert res.status_code == 200
+        job_id = res.json()["job_id"]
+
+        entered_spooler = threading.Event()
+        release_spooler = threading.Event()
+        orig_print_pdf = spooler.print_pdf
+
+        def slow_print_pdf(*args: Any, **kwargs: Any) -> None:
+            entered_spooler.set()
+            release_spooler.wait(timeout=3.0)
+            orig_print_pdf(*args, **kwargs)
+
+        spooler.print_pdf = slow_print_pdf  # type: ignore[method-assign]
+
+        async def _run_concurrent() -> tuple[Any, Any]:
+            first_task = asyncio.create_task(
+                execute_print_job(job_id=job_id, printer="DeskJet")
+            )
+            await asyncio.to_thread(entered_spooler.wait, 2.0)
+            second_task = asyncio.create_task(
+                execute_print_job(job_id=job_id, printer="DeskJet")
+            )
+            second_res = await asyncio.gather(second_task, return_exceptions=True)
+            release_spooler.set()
+            first_res = await first_task
+            return first_res, second_res[0]
+
+        first_res, second_exc = asyncio.run(_run_concurrent())
+        assert first_res["status"] == "printed"
+        assert isinstance(second_exc, HTTPException)
+        assert second_exc.status_code == 409
+        assert second_exc.detail == "Job is already being printed"
+        assert job_id not in state.printing_jobs
+    finally:
+        reset_state()
+
+
+def test_bundle_append_toctou_pending_bytes_atomic_limit() -> None:
+    """Appending to an existing bundle respects in-flight pending bytes atomically under lock."""
+    client, state, _ = make_test_environment()
+    try:
+        pdf_bytes = create_valid_pdf_bytes(1)
+        state.quota_manager = QuotaManager(max_bytes=len(pdf_bytes) + 300, max_active=1)
+
+        token = state.qr_manager.current_token()
+        ch1 = client.get("/api/challenge").json()
+        res1 = client.post(
+            "/api/upload",
+            files={"file": ("part1.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch1["challenge"],
+                "pow_nonce": solve_pow(ch1["challenge"], ch1["difficulty"]),
+                "bundle_mode": "true",
+            },
+        )
+        assert res1.status_code == 200
+        bundle_id = res1.json()["bundle_id"]
+
+        # Simulate concurrent in-flight bundle append holding pending bytes
+        state.bundle_pending_bytes[bundle_id] = 250
+
+        ch2 = client.get("/api/challenge").json()
+        res2 = client.post(
+            "/api/upload",
+            files={"file": ("part2.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "token": token,
+                "pow_challenge": ch2["challenge"],
+                "pow_nonce": solve_pow(ch2["challenge"], ch2["difficulty"]),
+                "bundle_id": bundle_id,
+            },
+        )
+        assert res2.status_code == 429
+        assert "Combined bundle size exceeds" in res2.json()["detail"]
+        assert state.bundle_pending_bytes[bundle_id] == 250
+    finally:
+        reset_state()
+
+
+def test_tunnel_manager_lock_atexit_once_and_watchdog_kill_on_timeout(
+    tmp_path: Any,
+) -> None:
+    """TunnelManager registers atexit once and kills cloudflared if terminate wait times out."""
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from server.tunnel import TunnelManager
+
+    mgr = TunnelManager(port=8000)
+    mock_thread = MagicMock()
+    mock_thread.is_alive.side_effect = [False, False]
+    fake_sys = SimpleNamespace(
+        modules={},
+        platform=sys.platform,
+        frozen=False,
+    )
+
+    with (
+        patch("server.tunnel.sys", fake_sys),
+        patch.dict(
+            "os.environ", {"PYTEST_CURRENT_TEST": "", "ZEROPRINT_NO_TUNNEL": ""}
+        ),
+        patch("server.tunnel.find_cloudflared", return_value="cloudflared"),
+        patch("server.tunnel.threading.Thread", return_value=mock_thread),
+        patch("server.tunnel.atexit.register") as mock_atexit,
+    ):
+        mgr.start()
+        mgr.start()
+        assert mock_atexit.call_count == 1
+
+    mgr2 = TunnelManager(port=8000)
+    mock_proc = MagicMock()
+    mock_proc.pid = 4242
+    mock_proc.poll.side_effect = [None, None]
+
+    def _wait_timeout(timeout: float = 2.0) -> int:
+        raise subprocess.TimeoutExpired(cmd="cloudflared", timeout=timeout)
+
+    mock_proc.wait.side_effect = _wait_timeout
+
+    def _sleep_and_stop(_sec: float) -> None:
+        mgr2._stop_event.set()
+
+    with (
+        patch("server.tunnel.get_base_dir", return_value=tmp_path),
+        patch("server.tunnel.subprocess.Popen", return_value=mock_proc),
+        patch("server.tunnel.time.monotonic", side_effect=[0.0, 999.0]),
+        patch("server.tunnel.time.sleep", side_effect=_sleep_and_stop),
+    ):
+        mgr2._stop_event.clear()
+        mgr2._watchdog_loop("cloudflared", None)
+
+    mock_proc.terminate.assert_called_once()
+    mock_proc.kill.assert_called_once()

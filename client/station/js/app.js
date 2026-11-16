@@ -95,6 +95,8 @@ let selectedOrientation = "auto";
 let selectedNup = 1;
 let autoNupFromLandscape = false;
 let autoResetTimer = null;
+let autoResetAt = 0;
+let activeCropObjectUrl = null;
 let isCustomRangeMode = false;
 let applyAllFeedbackTimer = null;
 
@@ -815,10 +817,12 @@ function startQRCountdown() {
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
         fetchQR(false);
+        checkAutoResetDeadline();
     }
 });
 window.addEventListener("focus", () => {
     fetchQR(false);
+    checkAutoResetDeadline();
 });
 setInterval(() => fetchQR(false), 15000);
 
@@ -1113,11 +1117,37 @@ document.querySelectorAll(".btn-range-preset").forEach(btn => {
     });
 });
 
+function checkAutoResetDeadline() {
+    if (!autoResetAt) return;
+    const rem = Math.max(0, Math.ceil((autoResetAt - Date.now()) / 1000));
+    if (resetCountdown) resetCountdown.textContent = rem;
+    if (Date.now() >= autoResetAt || rem <= 0) {
+        resetStationForm(true);
+    }
+}
+
+function revokeCropObjectUrl() {
+    if (activeCropObjectUrl) {
+        try {
+            URL.revokeObjectURL(activeCropObjectUrl);
+        } catch (e) {}
+        activeCropObjectUrl = null;
+    }
+}
+
+function closeCropModal() {
+    if (cropModal) cropModal.style.display = "none";
+    if (cropTargetImg) cropTargetImg.src = "";
+    revokeCropObjectUrl();
+}
+
 function resetStationForm(clearBundle = true) {
+    autoResetAt = 0;
     if (autoResetTimer) {
         clearInterval(autoResetTimer);
         autoResetTimer = null;
     }
+    closeCropModal();
     if (applyAllFeedbackTimer) {
         clearTimeout(applyAllFeedbackTimer);
         applyAllFeedbackTimer = null;
@@ -1201,6 +1231,7 @@ if (btnBundleNewCustomer) {
 
 if (btnAddToBundle) {
     btnAddToBundle.addEventListener("click", () => {
+        autoResetAt = 0;
         if (autoResetTimer) {
             clearInterval(autoResetTimer);
             autoResetTimer = null;
@@ -1314,19 +1345,27 @@ if (btnCropOpen) {
             btnPresetM10.classList.toggle("active", isM10);
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            if (cropTargetImg) cropTargetImg.src = e.target.result;
+        revokeCropObjectUrl();
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+            activeCropObjectUrl = URL.createObjectURL(file);
+            if (cropTargetImg) cropTargetImg.src = activeCropObjectUrl;
             if (cropModal) cropModal.style.display = "flex";
             updateCropOverlayUI();
-        };
-        reader.readAsDataURL(file);
+        } else {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (cropTargetImg) cropTargetImg.src = e.target.result;
+                if (cropModal) cropModal.style.display = "flex";
+                updateCropOverlayUI();
+            };
+            reader.readAsDataURL(file);
+        }
     });
 }
 
 if (btnCropClose) {
     btnCropClose.addEventListener("click", () => {
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
     });
 }
 
@@ -1339,7 +1378,7 @@ if (btnCropReset) {
         updateCropOverlayUI();
         selectedCropBox = null;
         if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
         onActiveSettingsMutated(true);
     });
 }
@@ -1358,7 +1397,7 @@ if (btnCropApply) {
             selectedCropBox = [l, t, r, b];
             if (cropStatusBadge) cropStatusBadge.textContent = "Kırpıldı";
         }
-        if (cropModal) cropModal.style.display = "none";
+        closeCropModal();
         onActiveSettingsMutated(true);
     });
 }
@@ -1503,17 +1542,11 @@ btnSubmit.addEventListener("click", async () => {
         resultView.style.display = "flex";
         tagNumber.textContent = activeBundleTag || "#---";
 
-        // 15 saniye sonra bir sonraki müşteri için otomatik sıfırla
-        let rem = 15;
-        resetCountdown.textContent = rem;
+        // 15 saniye sonra bir sonraki müşteri için otomatik sıfırla (duvar saati tabanlı)
+        autoResetAt = Date.now() + 15000;
+        if (resetCountdown) resetCountdown.textContent = "15";
         if (autoResetTimer) clearInterval(autoResetTimer);
-        autoResetTimer = setInterval(() => {
-            rem--;
-            resetCountdown.textContent = rem;
-            if (rem <= 0) {
-                resetStationForm(true);
-            }
-        }, 1000);
+        autoResetTimer = setInterval(checkAutoResetDeadline, 500);
 
     } catch (err) {
         btnSubmit.innerHTML = defaultSubmitBtnHtml;

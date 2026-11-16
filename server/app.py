@@ -74,6 +74,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             pass
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _is_loopback_client(request_or_ws: Request | WebSocket) -> bool:
+    """Return True if the direct TCP peer is a local loopback host."""
+    client = getattr(request_or_ws, "client", None)
+    raw_host = getattr(client, "host", None) if client is not None else None
+    host = (raw_host or "").strip().lower()
+    if not host:
+        return True
+    return host in _LOOPBACK_HOSTS
+
+
 def _normalize_tunnel_path(raw_path: str) -> str:
     """Decode, collapse slashes, and normalize a URL path for tunnel ACL checks."""
     decoded = urllib.parse.unquote(raw_path or "/").replace("\\", "/")
@@ -83,8 +96,10 @@ def _normalize_tunnel_path(raw_path: str) -> str:
     return posixpath.normpath(collapsed).lower()
 
 
-def _is_restricted_tunnel_path(candidate: str, method: str, allow_qr: bool) -> bool:
-    """Return True if a lowercase URL path is restricted over Cloudflare Tunnel."""
+def _is_restricted_tunnel_path(
+    candidate: str, method: str, allow_public_kiosk_get: bool
+) -> bool:
+    """Return True if a lowercase URL path is a restricted kiosk/admin endpoint."""
     is_kiosk_page = candidate in ("/", "/kiosk") or candidate.startswith(
         ("/kiosk/", "/client/kiosk")
     )
@@ -93,10 +108,21 @@ def _is_restricted_tunnel_path(candidate: str, method: str, allow_qr: bool) -> b
         or candidate.startswith(("/api/jobs/", "/api/bundles/"))
         or (
             candidate.startswith("/api/kiosk/")
-            and not (allow_qr and method == "GET" and candidate == "/api/kiosk/qr")
+            and not (
+                allow_public_kiosk_get
+                and method == "GET"
+                and candidate in ("/api/kiosk/qr", "/api/kiosk/config")
+            )
         )
     )
     return is_kiosk_page or is_kiosk_api
+
+
+def _is_restricted_tunnel_only_path(candidate: str) -> bool:
+    """Return True if a lowercase URL path is restricted over Cloudflare Tunnel."""
+    return candidate in ("/station", "/api/printers") or candidate.startswith(
+        ("/station/", "/client/station", "/api/printers/")
+    )
 
 
 def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
@@ -122,15 +148,24 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def _restrict_kiosk_over_tunnel(request: Request, call_next):
-        if is_tunnel_request(request):
+        is_tunnel = is_tunnel_request(request)
+        is_non_loopback = not _is_loopback_client(request)
+        if is_tunnel or is_non_loopback:
             raw_path = request.url.path or "/"
             raw_lower = raw_path.lower()
             norm_path = _normalize_tunnel_path(raw_path)
             method = request.method.upper()
-            allow_qr = raw_path == "/api/kiosk/qr" and norm_path == "/api/kiosk/qr"
-            if _is_restricted_tunnel_path(
-                norm_path, method, allow_qr
-            ) or _is_restricted_tunnel_path(raw_lower, method, allow_qr):
+            allow_public_kiosk_get = (
+                raw_path == "/api/kiosk/qr" and norm_path == "/api/kiosk/qr"
+            ) or (raw_path == "/api/kiosk/config" and norm_path == "/api/kiosk/config")
+            restricted_kiosk = _is_restricted_tunnel_path(
+                norm_path, method, allow_public_kiosk_get
+            ) or _is_restricted_tunnel_path(raw_lower, method, allow_public_kiosk_get)
+            restricted_tunnel_only = is_tunnel and (
+                _is_restricted_tunnel_only_path(norm_path)
+                or _is_restricted_tunnel_only_path(raw_lower)
+            )
+            if restricted_kiosk or restricted_tunnel_only:
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Kiosk endpoints are restricted to local LAN."},
@@ -197,7 +232,7 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
     # Expose WebSocket route for print-shop kiosk dashboard
     @app.websocket("/ws/kiosk")
     async def websocket_kiosk(websocket: WebSocket) -> None:
-        if is_tunnel_request(websocket):
+        if is_tunnel_request(websocket) or not _is_loopback_client(websocket):
             await websocket.close(code=1008)
             return
         manager = get_state().ws_manager

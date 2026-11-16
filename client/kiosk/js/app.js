@@ -130,6 +130,9 @@ const autopilotStatusText = document.getElementById("autopilot-status-text");
 const autopilotPrintedCountEl = document.getElementById("autopilot-printed-count");
 const btnAutopilotStop = document.getElementById("btn-autopilot-stop");
 let draggedJobId = null;
+let lastRenderedJobsSignature = null;
+let pendingQueueRender = false;
+const jobRowPrinters = new Map();
 let autopilotTimerId = null;
 let autopilotRemainingSeconds = 0;
 let autopilotPrintedCount = 0;
@@ -1203,11 +1206,16 @@ function renderSingleJobRow(job) {
 
     const rowSelect = row.querySelector(".job-printer-select");
     if (rowSelect) {
-        if (selectedPrinter && selectedPrinter !== "auto" && availablePrinters.some(pr => pr.name === selectedPrinter)) {
-            rowSelect.value = selectedPrinter;
+        const savedRowPrinter = jobRowPrinters.get(String(job.job_id));
+        const preferredPrinter = savedRowPrinter !== undefined ? savedRowPrinter : selectedPrinter;
+        if (preferredPrinter && preferredPrinter !== "auto" && availablePrinters.some(pr => pr.name === preferredPrinter)) {
+            rowSelect.value = preferredPrinter;
         } else {
             rowSelect.value = "auto";
         }
+        rowSelect.addEventListener("change", () => {
+            jobRowPrinters.set(String(job.job_id), normalizePrinterValue(rowSelect.value));
+        });
     }
 
     const printBtn = row.querySelector(".btn-print");
@@ -1274,6 +1282,7 @@ function renderSingleJobRow(job) {
         row.classList.remove("dragging");
         document.querySelectorAll(".spool-row.drag-over").forEach(el => el.classList.remove("drag-over"));
         draggedJobId = null;
+        flushDeferredQueueRender();
     });
 
     row.addEventListener("drop", (e) => {
@@ -1298,8 +1307,110 @@ function renderSingleJobRow(job) {
     return row;
 }
 
+function buildJobsRenderSignature(jobs) {
+    const normalizedJobs = (jobs || []).map(j => ({
+        job_id: j.job_id ?? "",
+        tag: j.tag ?? "",
+        bundle_id: j.bundle_id ?? "",
+        filename: j.filename ?? "",
+        pages: j.pages ?? 0,
+        copies: j.copies ?? 1,
+        color: Boolean(j.color),
+        duplex: Boolean(j.duplex),
+        color_pages: j.color_pages ?? null,
+        bw_pages: j.bw_pages ?? null,
+        total_faces: j.total_faces ?? null,
+        page_range: j.page_range ?? "all",
+        paper_size: j.paper_size ?? "A4",
+        orientation: j.orientation ?? "auto",
+        nup: j.nup ?? 1,
+        is_vip: Boolean(j.is_vip),
+        order_index: j.order_index ?? null
+    }));
+    return JSON.stringify({
+        priceBw: Number.isFinite(priceBw) ? priceBw : 1.5,
+        priceColor: Number.isFinite(priceColor) ? priceColor : 5.0,
+        selectedPrinter: selectedPrinter || "auto",
+        printers: availablePrinters.map(pr => ({
+            name: pr.name,
+            ready: pr.is_ready !== false
+        })),
+        jobs: normalizedJobs
+    });
+}
+
+function isQueueInteractionActive() {
+    if (draggedJobId !== null) return true;
+    if (!jobList) return false;
+    const activeEl = document.activeElement;
+    if (activeEl && jobList.contains(activeEl) && activeEl.matches("select.job-printer-select")) {
+        return true;
+    }
+    return Boolean(jobList.querySelector("select.job-printer-select:focus"));
+}
+
+function flushDeferredQueueRender() {
+    if (pendingQueueRender && !isQueueInteractionActive()) {
+        pendingQueueRender = false;
+        renderQueue(cachedJobs);
+    }
+}
+
+function updateQueueTtlInPlace(jobs) {
+    if (!jobList) return;
+    const groupedEntries = groupQueueItems(jobs);
+    const children = Array.from(jobList.children);
+    groupedEntries.forEach(entry => {
+        if (entry.type === "bundle") {
+            const card = children.find(
+                el => el.classList.contains("bundle-card") && el.getAttribute("data-bundle-id") === String(entry.bundleId)
+            );
+            if (!card) return;
+            const minTtlRemaining = entry.jobs.reduce((min, j) => {
+                const ageSec = Number(j.age || 0);
+                return Math.min(min, Math.max(0, JOB_TTL_SECONDS - ageSec));
+            }, JOB_TTL_SECONDS);
+            const ttlClass = minTtlRemaining <= 30 ? "critical" : (minTtlRemaining <= 60 ? "warn" : "");
+            const ttlEl = card.querySelector(".job-ttl");
+            if (ttlEl) {
+                ttlEl.className = `job-ttl ${ttlClass}`.trim();
+                ttlEl.textContent = `Kalan süre ${formatRemainingTime(minTtlRemaining)}`;
+            }
+        } else {
+            const job = entry.job;
+            const row = children.find(
+                el => el.classList.contains("job-row") && el.getAttribute("data-job-id") === String(job.job_id)
+            );
+            if (!row) return;
+            const ttlRemaining = Math.max(0, JOB_TTL_SECONDS - Number(job.age || 0));
+            const ttlClass = ttlRemaining <= 30 ? "critical" : (ttlRemaining <= 60 ? "warn" : "");
+            const ttlEl = row.querySelector(".job-ttl");
+            if (ttlEl) {
+                ttlEl.className = `job-ttl ${ttlClass}`.trim();
+                ttlEl.textContent = `Kalan süre ${formatRemainingTime(ttlRemaining)}`;
+            }
+        }
+    });
+}
+
+if (jobList) {
+    jobList.addEventListener("focusout", (e) => {
+        if (e.target && e.target.matches && e.target.matches("select.job-printer-select")) {
+            setTimeout(flushDeferredQueueRender, 0);
+        }
+    });
+}
+
 function renderQueue(jobs) {
     cachedJobs = Array.isArray(jobs) ? jobs : [];
+
+    const activeJobIds = new Set(cachedJobs.map(j => String(j.job_id)));
+    for (const storedId of jobRowPrinters.keys()) {
+        if (!activeJobIds.has(storedId)) {
+            jobRowPrinters.delete(storedId);
+        }
+    }
+
     queueCountBadge.textContent = String(cachedJobs.length);
     if (queueBadge) queueBadge.textContent = `${cachedJobs.length} İş`;
     const sidebarQueueBadge = document.getElementById("sidebarQueueBadge");
@@ -1309,12 +1420,31 @@ function renderQueue(jobs) {
     }
 
     if (cachedJobs.length === 0) {
+        if (isQueueInteractionActive()) {
+            pendingQueueRender = true;
+            return;
+        }
+        pendingQueueRender = false;
+        lastRenderedJobsSignature = "EMPTY";
         emptyState.style.display = "flex";
         jobList.style.display = "none";
         jobList.innerHTML = "";
         return;
     }
 
+    const nextSignature = buildJobsRenderSignature(cachedJobs);
+    if (nextSignature === lastRenderedJobsSignature && jobList.children.length > 0) {
+        updateQueueTtlInPlace(cachedJobs);
+        return;
+    }
+
+    if (isQueueInteractionActive()) {
+        pendingQueueRender = true;
+        return;
+    }
+
+    pendingQueueRender = false;
+    lastRenderedJobsSignature = nextSignature;
     emptyState.style.display = "none";
     jobList.style.display = "flex";
     jobList.innerHTML = "";
@@ -2291,7 +2421,9 @@ function connectWebSocket() {
 
     ws.onerror = (err) => {
         console.error("WebSocket error:", err);
-        ws.close();
+        if (ws && ws.readyState !== WebSocket.CLOSED && ws.readyState !== WebSocket.CLOSING) {
+            ws.close();
+        }
     };
 }
 const setupWebSocket = connectWebSocket;
@@ -3731,9 +3863,6 @@ function initClosureHandlers() {
                 }, 1000);
             }
         });
-    }
-    if (window.location.hash === "#closure") {
-        openClosurePage();
     }
 }
 

@@ -1089,7 +1089,14 @@ class WindowsSpooler:
             )
             hdc = dc.GetHandleOutput() if hasattr(dc, "GetHandleOutput") else None
             if hdc and hasattr(win32gui, "ResetDC"):
-                win32gui.ResetDC(hdc, devmode)
+                reset_res = win32gui.ResetDC(hdc, devmode)
+                if not reset_res:
+                    logger.warning(
+                        "win32gui.ResetDC failed for '%s' (hdc=%s); reverting to default DC settings.",
+                        printer_name,
+                        hdc,
+                    )
+                    return None
                 logger.debug(
                     "Applied DEVMODE to '%s': duplex=%s, paper=%s, orient=%s, color=%s, copies=%s",
                     printer_name,

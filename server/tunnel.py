@@ -77,17 +77,22 @@ class TunnelManager:
 
     def __init__(self, port: int = 8000) -> None:
         self.port = port
+        self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._public_url: str | None = None
+        self._atexit_registered: bool = False
 
     @property
     def public_url(self) -> str | None:
-        return self._public_url
+        with self._lock:
+            return self._public_url
 
     def is_running(self) -> bool:
-        return self._proc is not None and self._proc.poll() is None
+        with self._lock:
+            proc = self._proc
+        return proc is not None and proc.poll() is None
 
     def start(self, state: AppState | None = None) -> None:
         """Start the tunnel manager watchdog in a daemon thread."""
@@ -109,37 +114,42 @@ class TunnelManager:
             )
             return
 
-        if self._thread and self._thread.is_alive():
-            return
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
 
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._watchdog_loop,
-            args=(bin_path, state),
-            daemon=True,
-            name="CloudflareTunnelWatchdog",
-        )
-        self._thread.start()
-        atexit.register(self.stop, state=state)
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._watchdog_loop,
+                args=(bin_path, state),
+                daemon=True,
+                name="CloudflareTunnelWatchdog",
+            )
+            self._thread.start()
+            if not self._atexit_registered:
+                atexit.register(self.stop, state=state)
+                self._atexit_registered = True
 
     def stop(self, state: AppState | None = None) -> None:
         """Stop the cloudflared process and clear public URL."""
         self._stop_event.set()
         if state is not None:
             state.public_base_url = None
-        self._public_url = None
+        with self._lock:
+            self._public_url = None
+            proc = self._proc
+            self._proc = None
 
-        if self._proc is not None:
+        if proc is not None:
             try:
-                if self._proc.poll() is None:
-                    self._proc.terminate()
+                if proc.poll() is None:
+                    proc.terminate()
                     try:
-                        self._proc.wait(timeout=2.0)
+                        proc.wait(timeout=2.0)
                     except subprocess.TimeoutExpired:
-                        self._proc.kill()
+                        proc.kill()
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Error while terminating cloudflared process: %s", exc)
-            self._proc = None
 
     @staticmethod
     def _tunnel_is_dead(log_path: Path) -> bool:
@@ -187,8 +197,10 @@ class TunnelManager:
             ]
 
             try:
-                self._proc = subprocess.Popen(cmd, creationflags=creationflags)
-                logger.info("cloudflared process started (PID: %d)", self._proc.pid)
+                proc = subprocess.Popen(cmd, creationflags=creationflags)
+                with self._lock:
+                    self._proc = proc
+                logger.info("cloudflared process started (PID: %d)", proc.pid)
             except Exception as exc:  # noqa: BLE001
                 logger.error("Failed to start cloudflared: %s", exc)
                 time.sleep(5.0)
@@ -198,7 +210,7 @@ class TunnelManager:
             url_found: str | None = None
             deadline = time.monotonic() + 30.0
             while time.monotonic() < deadline and not self._stop_event.is_set():
-                if self._proc.poll() is not None:
+                if proc.poll() is not None:
                     break
                 if log_path.is_file():
                     try:
@@ -214,7 +226,8 @@ class TunnelManager:
                 time.sleep(0.4)
 
             if url_found and not self._stop_event.is_set():
-                self._public_url = url_found
+                with self._lock:
+                    self._public_url = url_found
                 if state is not None:
                     state.public_base_url = url_found
                 logger.info(
@@ -224,7 +237,7 @@ class TunnelManager:
 
                 # Monitor running tunnel process
                 while not self._stop_event.is_set():
-                    if self._proc.poll() is not None:
+                    if proc.poll() is not None:
                         logger.warning(
                             "cloudflared process exited unexpectedly. Restarting..."
                         )
@@ -240,14 +253,20 @@ class TunnelManager:
                 logger.warning("cloudflared tunnel URL not acquired within timeout.")
 
             # Tunnel died or failed to acquire URL, clear stale state
-            self._public_url = None
+            with self._lock:
+                self._public_url = None
+                if self._proc is proc:
+                    self._proc = None
             if state is not None:
                 state.public_base_url = None
 
-            if self._proc and self._proc.poll() is None:
+            if proc and proc.poll() is None:
                 try:
-                    self._proc.terminate()
-                    self._proc.wait(timeout=2.0)
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug(
                         "Failed to stop timed-out cloudflared process: %s", exc

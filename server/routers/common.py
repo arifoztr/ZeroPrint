@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import socket
 import sys
@@ -554,6 +555,12 @@ def _refresh_supply_alerts(
     return _dedupe_alerts(non_supply + fresh_supply)
 
 
+def _zeroize_bytearray(buf: bytearray | None) -> None:
+    """Overwrite a mutable bytearray buffer with 0x00 bytes in-place."""
+    if buf:
+        buf[:] = b"\x00" * len(buf)
+
+
 async def execute_print_job(
     job_id: str,
     printer: str = "auto",
@@ -565,281 +572,344 @@ async def execute_print_job(
 ) -> dict[str, Any]:
     """Execute printing of a queued job, record accounting/supplies, and zeroize memory."""
     state = _routes_attr("get_state", get_state)()
-    job = state.store.get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    tag = job.tag
-    filename = job.filename
-    copies = max(1, job.copies)
-    page_range = job.page_range
-    file_type = job.file_type
-    job_bundle_id = getattr(job, "bundle_id", None)
-
-    pref_printer = printer if printer is not None else "auto"
-    target_printer = pref_printer
-    routing_reason = ""
-    alerts: list[dict[str, Any]] = []
-    print_succeeded = False
+    if not state.claim_job_for_print(job_id):
+        raise HTTPException(status_code=409, detail="Job is already being printed")
 
     try:
-        pref_low = str(pref_printer).strip().lower()
-        needs_color = bool(job.color or getattr(job, "color_pages", 0) > 0)
-        supplies_tracker = getattr(state, "supplies", None)
-        resolver = _routes_attr("resolve_target_printer", resolve_target_printer)
+        job = state.store.get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
 
-        if (
-            not is_autopilot
-            and pref_low not in ("", "auto", "otomatik")
-            and resolver is not resolve_target_printer
-        ):
-            target_printer = resolver(state.spooler, pref_printer)
-            routing_reason = f"Manuel yazıcı seçimi: {target_printer}"
-            alerts = _collect_printer_and_supply_alerts(
-                state.spooler, target_printer, supplies_tracker
-            )
-        else:
-            routing_info = select_smart_printer(
-                state.spooler,
-                preferred=pref_printer,
-                color=needs_color,
-                supplies_tracker=supplies_tracker,
-            )
-            target_printer = routing_info["printer"]
-            routing_reason = routing_info.get("routing_reason", "")
-            alerts = list(routing_info.get("alerts") or [])
+        tag = job.tag
+        filename = job.filename
+        copies = max(1, job.copies)
+        page_range = job.page_range
+        file_type = job.file_type
+        job_bundle_id = getattr(job, "bundle_id", None)
 
-        payload_bytes = bytes(job.payload)
-        if (
-            file_type in ("docx", "pptx")
-            or (filename and filename.lower().endswith((".docx", ".pptx")))
-        ) and not payload_bytes.startswith(b"%PDF-"):
-            from core.office_converter import convert_office_to_pdf
+        pref_printer = printer if printer is not None else "auto"
+        target_printer = pref_printer
+        routing_reason = ""
+        alerts: list[dict[str, Any]] = []
+        print_succeeded = False
 
-            ext_type = (
-                file_type
-                if file_type in ("docx", "pptx")
-                else ("docx" if filename.lower().endswith(".docx") else "pptx")
-            )
-            payload_bytes = convert_office_to_pdf(payload_bytes, ext_type)
-
-        is_pdf = (
-            file_type in ("pdf", "docx", "pptx")
-            or payload_bytes.startswith(b"%PDF-")
-            or (filename and filename.lower().endswith((".pdf", ".docx", ".pptx")))
-        )
-        if is_pdf:
-            try:
-                from core.pdf_engine import apply_print_layout_in_ram, extract_pages
-
-                print_bytes = extract_pages(payload_bytes, page_range=page_range)
-                print_bytes = apply_print_layout_in_ram(
-                    print_bytes,
-                    paper_size=getattr(job, "paper_size", "A4"),
-                    orientation=getattr(job, "orientation", "auto"),
-                    nup=getattr(job, "nup", 1),
-                )
-            except Exception as exc:
-                logger.error(
-                    "PDF page extraction failed for job %s: %s",
-                    job_id,
-                    type(exc).__name__,
-                )
-                raise RuntimeError("PDF page extraction failed") from exc
-
-            for _ in range(copies):
-                try:
-                    state.spooler.print_pdf(
-                        target_printer,
-                        filename,
-                        print_bytes,
-                        color=bool(job.color),
-                        duplex=bool(getattr(job, "duplex", False)),
-                        paper_size=getattr(job, "paper_size", "A4"),
-                        orientation=getattr(job, "orientation", "auto"),
-                    )
-                except TypeError:
-                    state.spooler.print_pdf(
-                        target_printer,
-                        filename,
-                        print_bytes,
-                        color=bool(job.color),
-                        duplex=bool(getattr(job, "duplex", False)),
-                    )
-        elif file_type in ("png", "jpg", "jpeg", "webp"):
-            from core.pdf_engine import apply_print_layout_in_ram, image_to_pdf_bytes
-
-            pdf_bytes = image_to_pdf_bytes(payload_bytes)
-            pdf_bytes = apply_print_layout_in_ram(
-                pdf_bytes,
-                paper_size=getattr(job, "paper_size", "A4"),
-                orientation=getattr(job, "orientation", "auto"),
-                nup=getattr(job, "nup", 1),
-            )
-            for _ in range(copies):
-                try:
-                    state.spooler.print_pdf(
-                        target_printer,
-                        filename,
-                        pdf_bytes,
-                        color=bool(job.color),
-                        duplex=bool(getattr(job, "duplex", False)),
-                        paper_size=getattr(job, "paper_size", "A4"),
-                        orientation=getattr(job, "orientation", "auto"),
-                    )
-                except TypeError:
-                    state.spooler.print_pdf(
-                        target_printer,
-                        filename,
-                        pdf_bytes,
-                        color=bool(job.color),
-                        duplex=bool(getattr(job, "duplex", False)),
-                    )
-        else:
-            print_bytes = payload_bytes
-            for _ in range(copies):
-                state.spooler.raw_print_bytes(target_printer, filename, print_bytes)
-
-        # Record finalized transaction in accounting ledger
-        copies_count = max(1, job.copies)
-        mono_sheets = getattr(job, "bw_pages", 0) * copies_count
-        color_sheets = getattr(job, "color_pages", 0) * copies_count
-        total_sheets = mono_sheets + color_sheets
-        if total_sheets == 0:
-            total_sheets = (job.pages or 1) * copies_count
-            if job.color:
-                color_sheets = total_sheets
-            else:
-                mono_sheets = total_sheets
-
-        paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
-        bw_rate = 1.50 if unit_price_bw is None else float(unit_price_bw)
-        color_rate = 5.00 if unit_price_color is None else float(unit_price_color)
-        if price is not None and price >= 0:
-            final_price = float(price)
-        else:
-            final_price = round(
-                (mono_sheets * bw_rate + color_sheets * color_rate) * paper_mult, 2
-            )
-
-        payment_meth = payment_method or "cash"
-        state.accounting.record_transaction(
-            job_id=job_id,
-            tag=tag,
-            mono_sheets=mono_sheets,
-            color_sheets=color_sheets,
-            total_sheets=total_sheets,
-            price=final_price,
-            payment_method=payment_meth,
-            pages=job.pages or 1,
-            duplex=bool(getattr(job, "duplex", False)),
-            copies=copies_count,
-            status="completed",
-            printer_name=target_printer,
-        )
-
-        # Deduct supplies in thread-safe tracker and refresh post-print supply alerts
-        if supplies_tracker is not None and hasattr(supplies_tracker, "record_print"):
-            supplies_tracker.record_print(
-                mono_sheets=mono_sheets,
-                color_sheets=color_sheets,
-            )
-            alerts = _refresh_supply_alerts(
-                alerts, state.spooler, target_printer, supplies_tracker
-            )
-
-        print_succeeded = True
-
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
         try:
-            err_copies = max(1, getattr(job, "copies", 1))
-            err_mono = getattr(job, "bw_pages", 0) * err_copies
-            err_color = getattr(job, "color_pages", 0) * err_copies
-            err_total = err_mono + err_color
-            if err_total == 0:
-                err_total = (getattr(job, "pages", 1) or 1) * err_copies
-                if getattr(job, "color", False):
-                    err_color = err_total
+            pref_low = str(pref_printer).strip().lower()
+            needs_color = bool(job.color or getattr(job, "color_pages", 0) > 0)
+            supplies_tracker = getattr(state, "supplies", None)
+            resolver = _routes_attr("resolve_target_printer", resolve_target_printer)
+
+            def _resolve_routing_sync() -> tuple[str, str, list[dict[str, Any]]]:
+                if (
+                    not is_autopilot
+                    and pref_low not in ("", "auto", "otomatik")
+                    and resolver is not resolve_target_printer
+                ):
+                    resolved = resolver(state.spooler, pref_printer)
+                    reason = f"Manuel yazıcı seçimi: {resolved}"
+                    collected_alerts = _collect_printer_and_supply_alerts(
+                        state.spooler, resolved, supplies_tracker
+                    )
+                    return resolved, reason, collected_alerts
+                routing_info = select_smart_printer(
+                    state.spooler,
+                    preferred=pref_printer,
+                    color=needs_color,
+                    supplies_tracker=supplies_tracker,
+                )
+                return (
+                    routing_info["printer"],
+                    routing_info.get("routing_reason", ""),
+                    list(routing_info.get("alerts") or []),
+                )
+
+            target_printer, routing_reason, alerts = await asyncio.to_thread(
+                _resolve_routing_sync
+            )
+
+            paper_size_val = getattr(job, "paper_size", "A4")
+            orientation_val = getattr(job, "orientation", "auto")
+            nup_val = getattr(job, "nup", 1)
+            job_color = bool(job.color)
+            job_duplex = bool(getattr(job, "duplex", False))
+
+            def _prepare_and_dispatch_sync() -> None:
+                payload_buf: bytearray | None = bytearray(job.payload)
+                intermediate_buf: bytearray | None = None
+                print_buf: bytearray | None = None
+                try:
+                    if (
+                        file_type in ("docx", "pptx")
+                        or (filename and filename.lower().endswith((".docx", ".pptx")))
+                    ) and not payload_buf.startswith(b"%PDF-"):
+                        from core.office_converter import convert_office_to_pdf
+
+                        ext_type = (
+                            file_type
+                            if file_type in ("docx", "pptx")
+                            else (
+                                "docx" if filename.lower().endswith(".docx") else "pptx"
+                            )
+                        )
+                        converted_buf = bytearray(
+                            convert_office_to_pdf(payload_buf, ext_type)
+                        )
+                        _zeroize_bytearray(payload_buf)
+                        payload_buf = converted_buf
+
+                    is_pdf = (
+                        file_type in ("pdf", "docx", "pptx")
+                        or payload_buf.startswith(b"%PDF-")
+                        or (
+                            filename
+                            and filename.lower().endswith((".pdf", ".docx", ".pptx"))
+                        )
+                    )
+                    if is_pdf:
+                        try:
+                            from core.pdf_engine import (
+                                apply_print_layout_in_ram,
+                                extract_pages,
+                            )
+
+                            intermediate_buf = bytearray(
+                                extract_pages(payload_buf, page_range=page_range)
+                            )
+                            _zeroize_bytearray(payload_buf)
+                            print_buf = bytearray(
+                                apply_print_layout_in_ram(
+                                    intermediate_buf,
+                                    paper_size=paper_size_val,
+                                    orientation=orientation_val,
+                                    nup=nup_val,
+                                )
+                            )
+                            _zeroize_bytearray(intermediate_buf)
+                        except Exception as exc:
+                            logger.error(
+                                "PDF page extraction failed for job %s: %s",
+                                job_id,
+                                type(exc).__name__,
+                            )
+                            raise RuntimeError("PDF page extraction failed") from exc
+
+                        for _ in range(copies):
+                            try:
+                                state.spooler.print_pdf(
+                                    target_printer,
+                                    filename,
+                                    print_buf,
+                                    color=job_color,
+                                    duplex=job_duplex,
+                                    paper_size=paper_size_val,
+                                    orientation=orientation_val,
+                                )
+                            except TypeError:
+                                state.spooler.print_pdf(
+                                    target_printer,
+                                    filename,
+                                    print_buf,
+                                    color=job_color,
+                                    duplex=job_duplex,
+                                )
+                    elif file_type in ("png", "jpg", "jpeg", "webp"):
+                        from core.pdf_engine import (
+                            apply_print_layout_in_ram,
+                            image_to_pdf_bytes,
+                        )
+
+                        intermediate_buf = bytearray(image_to_pdf_bytes(payload_buf))
+                        _zeroize_bytearray(payload_buf)
+                        print_buf = bytearray(
+                            apply_print_layout_in_ram(
+                                intermediate_buf,
+                                paper_size=paper_size_val,
+                                orientation=orientation_val,
+                                nup=nup_val,
+                            )
+                        )
+                        _zeroize_bytearray(intermediate_buf)
+                        for _ in range(copies):
+                            try:
+                                state.spooler.print_pdf(
+                                    target_printer,
+                                    filename,
+                                    print_buf,
+                                    color=job_color,
+                                    duplex=job_duplex,
+                                    paper_size=paper_size_val,
+                                    orientation=orientation_val,
+                                )
+                            except TypeError:
+                                state.spooler.print_pdf(
+                                    target_printer,
+                                    filename,
+                                    print_buf,
+                                    color=job_color,
+                                    duplex=job_duplex,
+                                )
+                    else:
+                        print_buf = payload_buf
+                        payload_buf = None
+                        for _ in range(copies):
+                            state.spooler.raw_print_bytes(
+                                target_printer, filename, print_buf
+                            )
+                finally:
+                    _zeroize_bytearray(payload_buf)
+                    _zeroize_bytearray(intermediate_buf)
+                    _zeroize_bytearray(print_buf)
+
+            await asyncio.to_thread(_prepare_and_dispatch_sync)
+
+            # Record finalized transaction in accounting ledger
+            copies_count = max(1, job.copies)
+            mono_sheets = getattr(job, "bw_pages", 0) * copies_count
+            color_sheets = getattr(job, "color_pages", 0) * copies_count
+            total_sheets = mono_sheets + color_sheets
+            if total_sheets == 0:
+                total_sheets = (job.pages or 1) * copies_count
+                if job.color:
+                    color_sheets = total_sheets
                 else:
-                    err_mono = err_total
+                    mono_sheets = total_sheets
+
+            paper_mult = 2 if getattr(job, "paper_size", "A4").upper() == "A3" else 1
+            bw_rate = 1.50 if unit_price_bw is None else float(unit_price_bw)
+            color_rate = 5.00 if unit_price_color is None else float(unit_price_color)
+            if price is not None and price >= 0:
+                final_price = float(price)
+            else:
+                final_price = round(
+                    (mono_sheets * bw_rate + color_sheets * color_rate) * paper_mult, 2
+                )
+
+            payment_meth = payment_method or "cash"
             state.accounting.record_transaction(
                 job_id=job_id,
                 tag=tag,
-                mono_sheets=err_mono,
-                color_sheets=err_color,
-                total_sheets=err_total,
-                price=0.0,
-                payment_method=payment_method or "cash",
-                pages=getattr(job, "pages", 1) or 1,
+                mono_sheets=mono_sheets,
+                color_sheets=color_sheets,
+                total_sheets=total_sheets,
+                price=final_price,
+                payment_method=payment_meth,
+                pages=job.pages or 1,
                 duplex=bool(getattr(job, "duplex", False)),
-                copies=err_copies,
-                status="error",
-                printer_name=(
-                    target_printer
-                    if target_printer
-                    and str(target_printer).strip().lower()
-                    not in ("", "auto", "otomatik")
-                    else None
-                ),
+                copies=copies_count,
+                status="completed",
+                printer_name=target_printer,
             )
-        except Exception as acc_exc:  # noqa: BLE001
-            logger.debug(
-                "Failed to record error transaction for job %s: %s", job_id, acc_exc
-            )
-        raise HTTPException(
-            status_code=502,
-            detail="Yazıcı belgeyi işleyemedi. Lütfen yazıcı bağlantısını ve kâğıt durumunu kontrol edin.",
-        ) from exc
-    finally:
-        state.store.shred_job(job_id)
-        client_id = state.job_clients.pop(job_id, None)
-        _release_quota_if_bundle_done(state, client_id, job_bundle_id)
-        state.job_pages.pop(job_id, None)
-        if print_succeeded:
-            await state.ws_manager.broadcast_json(
-                {
-                    "event": "job_printed",
-                    "tag": tag,
-                    "job_id": job_id,
-                    "printer": target_printer,
-                    "routing_reason": routing_reason,
-                    "alerts": alerts,
-                }
-            )
-            if alerts:
+
+            # Deduct supplies in thread-safe tracker and refresh post-print supply alerts
+            if supplies_tracker is not None and hasattr(
+                supplies_tracker, "record_print"
+            ):
+                supplies_tracker.record_print(
+                    mono_sheets=mono_sheets,
+                    color_sheets=color_sheets,
+                )
+                alerts = await asyncio.to_thread(
+                    _refresh_supply_alerts,
+                    alerts,
+                    state.spooler,
+                    target_printer,
+                    supplies_tracker,
+                )
+
+            print_succeeded = True
+
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.error("Spooler error for job %s: %s", job_id, type(exc).__name__)
+            try:
+                err_copies = max(1, getattr(job, "copies", 1))
+                err_mono = getattr(job, "bw_pages", 0) * err_copies
+                err_color = getattr(job, "color_pages", 0) * err_copies
+                err_total = err_mono + err_color
+                if err_total == 0:
+                    err_total = (getattr(job, "pages", 1) or 1) * err_copies
+                    if getattr(job, "color", False):
+                        err_color = err_total
+                    else:
+                        err_mono = err_total
+                state.accounting.record_transaction(
+                    job_id=job_id,
+                    tag=tag,
+                    mono_sheets=err_mono,
+                    color_sheets=err_color,
+                    total_sheets=err_total,
+                    price=0.0,
+                    payment_method=payment_method or "cash",
+                    pages=getattr(job, "pages", 1) or 1,
+                    duplex=bool(getattr(job, "duplex", False)),
+                    copies=err_copies,
+                    status="error",
+                    printer_name=(
+                        target_printer
+                        if target_printer
+                        and str(target_printer).strip().lower()
+                        not in ("", "auto", "otomatik")
+                        else None
+                    ),
+                )
+            except Exception as acc_exc:  # noqa: BLE001
+                logger.debug(
+                    "Failed to record error transaction for job %s: %s", job_id, acc_exc
+                )
+            raise HTTPException(
+                status_code=502,
+                detail="Yazıcı belgeyi işleyemedi. Lütfen yazıcı bağlantısını ve kâğıt durumunu kontrol edin.",
+            ) from exc
+        finally:
+            state.store.shred_job(job_id)
+            client_id = state.job_clients.pop(job_id, None)
+            _release_quota_if_bundle_done(state, client_id, job_bundle_id)
+            state.job_pages.pop(job_id, None)
+            if print_succeeded:
                 await state.ws_manager.broadcast_json(
                     {
-                        "event": "printer_alert",
+                        "event": "job_printed",
+                        "tag": tag,
+                        "job_id": job_id,
+                        "printer": target_printer,
+                        "routing_reason": routing_reason,
                         "alerts": alerts,
                     }
                 )
-            await state.ws_manager.broadcast_json(
-                {
-                    "event": "job_done",
-                    "tag": tag,
-                    "job_id": job_id,
-                }
-            )
-        else:
-            await state.ws_manager.broadcast_json(
-                {
-                    "event": "job_failed",
-                    "tag": tag,
-                    "job_id": job_id,
-                }
-            )
+                if alerts:
+                    await state.ws_manager.broadcast_json(
+                        {
+                            "event": "printer_alert",
+                            "alerts": alerts,
+                        }
+                    )
+                await state.ws_manager.broadcast_json(
+                    {
+                        "event": "job_done",
+                        "tag": tag,
+                        "job_id": job_id,
+                    }
+                )
+            else:
+                await state.ws_manager.broadcast_json(
+                    {
+                        "event": "job_failed",
+                        "tag": tag,
+                        "job_id": job_id,
+                    }
+                )
 
-    return {
-        "status": "printed",
-        "job_id": job_id,
-        "tag": tag,
-        "printer": target_printer,
-        "routing_reason": routing_reason,
-        "alerts": alerts,
-    }
+        return {
+            "status": "printed",
+            "job_id": job_id,
+            "tag": tag,
+            "printer": target_printer,
+            "routing_reason": routing_reason,
+            "alerts": alerts,
+        }
+    finally:
+        state.release_job_for_print(job_id)
 
 
 @router.get("/health")
@@ -906,6 +976,5 @@ async def list_printers() -> list[dict[str, Any]]:
                 )
         return result
     except Exception as exc:
-        raise HTTPException(
-            status_code=503, detail=f"Spooler unavailable: {exc}"
-        ) from exc
+        logger.warning("Spooler unavailable in list_printers: %s", exc)
+        raise HTTPException(status_code=503, detail="Spooler unavailable") from exc

@@ -14,6 +14,11 @@ from typing import Any, Final
 
 from pypdf import PdfReader, PdfWriter
 
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None  # type: ignore[assignment]
+
 MAX_PAGES: Final[int] = 50
 
 
@@ -826,6 +831,44 @@ def render_pdf_preview_base64(
                 doc.close()
 
 
+def _has_color_pixels(
+    rgb_bytes: bytes,
+    saturation_threshold: int,
+    min_color_pixels: int,
+    *,
+    allow_zero_match: bool = False,
+) -> bool:
+    """Check whether packed RGB pixel bytes exceed `saturation_threshold`."""
+    if min_color_pixels <= 0:
+        if allow_zero_match:
+            return True
+        target_min = 1
+    else:
+        target_min = min_color_pixels
+
+    usable_len = (len(rgb_bytes) // 3) * 3
+    if usable_len == 0:
+        return False
+
+    if _np is not None:
+        arr = _np.frombuffer(rgb_bytes, dtype=_np.uint8, count=usable_len).reshape(
+            -1, 3
+        )
+        delta = arr.max(axis=1) - arr.min(axis=1)
+        return int(_np.count_nonzero(delta > saturation_threshold)) >= target_min
+
+    color_pixels = 0
+    for i in range(0, usable_len, 3):
+        r = rgb_bytes[i]
+        g = rgb_bytes[i + 1]
+        b = rgb_bytes[i + 2]
+        if max(r, g, b) - min(r, g, b) > saturation_threshold:
+            color_pixels += 1
+            if color_pixels >= target_min:
+                return True
+    return False
+
+
 def is_image_color(
     image_data: bytes | bytearray,
     saturation_threshold: int = 15,
@@ -862,16 +905,12 @@ def is_image_color(
             rgb_img = img.convert("RGB")
             rgb_img.thumbnail((200, 200))
             raw = rgb_img.tobytes()
-            color_pixels = 0
-            for i in range(0, len(raw), 3):
-                r = raw[i]
-                g = raw[i + 1]
-                b = raw[i + 2]
-                if max(r, g, b) - min(r, g, b) > saturation_threshold:
-                    color_pixels += 1
-                    if color_pixels >= min_color_pixels:
-                        return True
-            return False
+            return _has_color_pixels(
+                raw,
+                saturation_threshold=saturation_threshold,
+                min_color_pixels=min_color_pixels,
+                allow_zero_match=False,
+            )
     except (OSError, ValueError, SyntaxError, EOFError, RuntimeError):
         return False
 
@@ -943,16 +982,14 @@ def analyze_pdf_color_pages(
                 pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
                 img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                 samples = img.tobytes()
-                color_pixels = 0
-                for j in range(0, len(samples), 3):
-                    r = samples[j]
-                    g = samples[j + 1]
-                    b = samples[j + 2]
-                    if max(r, g, b) - min(r, g, b) > saturation_threshold:
-                        color_pixels += 1
-                        if color_pixels >= min_color_pixels:
-                            break
-                page_flags.append(color_pixels >= min_color_pixels)
+                page_flags.append(
+                    _has_color_pixels(
+                        samples,
+                        saturation_threshold=saturation_threshold,
+                        min_color_pixels=min_color_pixels,
+                        allow_zero_match=True,
+                    )
+                )
             except (ValueError, TypeError, RuntimeError, OSError):
                 page_flags.append(True)
 

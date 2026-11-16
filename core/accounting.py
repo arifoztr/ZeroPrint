@@ -267,7 +267,7 @@ class AccountingStore:
                             "PRAGMA table_info(job_records)"
                         ).fetchall()
                     }
-                    if "printer_name" not in cols and 3 in applied:
+                    if "printer_name" not in cols and 4 in applied:
                         self._conn.execute(
                             "ALTER TABLE job_records ADD COLUMN printer_name TEXT"
                         )
@@ -1021,7 +1021,7 @@ class AccountingStore:
                     """
                     UPDATE job_records
                     SET closure_id = ?
-                    WHERE date_str <= ? AND closure_id IS NULL
+                    WHERE date_str = ? AND closure_id IS NULL
                     """,
                     (closure_id, target_date),
                 )
@@ -1031,7 +1031,7 @@ class AccountingStore:
                 raise
 
             for r in self._records:
-                if r.date_str <= target_date and r.closure_id is None:
+                if r.date_str == target_date and r.closure_id is None:
                     r.closure_id = closure_id
 
             closure_dict: dict[str, Any] = {

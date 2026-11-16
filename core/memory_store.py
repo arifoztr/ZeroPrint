@@ -59,10 +59,16 @@ def _open_envelope(
 ) -> bytearray:
     """Decrypt an authenticated envelope back into a mutable bytearray."""
     try:
+        from cryptography.exceptions import InvalidTag
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         aesgcm = AESGCM(bytes(key_buf))
-        return bytearray(aesgcm.decrypt(bytes(nonce_buf), bytes(ciphertext_buf), None))
+        try:
+            return bytearray(
+                aesgcm.decrypt(bytes(nonce_buf), bytes(ciphertext_buf), None)
+            )
+        except InvalidTag:
+            raise ValueError("Envelope authentication failed") from None
     except ImportError:
         raw_ct = bytes(ciphertext_buf)
         if len(raw_ct) < 32:

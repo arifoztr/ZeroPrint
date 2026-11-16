@@ -23,7 +23,9 @@ echo.
 echo Sunucu yerel agda (0.0.0.0:8000) calisiyor (Durdurmak icin Ctrl+C)...
 echo ----------------------------------------------------
 
-call .venv\Scripts\python.exe -m uvicorn server.app:app --host 0.0.0.0 --port 8000 --reload
+rem Not: TunnelManager lifespan icinde cloudflared.exe baslattigi icin --reload parent/child sureclerinde cift tunel/zombi riski uretir.
+rem Gelistirme icin gerekirse --reload manuel eklenebilir (ZEROPRINT_NO_TUNNEL=1 ile).
+call .venv\Scripts\python.exe -m uvicorn server.app:app --host 0.0.0.0 --port 8000
 
 if not defined NO_PAUSE pause
 exit /b 0

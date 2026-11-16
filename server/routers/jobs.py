@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -25,6 +26,7 @@ from .common import (
     _read_upload_files,
     _release_quota_if_bundle_done,
     _routes_attr,
+    _zeroize_bytearray,
     execute_print_job,
     get_effective_client_ip,
 )
@@ -124,7 +126,8 @@ async def preview_document(
     process_payload_fn = _routes_attr(
         "_process_uploaded_payload", _process_uploaded_payload
     )
-    _filename, data, file_type, pages = process_payload_fn(
+    _filename, data, file_type, pages = await asyncio.to_thread(
+        process_payload_fn,
         read_items,
         page_range,
         state.sanitizer,
@@ -138,10 +141,11 @@ async def preview_document(
 
     sides_per_sheet = 2 if duplex else 1
     sheet_capacity = norm_nup * sides_per_sheet
-    color_pages = 0
-    bw_pages = 0
-    total_faces = 1
-    try:
+
+    def _render_preview_sync() -> tuple[int, int, int, list[dict[str, Any]]]:
+        local_color_pages = 0
+        local_bw_pages = 0
+        local_total_faces = 1
         if file_type == "pdf":
             from core.pdf_engine import (
                 analyze_pdf_color_pages,
@@ -152,7 +156,7 @@ async def preview_document(
             )
 
             selected_indices = parse_page_range(page_range, pages or 1)
-            total_faces = (len(selected_indices) + norm_nup - 1) // norm_nup
+            local_total_faces = (len(selected_indices) + norm_nup - 1) // norm_nup
             if not color:
                 page_is_color = [False] * len(selected_indices)
             else:
@@ -169,8 +173,8 @@ async def preview_document(
                     color_sheets += 1
                 else:
                     bw_sheets += 1
-            color_pages = color_sheets
-            bw_pages = bw_sheets
+            local_color_pages = color_sheets
+            local_bw_pages = bw_sheets
 
             extracted_pdf = extract_pages(data, page_range=page_range)
 
@@ -182,14 +186,14 @@ async def preview_document(
                 render_pdf_preview_base64,
             )
 
-            total_faces = 1
+            local_total_faces = 1
             if not color:
-                color_pages = 0
-                bw_pages = 1
+                local_color_pages = 0
+                local_bw_pages = 1
             else:
                 is_col = is_image_color(data)
-                color_pages = 1 if is_col else 0
-                bw_pages = 0 if is_col else 1
+                local_color_pages = 1 if is_col else 0
+                local_bw_pages = 0 if is_col else 1
 
             extracted_pdf = image_to_pdf_bytes(data)
 
@@ -199,14 +203,14 @@ async def preview_document(
                 render_pdf_preview_base64,
             )
 
-            total_faces = ((pages or 1) + norm_nup - 1) // norm_nup
+            local_total_faces = ((pages or 1) + norm_nup - 1) // norm_nup
             total_sheets = ((pages or 1) + sheet_capacity - 1) // sheet_capacity
             if not color:
-                color_pages = 0
-                bw_pages = total_sheets
+                local_color_pages = 0
+                local_bw_pages = total_sheets
             else:
-                color_pages = total_sheets
-                bw_pages = 0
+                local_color_pages = total_sheets
+                local_bw_pages = 0
             extracted_pdf = data
 
         # 6. Apply print layout (paper size, orientation, N-up)
@@ -218,20 +222,25 @@ async def preview_document(
         )
 
         # 7. Render base64 preview thumbnails
-        previews = render_pdf_preview_base64(
+        rendered = render_pdf_preview_base64(
             layout_pdf,
             color=color,
             max_pages=max_pages_limit,
             dpi=96,
+        )
+        return local_color_pages, local_bw_pages, local_total_faces, rendered
+
+    try:
+        color_pages, bw_pages, total_faces, previews = await asyncio.to_thread(
+            _render_preview_sync
         )
     except PdfPolicyError as exc:
         raise HTTPException(
             status_code=400, detail=f"PDF validation error: {exc}"
         ) from exc
     except (ValueError, RuntimeError, OSError) as exc:
-        raise HTTPException(
-            status_code=400, detail=f"Preview generation error: {exc}"
-        ) from exc
+        logger.warning("Preview generation error: %s", exc)
+        raise HTTPException(status_code=400, detail="Preview generation error") from exc
 
     return {
         "total_document_pages": pages,
@@ -568,35 +577,60 @@ async def upload_document(
     client_ip = _routes_attr("get_effective_client_ip", get_effective_client_ip)(
         request
     )
-    existing_bundle_jobs = (
-        state.store.get_bundle_jobs(effective_bundle_id)
-        if effective_bundle_id is not None and hasattr(state.store, "get_bundle_jobs")
-        else []
-    )
-    owns_existing_bundle = bool(existing_bundle_jobs) and any(
-        state.job_clients.get(j.job_id) == client_ip for j in existing_bundle_jobs
-    )
-
     quota_reserved = False
-    if state.quota_manager is not None:
-        if owns_existing_bundle:
-            if total_size <= 0:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Quota exceeded: Job size must be positive.",
+    reserved_bundle_pending = 0
+
+    def _release_bundle_pending() -> None:
+        nonlocal reserved_bundle_pending
+        if reserved_bundle_pending > 0 and effective_bundle_id is not None:
+            rem = (
+                state.bundle_pending_bytes.get(effective_bundle_id, 0)
+                - reserved_bundle_pending
+            )
+            if rem > 0:
+                state.bundle_pending_bytes[effective_bundle_id] = rem
+            else:
+                state.bundle_pending_bytes.pop(effective_bundle_id, None)
+            reserved_bundle_pending = 0
+
+    with state._bundle_quota_lock:
+        existing_bundle_jobs = (
+            state.store.get_bundle_jobs(effective_bundle_id)
+            if effective_bundle_id is not None
+            and hasattr(state.store, "get_bundle_jobs")
+            else []
+        )
+        owns_existing_bundle = bool(existing_bundle_jobs) and any(
+            state.job_clients.get(j.job_id) == client_ip for j in existing_bundle_jobs
+        )
+
+        if state.quota_manager is not None:
+            if owns_existing_bundle and effective_bundle_id is not None:
+                if total_size <= 0:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Quota exceeded: Job size must be positive.",
+                    )
+                bundle_used_bytes = sum(
+                    j.size for j in existing_bundle_jobs
+                ) + state.bundle_pending_bytes.get(effective_bundle_id, 0)
+                if bundle_used_bytes + total_size > state.quota_manager.max_bytes:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Quota exceeded: Combined bundle size exceeds maximum allowed limit.",
+                    )
+                state.bundle_pending_bytes[effective_bundle_id] = (
+                    state.bundle_pending_bytes.get(effective_bundle_id, 0) + total_size
                 )
-            bundle_used_bytes = sum(j.size for j in existing_bundle_jobs)
-            if bundle_used_bytes + total_size > state.quota_manager.max_bytes:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Quota exceeded: Combined bundle size exceeds maximum allowed limit.",
-                )
-        else:
-            try:
-                state.quota_manager.check_and_reserve(client_ip, total_size)
-                quota_reserved = True
-            except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=429, detail=f"Quota exceeded: {exc}")
+                reserved_bundle_pending = total_size
+            else:
+                try:
+                    state.quota_manager.check_and_reserve(client_ip, total_size)
+                    quota_reserved = True
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(
+                        status_code=429, detail=f"Quota exceeded: {exc}"
+                    )
 
     try:
         process_payload_fn = _routes_attr(
@@ -617,7 +651,8 @@ async def upload_document(
                 if parsed_file_settings is not None and idx < len(parsed_file_settings)
                 else base_settings
             )
-            filename, data, file_type, pages = process_payload_fn(
+            filename, data, file_type, pages = await asyncio.to_thread(
+                process_payload_fn,
                 group_items,
                 item_cfg["page_range"],
                 state.sanitizer,
@@ -625,7 +660,8 @@ async def upload_document(
                 rotation=item_cfg["rotation"],
                 crop_box=item_cfg["crop_box"],
             )
-            color_pages, bw_pages, total_faces = _compute_sheet_breakdown(
+            color_pages, bw_pages, total_faces = await asyncio.to_thread(
+                _compute_sheet_breakdown,
                 file_type=file_type,
                 data=data,
                 pages=pages,
@@ -649,65 +685,67 @@ async def upload_document(
 
         created_jobs: list[Any] = []
         created_summaries: list[dict[str, Any]] = []
-        for (
-            filename,
-            data,
-            file_type,
-            pages,
-            color_pages,
-            bw_pages,
-            total_faces,
-            item_cfg,
-        ) in prepared_items:
-            try:
-                job = state.store.add_job(
-                    filename=filename,
-                    data=data,
-                    copies=item_cfg["copies"],
-                    color=item_cfg["color"],
-                    page_range=item_cfg["page_range"],
-                    file_type=file_type,
-                    duplex=item_cfg["duplex"],
-                    color_pages=color_pages,
-                    bw_pages=bw_pages,
-                    paper_size=item_cfg["paper_size"],
-                    orientation=item_cfg["orientation"],
-                    nup=item_cfg["nup"],
-                    total_faces=total_faces,
-                    bundle_id=effective_bundle_id,
-                )
-            except RuntimeError as exc:
-                for created in created_jobs:
-                    state.store.shred_job(created.job_id)
-                    state.job_pages.pop(created.job_id, None)
-                    state.job_clients.pop(created.job_id, None)
-                raise HTTPException(status_code=429, detail=str(exc)) from exc
-            job.pages = pages
-            state.job_pages[job.job_id] = pages
-            state.job_clients[job.job_id] = client_ip
+        with state._bundle_quota_lock:
+            for (
+                filename,
+                data,
+                file_type,
+                pages,
+                color_pages,
+                bw_pages,
+                total_faces,
+                item_cfg,
+            ) in prepared_items:
+                try:
+                    job = state.store.add_job(
+                        filename=filename,
+                        data=data,
+                        copies=item_cfg["copies"],
+                        color=item_cfg["color"],
+                        page_range=item_cfg["page_range"],
+                        file_type=file_type,
+                        duplex=item_cfg["duplex"],
+                        color_pages=color_pages,
+                        bw_pages=bw_pages,
+                        paper_size=item_cfg["paper_size"],
+                        orientation=item_cfg["orientation"],
+                        nup=item_cfg["nup"],
+                        total_faces=total_faces,
+                        bundle_id=effective_bundle_id,
+                    )
+                except RuntimeError as exc:
+                    for created in created_jobs:
+                        state.store.shred_job(created.job_id)
+                        state.job_pages.pop(created.job_id, None)
+                        state.job_clients.pop(created.job_id, None)
+                    raise HTTPException(status_code=429, detail=str(exc)) from exc
+                job.pages = pages
+                state.job_pages[job.job_id] = pages
+                state.job_clients[job.job_id] = client_ip
 
-            summary = {
-                "job_id": job.job_id,
-                "tag": job.tag,
-                "bundle_id": getattr(job, "bundle_id", None),
-                "filename": job.filename,
-                "pages": pages,
-                "copies": job.copies,
-                "color": job.color,
-                "duplex": job.duplex,
-                "color_pages": job.color_pages,
-                "bw_pages": job.bw_pages,
-                "total_faces": getattr(job, "total_faces", total_faces),
-                "total_sheets": job.color_pages + job.bw_pages,
-                "page_range": job.page_range,
-                "paper_size": job.paper_size,
-                "orientation": job.orientation,
-                "nup": job.nup,
-                "is_vip": getattr(job, "is_vip", False),
-                "order_index": getattr(job, "order_index", 0),
-            }
-            created_jobs.append(job)
-            created_summaries.append(summary)
+                summary = {
+                    "job_id": job.job_id,
+                    "tag": job.tag,
+                    "bundle_id": getattr(job, "bundle_id", None),
+                    "filename": job.filename,
+                    "pages": pages,
+                    "copies": job.copies,
+                    "color": job.color,
+                    "duplex": job.duplex,
+                    "color_pages": job.color_pages,
+                    "bw_pages": job.bw_pages,
+                    "total_faces": getattr(job, "total_faces", total_faces),
+                    "total_sheets": job.color_pages + job.bw_pages,
+                    "page_range": job.page_range,
+                    "paper_size": job.paper_size,
+                    "orientation": job.orientation,
+                    "nup": job.nup,
+                    "is_vip": getattr(job, "is_vip", False),
+                    "order_index": getattr(job, "order_index", 0),
+                }
+                created_jobs.append(job)
+                created_summaries.append(summary)
+            _release_bundle_pending()
 
         # 8. Broadcast to kiosk
         for summary in created_summaries:
@@ -774,6 +812,10 @@ async def upload_document(
             except Exception as rel_exc:  # noqa: BLE001
                 logger.debug("Quota release failed on upload error: %s", rel_exc)
         raise
+    finally:
+        if reserved_bundle_pending > 0:
+            with state._bundle_quota_lock:
+                _release_bundle_pending()
 
 
 @router.get("/jobs")
@@ -1299,63 +1341,75 @@ async def update_kiosk_job_settings_route(
 
     pages = getattr(job, "pages", None) or state.job_pages.get(job.job_id) or 1
     file_type = getattr(job, "file_type", "")
-    payload_bytes = bytes(job.payload)
-
-    # Validate page_range and recalculate color/bw sheets
-    from core.pdf_engine import (
-        PdfPolicyError,
-        analyze_pdf_color_pages,
-        is_image_color,
-        parse_page_range,
-    )
+    payload_buf = bytearray(job.payload)
 
     try:
-        selected_indices = parse_page_range(new_page_range, pages)
-    except PdfPolicyError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"PDF validation error: {exc}",
-        ) from exc
+        # Validate page_range and recalculate color/bw sheets
+        from core.pdf_engine import (
+            PdfPolicyError,
+            analyze_pdf_color_pages,
+            is_image_color,
+            parse_page_range,
+        )
 
-    sides_per_sheet = 2 if new_duplex else 1
-    sheet_capacity = new_nup * sides_per_sheet
-    total_faces = (len(selected_indices) + new_nup - 1) // new_nup
-    color_pages = 0
-    bw_pages = 0
+        try:
+            selected_indices = parse_page_range(new_page_range, pages)
+        except PdfPolicyError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"PDF validation error: {exc}",
+            ) from exc
 
-    if file_type == "pdf" or payload_bytes.startswith(b"%PDF-"):
-        if not new_color:
-            page_is_color = [False] * len(selected_indices)
-        else:
-            analysis = analyze_pdf_color_pages(
-                payload_bytes, page_indices=selected_indices
-            )
-            page_is_color = analysis.get(
-                "page_is_color", [True] * len(selected_indices)
-            )
-        for c_idx in range(0, len(page_is_color), sheet_capacity):
-            chunk = page_is_color[c_idx : c_idx + sheet_capacity]
-            if new_color and any(chunk):
-                color_pages += 1
+        sides_per_sheet = 2 if new_duplex else 1
+        sheet_capacity = new_nup * sides_per_sheet
+        total_faces = (len(selected_indices) + new_nup - 1) // new_nup
+
+        def _recompute_settings_breakdown() -> tuple[int, int, int]:
+            local_color = 0
+            local_bw = 0
+            local_faces = total_faces
+            if file_type == "pdf" or payload_buf.startswith(b"%PDF-"):
+                if not new_color:
+                    page_is_color = [False] * len(selected_indices)
+                else:
+                    analysis = analyze_pdf_color_pages(
+                        payload_buf, page_indices=selected_indices
+                    )
+                    page_is_color = analysis.get(
+                        "page_is_color", [True] * len(selected_indices)
+                    )
+                for c_idx in range(0, len(page_is_color), sheet_capacity):
+                    chunk = page_is_color[c_idx : c_idx + sheet_capacity]
+                    if new_color and any(chunk):
+                        local_color += 1
+                    else:
+                        local_bw += 1
+            elif file_type in ("png", "jpg", "jpeg", "webp"):
+                local_faces = 1
+                if not new_color:
+                    local_color = 0
+                    local_bw = 1
+                else:
+                    is_col = is_image_color(payload_buf)
+                    local_color = 1 if is_col else 0
+                    local_bw = 0 if is_col else 1
             else:
-                bw_pages += 1
-    elif file_type in ("png", "jpg", "jpeg", "webp"):
-        total_faces = 1
-        if not new_color:
-            color_pages = 0
-            bw_pages = 1
-        else:
-            is_col = is_image_color(payload_bytes)
-            color_pages = 1 if is_col else 0
-            bw_pages = 0 if is_col else 1
-    else:
-        total_sheets = (len(selected_indices) + sheet_capacity - 1) // sheet_capacity
-        if not new_color:
-            color_pages = 0
-            bw_pages = total_sheets
-        else:
-            color_pages = total_sheets
-            bw_pages = 0
+                total_sheets = (
+                    len(selected_indices) + sheet_capacity - 1
+                ) // sheet_capacity
+                if not new_color:
+                    local_color = 0
+                    local_bw = total_sheets
+                else:
+                    local_color = total_sheets
+                    local_bw = 0
+            return local_color, local_bw, local_faces
+
+        color_pages, bw_pages, total_faces = await asyncio.to_thread(
+            _recompute_settings_breakdown
+        )
+    finally:
+        _zeroize_bytearray(payload_buf)
 
     updated_job = state.store.update_job_settings(
         job_id,

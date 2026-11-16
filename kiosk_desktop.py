@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -92,6 +93,22 @@ def is_port_in_use(host: str = "127.0.0.1", port: int = PORT) -> bool:
         return False
 
 
+def is_zeroprint_running(
+    host: str = "127.0.0.1", port: int = PORT, timeout: float = 1.0
+) -> bool:
+    """Belirtilen adreste çalışan servisin ZeroPrint olduğunu /api/health üzerinden doğrular."""
+    url = f"http://{host}:{port}/api/health"
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", None) != 200:
+                return False
+            payload = json.loads(resp.read().decode("utf-8"))
+            return isinstance(payload, dict) and payload.get("service") == "ZeroPrint"
+    except (OSError, urllib.error.URLError, ValueError):
+        return False
+
+
 def wait_for_server(
     host: str = "127.0.0.1", port: int = PORT, timeout: float = 10.0
 ) -> bool:
@@ -125,7 +142,12 @@ def _watch_and_update_tunnel(
     port: int,
     timeout: float,
 ) -> str | None:
-    """Arka planda tunnel.log dosyasını izler, URL yakalandığında sunucu QR kodunu günceller."""
+    """Arka planda tunnel.log dosyasını izler, URL yakalandığında sunucu QR kodunu günceller.
+
+    Not: Geriye dönük uyumluluk ve mevcut testler için korunmuştur; main() tarafından
+    çağrılmaz. Aktif tünel yönetimi FastAPI lifespan içindeki TunnelManager ile yapılır,
+    bu nedenle TunnelManager ile çakışma üretmez.
+    """
     deadline = time.monotonic() + timeout
     found_url: str | None = None
     while time.monotonic() < deadline:
@@ -171,7 +193,12 @@ def _watch_and_update_tunnel(
 def start_cloudflare_tunnel(
     port: int = PORT, timeout: float = 25.0
 ) -> subprocess.Popen | None:
-    """Cloudflare Quick Tunnel sürecini arka planda başlatır ve QR koduna bağlar."""
+    """Cloudflare Quick Tunnel sürecini arka planda başlatır ve QR koduna bağlar.
+
+    Not: Geriye dönük uyumluluk ve mevcut testler için korunmuştur; main() tarafından
+    çağrılmaz. Aktif tünel yaşam döngüsü FastAPI lifespan içindeki server.tunnel.TunnelManager
+    tarafından yönetildiği için TunnelManager ile çift tünel çakışması oluşturmaz.
+    """
     if os.environ.get("ZEROPRINT_PUBLIC_URL"):
         print("  * [Tunnel] ZEROPRINT_PUBLIC_URL tanımlı, otomatik tünel atlandı.")
         return None
@@ -286,11 +313,30 @@ def main() -> None:
     print(f"  * Mobil Yükleme (Wi-Fi)   : http://{lan_ip}:{PORT}/mobile/")
     print("=" * 64)
 
-    # 1. Sunucu zaten arka planda çalışıyorsa çökmeden doğrudan pencereyi aç
-    if is_port_in_use("127.0.0.1", PORT):
+    # 1. ZeroPrint zaten arka planda çalışıyorsa çökmeden doğrudan pencereyi aç;
+    #    port başka bir uygulama tarafından kullanılıyorsa yanlış uygulamaya tarayıcı açma.
+    if is_zeroprint_running("127.0.0.1", PORT):
         if not silent_mode:
             launch_app_browser(target_url)
         return
+
+    if is_port_in_use("127.0.0.1", PORT):
+        conflict_msg = (
+            f"[HATA] 127.0.0.1:{PORT} portu başka bir uygulama tarafından kullanılıyor "
+            "(ZeroPrint /api/health doğrulanamadı). Tarayıcı açılmadı."
+        )
+        print(conflict_msg, file=sys.stderr)
+        if not silent_mode and sys.platform == "win32":
+            with contextlib.suppress(Exception):
+                import ctypes
+
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    conflict_msg,
+                    "ZeroPrint — Port Çakışması",
+                    0x10,
+                )
+        sys.exit(1)
 
     # 2. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
     if silent_mode:

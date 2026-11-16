@@ -15,8 +15,11 @@ if exist ".pytest_cache" rd /s /q ".pytest_cache" 2>nul
 if exist ".coverage" del /f /q ".coverage" 2>nul
 if exist "htmlcov" rd /s /q "htmlcov" 2>nul
 
-echo [3/3] Gecici dosyalar ve loglar temizleniyor...
-del /s /q /f *.log *.tmp *.prn 2>nul
+echo [3/3] Gecici dosyalar ve bilinen calisma loglari temizleniyor...
+if exist "tools\tunnel.log" del /f /q "tools\tunnel.log" 2>nul
+if exist "tools\tunnel-manual.log" del /f /q "tools\tunnel-manual.log" 2>nul
+if exist "tools\kiosk_startup.log" del /f /q "tools\kiosk_startup.log" 2>nul
+del /q /f *.tmp *.prn 2>nul
 if exist "dist" rd /s /q "dist" 2>nul
 if exist "build" rd /s /q "build" 2>nul
 

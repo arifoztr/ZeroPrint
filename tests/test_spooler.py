@@ -648,6 +648,32 @@ class TestWindowsSpooler(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 502)
         self.assertIn("uygun yazici", ctx.exception.detail)
 
+    @patch("spooler.win_spooler.configure_devmode")
+    @patch("spooler.win_spooler.win32gui")
+    @patch("spooler.win_spooler.win32print")
+    def test_apply_devmode_returns_none_and_warns_when_resetdc_fails(
+        self,
+        mock_win32print: MagicMock,
+        mock_win32gui: MagicMock,
+        mock_configure_devmode: MagicMock,
+    ) -> None:
+        """_apply_devmode logs warning and returns None if win32gui.ResetDC fails."""
+        mock_devmode = MagicMock()
+        mock_win32print.OpenPrinter.return_value = 11
+        mock_win32print.GetPrinter.return_value = {"pDevMode": mock_devmode}
+        mock_win32gui.ResetDC.return_value = 0
+
+        mock_dc = MagicMock()
+        mock_dc.GetHandleOutput.return_value = 12345
+
+        with self.assertLogs("spooler.win_spooler", level="WARNING") as log_ctx:
+            result = self.spooler._apply_devmode("Printer", mock_dc)
+
+        self.assertIsNone(result)
+        mock_configure_devmode.assert_called_once()
+        mock_win32gui.ResetDC.assert_called_once_with(12345, mock_devmode)
+        self.assertTrue(any("ResetDC failed" in msg for msg in log_ctx.output))
+
 
 if __name__ == "__main__":
     unittest.main()

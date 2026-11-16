@@ -32,8 +32,9 @@ if %errorlevel% equ 0 (
 
 echo.
 echo [2/2] PowerShell ile Unicode (.lnk) Kisayollari Olusturuluyor...
+set "ZP_INSTALL_DIR=%PROJECT_DIR%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$ProjectDir = '%PROJECT_DIR%';" ^
+    "$ProjectDir = $env:ZP_INSTALL_DIR;" ^
     "$pythonw = Join-Path $ProjectDir '.venv\Scripts\pythonw.exe';" ^
     "if (-not (Test-Path -LiteralPath $pythonw)) { Write-Error 'pythonw.exe bulunamadi: ' + $pythonw; exit 1 };" ^
     "$desktop = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Desktop);" ^
@@ -41,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$wsh = New-Object -ComObject WScript.Shell;" ^
     "$scStartup = $wsh.CreateShortcut((Join-Path $startup 'ZeroPrint-AutoStart.lnk'));" ^
     "$scStartup.TargetPath = $pythonw;" ^
-    "$scStartup.Arguments = 'kiosk_desktop.py';" ^
+    "$scStartup.Arguments = 'kiosk_desktop.py --silent';" ^
     "$scStartup.WorkingDirectory = $ProjectDir;" ^
     "$scStartup.Description = 'ZeroPrint Ephemeral Kiosk Server AutoStart';" ^
     "$scStartup.Save();" ^

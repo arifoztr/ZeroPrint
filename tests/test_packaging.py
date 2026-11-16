@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 import kiosk_desktop
@@ -223,3 +225,61 @@ def test_find_cloudflared_uses_bundled_meipass_when_moved(
 
     assert Path(server.tunnel.find_cloudflared()).resolve() == external_cf.resolve()
     assert Path(kiosk_desktop.find_cloudflared()).resolve() == external_cf.resolve()
+
+
+def test_kiosk_desktop_is_zeroprint_running_verifies_health_payload() -> None:
+    """is_zeroprint_running returns True only when /api/health returns service=='ZeroPrint'."""
+    ok_resp = MagicMock()
+    ok_resp.status = 200
+    ok_resp.read.return_value = json.dumps(
+        {"status": "ok", "service": "ZeroPrint", "mode": "zero-trace"}
+    ).encode("utf-8")
+    ok_resp.__enter__.return_value = ok_resp
+
+    with patch("urllib.request.urlopen", return_value=ok_resp):
+        assert kiosk_desktop.is_zeroprint_running("127.0.0.1", 8000) is True
+
+    other_resp = MagicMock()
+    other_resp.status = 200
+    other_resp.read.return_value = json.dumps({"service": "OtherApp"}).encode("utf-8")
+    other_resp.__enter__.return_value = other_resp
+
+    with patch("urllib.request.urlopen", return_value=other_resp):
+        assert kiosk_desktop.is_zeroprint_running("127.0.0.1", 8000) is False
+
+    with patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
+        assert kiosk_desktop.is_zeroprint_running("127.0.0.1", 8000) is False
+
+
+def test_kiosk_desktop_main_rejects_foreign_port_conflict(monkeypatch) -> None:
+    """main() does not open the browser and exits with code 1 if port is used by a non-ZeroPrint service."""
+    monkeypatch.setattr(sys, "argv", ["kiosk_desktop.py", "--silent"])
+
+    with (
+        patch("kiosk_desktop.is_zeroprint_running", return_value=False),
+        patch("kiosk_desktop.is_port_in_use", return_value=True),
+        patch("kiosk_desktop.launch_app_browser") as mock_browser,
+        patch("kiosk_desktop.run_server") as mock_run_server,
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        kiosk_desktop.main()
+
+    assert exc_info.value.code == 1
+    mock_browser.assert_not_called()
+    mock_run_server.assert_not_called()
+
+
+def test_kiosk_desktop_main_opens_browser_when_zeroprint_healthy(monkeypatch) -> None:
+    """main() opens Kiosk browser when /api/health confirms ZeroPrint is already running."""
+    monkeypatch.setattr(sys, "argv", ["kiosk_desktop.py"])
+
+    with (
+        patch("kiosk_desktop.is_zeroprint_running", return_value=True),
+        patch("kiosk_desktop.is_port_in_use", return_value=True),
+        patch("kiosk_desktop.launch_app_browser") as mock_browser,
+        patch("kiosk_desktop.run_server") as mock_run_server,
+    ):
+        kiosk_desktop.main()
+
+    mock_browser.assert_called_once_with(kiosk_desktop.KIOSK_URL)
+    mock_run_server.assert_not_called()

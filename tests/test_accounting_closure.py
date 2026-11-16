@@ -667,3 +667,74 @@ class TestDailyClosureWorkflow:
             )
         finally:
             store_after_seed.close()
+
+    def test_closing_today_does_not_lock_unclosed_previous_day(self) -> None:
+        store = AccountingStore()
+        try:
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+            # Insert an unclosed completed record for yesterday
+            store._conn.execute(
+                """
+                INSERT INTO job_records (
+                    job_id, tag, pages, mono_sheets, color_sheets, total_sheets,
+                    price, payment_method, status, timestamp, date_str, time_str, hour
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "y-open-1",
+                    "#01",
+                    3,
+                    3,
+                    0,
+                    3,
+                    5.00,
+                    "cash",
+                    "completed",
+                    1700000000.0,
+                    yesterday_str,
+                    "14:00:00",
+                    14,
+                ),
+            )
+            store._conn.commit()
+            store._load_records_from_db()
+
+            # Record a completed transaction for today
+            store.record_transaction(
+                job_id="t-open-1",
+                tag="#02",
+                mono_sheets=4,
+                color_sheets=0,
+                total_sheets=4,
+                price=10.00,
+                status="completed",
+            )
+
+            # Closing today must only summarize and lock today's records
+            res = store.close_day(today_str, counted_amount=10.00, note="")
+            assert res["closure"]["system_revenue"] == 10.00
+            assert res["closure"]["completed_jobs"] == 1
+
+            y_row = store._conn.execute(
+                "SELECT closure_id FROM job_records WHERE job_id = ?", ("y-open-1",)
+            ).fetchone()
+            t_row = store._conn.execute(
+                "SELECT closure_id FROM job_records WHERE job_id = ?", ("t-open-1",)
+            ).fetchone()
+            assert y_row["closure_id"] is None
+            assert t_row["closure_id"] == res["closure"]["id"]
+
+            by_id = {r.job_id: r for r in store._records}
+            assert by_id["y-open-1"].closure_id is None
+            assert by_id["t-open-1"].closure_id == res["closure"]["id"]
+
+            assert store.is_day_locked(yesterday_str) is False
+            assert store.is_day_locked(today_str) is True
+            assert (
+                store.get_closure_status(today_str)["unclosed_previous_date"]
+                == yesterday_str
+            )
+        finally:
+            store.close()
