@@ -598,3 +598,72 @@ class TestDailyClosureWorkflow:
             assert store.get_closure_status(today_str)["closure_count"] == 2
         finally:
             store.close()
+
+    def test_closing_yesterday_does_not_chain_older_days_or_reopen_closed_past_days(
+        self, tmp_path: Path
+    ) -> None:
+        db_file = tmp_path / "past_chain.db"
+        store = AccountingStore(db_path=db_file)
+        try:
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+            three_days_ago_str = (datetime.now() - timedelta(days=3)).strftime(
+                "%Y-%m-%d"
+            )
+            five_days_ago_str = (datetime.now() - timedelta(days=5)).strftime(
+                "%Y-%m-%d"
+            )
+
+            for idx, d_str in enumerate(
+                [five_days_ago_str, three_days_ago_str, yesterday_str]
+            ):
+                store._conn.execute(
+                    """
+                    INSERT INTO job_records (
+                        job_id, tag, pages, mono_sheets, color_sheets, total_sheets,
+                        price, payment_method, status, timestamp, date_str, time_str, hour
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"past-{idx}",
+                        "#01",
+                        2,
+                        2,
+                        0,
+                        2,
+                        5.00,
+                        "cash",
+                        "completed",
+                        1700000000.0 + idx,
+                        d_str,
+                        "12:00:00",
+                        12,
+                    ),
+                )
+            store._conn.commit()
+            store._load_records_from_db()
+
+            # Before closing yesterday, only the most recent unclosed day (yesterday) is prompted
+            assert (
+                store.get_closure_status(today_str)["unclosed_previous_date"]
+                == yesterday_str
+            )
+
+            # Once yesterday is closed, older days (3 days ago, 5 days ago) must NOT be prompted
+            store.close_day(yesterday_str, counted_amount=5.00, note="")
+            assert store.get_closure_status(today_str)["unclosed_previous_date"] is None
+        finally:
+            store.close()
+
+        # Verify mock seeder does not leave past days unclosed
+        from tools.seed_mock_jobs import seed_jobs
+
+        seed_jobs(db_path=db_file, count=30, days=7, seed=42)
+        store_after_seed = AccountingStore(db_path=db_file)
+        try:
+            assert (
+                store_after_seed.get_closure_status(today_str)["unclosed_previous_date"]
+                is None
+            )
+        finally:
+            store_after_seed.close()

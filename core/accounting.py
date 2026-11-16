@@ -328,6 +328,33 @@ class AccountingStore:
             if not self._table_exists("job_records"):
                 self._records = []
                 return
+            if self._table_exists("daily_closures"):
+                today_str = datetime.now().strftime("%Y-%m-%d")
+                self._conn.execute(
+                    """
+                    UPDATE job_records
+                    SET closure_id = COALESCE(
+                        (
+                            SELECT MAX(dc.id)
+                            FROM daily_closures dc
+                            WHERE dc.date_str = job_records.date_str
+                        ),
+                        (
+                            SELECT MAX(dc2.id)
+                            FROM daily_closures dc2
+                            WHERE dc2.date_str < ?
+                        )
+                    )
+                    WHERE date_str < ?
+                      AND closure_id IS NULL
+                      AND date_str <= COALESCE(
+                          (SELECT MAX(date_str) FROM daily_closures WHERE date_str < ?),
+                          ''
+                      )
+                    """,
+                    (today_str, today_str, today_str),
+                )
+                self._conn.commit()
             rows = self._conn.execute(
                 "SELECT * FROM job_records ORDER BY id ASC"
             ).fetchall()
@@ -899,8 +926,13 @@ class AccountingStore:
                 FROM job_records
                 WHERE date_str < ?
                   AND closure_id IS NULL
+                  AND status = 'completed'
+                  AND date_str > COALESCE(
+                      (SELECT MAX(date_str) FROM daily_closures WHERE date_str < ?),
+                      ''
+                  )
                 """,
-                (today_str,),
+                (today_str, today_str),
             ).fetchone()
             unclosed_previous_date = (
                 prev_row["prev_date"]
@@ -989,7 +1021,7 @@ class AccountingStore:
                     """
                     UPDATE job_records
                     SET closure_id = ?
-                    WHERE date_str = ? AND closure_id IS NULL
+                    WHERE date_str <= ? AND closure_id IS NULL
                     """,
                     (closure_id, target_date),
                 )
@@ -999,7 +1031,7 @@ class AccountingStore:
                 raise
 
             for r in self._records:
-                if r.date_str == target_date and r.closure_id is None:
+                if r.date_str <= target_date and r.closure_id is None:
                     r.closure_id = closure_id
 
             closure_dict: dict[str, Any] = {

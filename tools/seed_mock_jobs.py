@@ -135,10 +135,11 @@ def seed_jobs(
     total_revenue = 0.0
 
     try:
-        closed_dates = {
-            str(row[0])
+        today_str = now_dt.strftime("%Y-%m-%d")
+        closure_id_by_date: dict[str, int] = {
+            str(row[0]): int(row[1])
             for row in store._conn.execute(
-                "SELECT DISTINCT date_str FROM daily_closures"
+                "SELECT date_str, MAX(id) FROM daily_closures GROUP BY date_str"
             ).fetchall()
         }
 
@@ -149,12 +150,16 @@ def seed_jobs(
             job_dt = pick_mock_datetime(rng, now_dt, days)
             date_str = job_dt.strftime("%Y-%m-%d")
             time_str = job_dt.strftime("%H:%M:%S")
-            after_closure = 1 if date_str in closed_dates else 0
+            existing_closure_id = closure_id_by_date.get(date_str)
+            after_closure = (
+                1 if (date_str == today_str and existing_closure_id is not None) else 0
+            )
+            assigned_closure_id = existing_closure_id if date_str < today_str else None
 
             store._conn.execute(
                 """
                 UPDATE job_records
-                SET timestamp = ?, date_str = ?, time_str = ?, hour = ?, after_closure = ?
+                SET timestamp = ?, date_str = ?, time_str = ?, hour = ?, after_closure = ?, closure_id = ?
                 WHERE job_id = ?
                 """,
                 (
@@ -163,6 +168,7 @@ def seed_jobs(
                     time_str,
                     job_dt.hour,
                     after_closure,
+                    assigned_closure_id,
                     record["job_id"],
                 ),
             )
@@ -173,6 +179,27 @@ def seed_jobs(
             total_revenue += float(record["price"])
 
         store._conn.commit()
+
+        # Close any remaining unclosed past dates created by the seeder so it never forces retroactive EOD prompts
+        past_unclosed_dates = [
+            str(row[0])
+            for row in store._conn.execute(
+                """
+                SELECT DISTINCT date_str
+                FROM job_records
+                WHERE date_str < ? AND closure_id IS NULL
+                ORDER BY date_str ASC
+                """,
+                (today_str,),
+            ).fetchall()
+        ]
+        for past_date in past_unclosed_dates:
+            summary = store._summarize_unclosed_rows(past_date)
+            store.close_day(
+                past_date,
+                counted_amount=float(summary["system_revenue"]),
+                note="Mock veri otomatik kapanış",
+            )
     finally:
         store.close()
 
