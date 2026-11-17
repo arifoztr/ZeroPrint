@@ -539,7 +539,10 @@ class TestOfficeServerIntegration:
 
         job_obj = state.store.get_job(job_id)
         assert job_obj is not None
-        raw_ref = job_obj.payload
+        assert not hasattr(job_obj, "payload")
+        ct_ref = job_obj._ciphertext
+        key_ref = job_obj._aes_key
+        nonce_ref = job_obj._aes_nonce
 
         # Print job
         print_res = client.post(
@@ -553,9 +556,12 @@ class TestOfficeServerIntegration:
         printed_pdf_bytes = spooler.printed_pdf_jobs[0][2]
         assert inspect_pdf(printed_pdf_bytes) == 2
 
-        # Zero-Trace check: buffer zeroized in-place
+        # Zero-Trace check: envelope buffers zeroized in-place
         assert state.store.get_job(job_id) is None
-        assert all(b == 0 for b in raw_ref)
+        assert job_obj.is_shredded
+        assert all(b == 0 for b in ct_ref)
+        assert all(b == 0 for b in key_ref)
+        assert all(b == 0 for b in nonce_ref)
 
     def test_upload_and_print_multislide_pptx_e2e(self) -> None:
         """Uploading a 3-slide PPTX sets pages=3 and prints cleanly via print_pdf (200 OK)."""

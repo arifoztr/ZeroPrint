@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import posixpath
 import re
@@ -239,12 +238,7 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
         await manager.connect(websocket)
         try:
             while True:
-                message = await websocket.receive_text()
-                try:
-                    payload = json.loads(message)
-                except (json.JSONDecodeError, TypeError):
-                    payload = {"message": message}
-                await manager.broadcast_json(payload)
+                await websocket.receive_text()
         except WebSocketDisconnect:
             manager.disconnect(websocket)
         except Exception as exc:  # noqa: BLE001

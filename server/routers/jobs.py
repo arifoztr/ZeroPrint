@@ -759,7 +759,7 @@ async def upload_document(
         # 8b. Auto-pilot auto-print hook if active
         if state.autopilot.is_active:
             exec_fn = _routes_attr("execute_print_job", execute_print_job)
-            if state.autopilot._print_handler is None:
+            if not state.autopilot.has_handler():
                 state.autopilot.set_print_handler(
                     lambda jid: exec_fn(jid, printer="auto", is_autopilot=True)
                 )
@@ -1341,9 +1341,10 @@ async def update_kiosk_job_settings_route(
 
     pages = getattr(job, "pages", None) or state.job_pages.get(job.job_id) or 1
     file_type = getattr(job, "file_type", "")
-    payload_buf = bytearray(job.payload)
+    payload_buf: bytearray | None = None
 
     try:
+        payload_buf = job.decrypt_payload()
         # Validate page_range and recalculate color/bw sheets
         from core.pdf_engine import (
             PdfPolicyError,

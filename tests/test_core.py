@@ -191,8 +191,12 @@ class TestEphemeralMemoryStore(unittest.TestCase):
         self.assertTrue(job.color)
         self.assertEqual(job.page_range, "1-5")
         self.assertEqual(job.tag, "#01")
-        self.assertIsInstance(job.payload, bytearray)
-        self.assertEqual(job.payload, bytearray(data))
+        self.assertFalse(hasattr(job, "payload"))
+        self.assertEqual(job.size, len(data))
+        decrypted = job.decrypt_payload()
+        self.assertIsInstance(decrypted, bytearray)
+        self.assertEqual(decrypted, bytearray(data))
+        decrypted[:] = b"\x00" * len(decrypted)
 
         # Retrieve from store
         retrieved = self.store.get_job(job.job_id)
@@ -223,9 +227,13 @@ class TestEphemeralMemoryStore(unittest.TestCase):
         secret_payload = b"TopSecretMedicalReport1234567890"
         job = self.store.add_job("secret.pdf", secret_payload)
 
-        # Hold a direct reference to the bytearray
-        buffer_ref = job.payload
-        self.assertEqual(buffer_ref, bytearray(secret_payload))
+        # Hold direct references to the encrypted RAM envelope buffers
+        ct_ref = job._ciphertext
+        key_ref = job._aes_key
+        nonce_ref = job._aes_nonce
+        self.assertFalse(hasattr(job, "payload"))
+        self.assertEqual(job.size, len(secret_payload))
+        self.assertEqual(job.decrypt_payload(), bytearray(secret_payload))
         self.assertFalse(job.is_shredded)
 
         # Perform secure shredding
@@ -236,9 +244,11 @@ class TestEphemeralMemoryStore(unittest.TestCase):
         self.assertIsNone(self.store.get_job(job.job_id))
         self.assertEqual(len(self.store), 0)
 
-        # 2. Buffer memory is zeroed out in place
-        self.assertEqual(len(buffer_ref), len(secret_payload))
-        self.assertTrue(all(byte == 0 for byte in buffer_ref))
+        # 2. Envelope buffers are zeroed out in place
+        self.assertGreater(len(ct_ref), len(secret_payload))
+        self.assertTrue(all(byte == 0 for byte in ct_ref))
+        self.assertTrue(all(byte == 0 for byte in key_ref))
+        self.assertTrue(all(byte == 0 for byte in nonce_ref))
         self.assertTrue(job.is_shredded)
 
         # Attempting to shred non-existent job returns False
@@ -259,9 +269,9 @@ class TestEphemeralMemoryStore(unittest.TestCase):
             "fresh.pdf", b"Fresh File Content", created_at=now
         )
 
-        ref_old_1 = job_old_1.payload
-        ref_old_2 = job_old_2.payload
-        ref_fresh = job_fresh.payload
+        ref_old_1 = job_old_1._ciphertext
+        ref_old_2 = job_old_2._ciphertext
+        ref_fresh = job_fresh._ciphertext
 
         self.assertEqual(len(self.store), 3)
 
@@ -274,50 +284,88 @@ class TestEphemeralMemoryStore(unittest.TestCase):
         self.assertIsNone(self.store.get_job(job_old_2.job_id))
         self.assertTrue(all(b == 0 for b in ref_old_1))
         self.assertTrue(all(b == 0 for b in ref_old_2))
+        self.assertTrue(job_old_1.is_shredded)
+        self.assertTrue(job_old_2.is_shredded)
 
         # Fresh job remains untouched in memory
         self.assertIsNotNone(self.store.get_job(job_fresh.job_id))
         self.assertEqual(len(self.store), 1)
-        self.assertEqual(ref_fresh, bytearray(b"Fresh File Content"))
+        self.assertFalse(job_fresh.is_shredded)
+        self.assertGreater(len(ref_fresh), 0)
+        self.assertEqual(job_fresh.decrypt_payload(), bytearray(b"Fresh File Content"))
 
     def test_clear_wipes_all_jobs(self):
         """Clearing the store must securely zeroize all active jobs."""
         job1 = self.store.add_job("a.pdf", b"Content A")
         job2 = self.store.add_job("b.pdf", b"Content B")
-        ref1 = job1.payload
-        ref2 = job2.payload
+        ref1 = job1._ciphertext
+        ref2 = job2._ciphertext
 
         count = self.store.clear()
         self.assertEqual(count, 2)
         self.assertEqual(len(self.store), 0)
         self.assertTrue(all(b == 0 for b in ref1))
         self.assertTrue(all(b == 0 for b in ref2))
+        self.assertTrue(job1.is_shredded)
+        self.assertTrue(job2.is_shredded)
 
     def test_encrypted_envelope_and_multi_buffer_shred(self):
-        """add_job creates an encrypted RAM envelope and shred() zeroizes all 4 buffers in-place."""
+        """add_job creates an encrypted RAM envelope and shred() zeroizes all envelope buffers in-place."""
         secret = b"%PDF-1.7\nTopSecretEnvelopePayload123456\n%%EOF"
         job = self.store.add_job("envelope.pdf", secret)
 
+        self.assertFalse(hasattr(job, "payload"))
+        self.assertEqual(job.size, len(secret))
         self.assertEqual(len(job._aes_key), 32)
         self.assertEqual(len(job._aes_nonce), 12)
         self.assertGreater(len(job._ciphertext), 0)
         self.assertNotIn(b"TopSecretEnvelopePayload123456", job._ciphertext)
         self.assertEqual(job.decrypt_payload(), bytearray(secret))
 
-        payload_ref = job.payload
         ct_ref = job._ciphertext
         key_ref = job._aes_key
         nonce_ref = job._aes_nonce
 
         self.assertTrue(self.store.shred_job(job.job_id))
-        self.assertEqual(len(payload_ref), len(secret))
-        self.assertTrue(all(b == 0 for b in payload_ref))
+        self.assertEqual(job.size, len(secret))
         self.assertTrue(all(b == 0 for b in ct_ref))
         self.assertTrue(all(b == 0 for b in key_ref))
         self.assertTrue(all(b == 0 for b in nonce_ref))
         self.assertTrue(job.is_shredded)
         with self.assertRaises(ValueError):
             job.decrypt_payload()
+
+    def test_no_plaintext_retained_in_store_after_add_job(self):
+        """add_job must zeroize plaintext buffers and retain only ciphertext in the store."""
+        canary = b"PLAINTEXT_CANARY_MUST_NOT_REMAIN_987654"
+        secret_bytes = b"%PDF-1.7\n" + canary + b"\n%%EOF"
+        secret_ba = bytearray(secret_bytes)
+
+        job = self.store.add_job("no_plaintext.pdf", secret_ba)
+
+        # Caller-provided mutable bytearray was zeroized by add_job()
+        self.assertTrue(all(b == 0 for b in secret_ba))
+        self.assertNotIn(canary, secret_ba)
+
+        # PrintJob does not expose or store a plaintext payload attribute
+        self.assertFalse(hasattr(job, "payload"))
+        self.assertEqual(job.size, len(secret_bytes))
+        self.assertFalse(job.is_shredded)
+
+        # No field on the stored PrintJob contains the plaintext canary
+        stored_job = self.store._jobs[job.job_id]
+        for attr_val in stored_job.__dict__.values():
+            if isinstance(attr_val, (bytes, bytearray)):
+                self.assertNotIn(canary, bytes(attr_val))
+            elif isinstance(attr_val, str):
+                self.assertNotIn(canary.decode("ascii"), attr_val)
+
+        # On-demand decryption still recovers the exact plaintext until shredded
+        decrypted = job.decrypt_payload()
+        try:
+            self.assertEqual(decrypted, bytearray(secret_bytes))
+        finally:
+            decrypted[:] = b"\x00" * len(decrypted)
 
     def test_set_job_vip_updates_entire_bundle(self):
         """set_job_vip on a bundled job must propagate VIP status and order across siblings."""

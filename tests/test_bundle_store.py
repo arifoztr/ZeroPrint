@@ -77,9 +77,14 @@ class TestBundleMemoryStore(unittest.TestCase):
         self.assertEqual(shredded_count, 2)
         self.assertTrue(b1_a.is_shredded)
         self.assertTrue(b1_b.is_shredded)
-        self.assertEqual(bytes(b1_a.payload), b"\x00" * len(b"SECRET_A"))
-        self.assertEqual(bytes(b1_b.payload), b"\x00" * len(b"SECRET_B"))
+        self.assertTrue(all(b == 0 for b in b1_a._ciphertext))
+        self.assertTrue(all(b == 0 for b in b1_b._ciphertext))
+        self.assertEqual(b1_a.size, len(b"SECRET_A"))
+        self.assertEqual(b1_b.size, len(b"SECRET_B"))
+        with self.assertRaises(ValueError):
+            b1_a.decrypt_payload()
         self.assertFalse(b2_a.is_shredded)
+        self.assertEqual(b2_a.decrypt_payload(), bytearray(b"SECRET_C"))
         self.assertEqual(small_store.get_bundle_jobs("b1"), [])
         self.assertEqual(len(small_store), 1)
 

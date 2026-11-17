@@ -53,6 +53,11 @@ class AutoPilotManager:
         with self._lock:
             self._print_handler = handler
 
+    def has_handler(self) -> bool:
+        """Return True if a print handler has been registered."""
+        with self._lock:
+            return self._print_handler is not None
+
     def _check_expiration_unlocked(self) -> bool:
         """Check and update active flag if timer has elapsed. Must hold lock."""
         if (

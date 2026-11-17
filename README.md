@@ -16,14 +16,14 @@ Fotokopicilerde ve üniversite kampüslerindeki yazdırma istasyonlarında yaşa
 **ZeroPrint Çözümü:**
 - Müşteri kırtasiye ekranındaki dinamik **QR kodu** telefon kamerasıyla okutur (aynı Wi-Fi ağı üzerinden otomatik LAN IP algılaması ile doğrudan bağlanır).
 - Belge (PDF, PNG veya JPG) doğrudan mobil tarayıcıdan yüklenir; görseller RAM içinde otomatik olarak A4 PDF sayfasına dönüştürülür.
-- Sunucu tarafında dosya yalnızca **RAM'de AES-256-GCM ile şifrelenmiş olarak (`EphemeralMemoryStore`)** tutulur; maksimum 180 saniye (TTL) sonunda veya basıldığı anda kriptografik olarak sıfırlanarak (`bytearray` zero-fill) imha edilir.
+- Sunucu tarafında dosya kuyrukta **beklemede AES-256-GCM şifreli** olarak (`EphemeralMemoryStore`) tutulur; **yalnızca baskı/işlem anında kısa süreliğine bellekte açılır ve hemen sıfırlanır**. Maksimum 180 saniye (TTL) sonunda veya işlem tamamlandığında şifreli tamponlar (`bytearray` zero-fill) imha edilir.
 - **Sıfır-İndirme (Zero-Download Silent Print):** Dosya masaüstüne/diske kaydedilmeden doğrudan Windows GDI / Win32 Spooler API'sine gönderilir.
 
 ---
 
 ## ✨ Öne Çıkan Fotokopici & Güvenlik Özellikleri
 
-- **🔒 AES-256-GCM Şifreli RAM Kuyruğu & 0x00 İmha:** Belgeler RAM'de dahi açık (plaintext) durmaz; her iş için tek kullanımlık 256-bit anahtar ve 96-bit nonce üretilir. Yazdırma veya iptal sonrası `bytearray` içeriği `0x00` ile ezilir.
+- **🔒 AES-256-GCM Şifreli RAM Kuyruğu & 0x00 İmha:** Belgeler kuyrukta beklemede AES-256-GCM şifreli tutulur ve her iş için tek kullanımlık 256-bit anahtar ile 96-bit nonce üretilir; yalnızca baskı/işlem anında kısa süreliğine bellekte açılır ve hemen sıfırlanır. Yazdırma, iptal veya TTL bitiminde tüm tamponlar `0x00` ile ezilir.
 - **🛡️ İstemci Taraflı Proof-of-Work (SHA-256) & Dinamik HMAC QR Token:** Ağdaki botların RAM'i doldurmasını (DoS) önlemek için telefon tarayıcısı yükleme öncesi ~50-150ms süren kriptografik bir bulmaca çözer. QR kod her 45 saniyede bir yenilenir.
 - **🖼️ Görselden (JPG/PNG) A4 PDF'e RAM İçi Dönüşüm:** Telefondan çekilen kimlik, fiş veya ders notu fotoğrafları diske değmeden PyMuPDF ile A4 PDF sayfasına dönüştürülür.
 - **📄 Arkalı-Önlü (Duplex) ve Renkli/Siyah-Beyaz Donanım Kontrolü:** Mobil arayüzden seçilen **Tek Yön / Arkalı-Önlü (Çift Yön)** ve **Renkli / Siyah-Beyaz** tercihleri doğrudan Windows yazıcı sürücüsünün `DEVMODE` (`dmDuplex`, `dmColor`, `dmCopies`) bayraklarına işlenir.

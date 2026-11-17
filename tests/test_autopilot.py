@@ -179,6 +179,12 @@ class TestAutoPilotUnit:
         assert mgr.get_status()["remaining_seconds"] == 0
         assert mgr.get_status()["expires_at"] is None
 
+    def test_has_handler(self) -> None:
+        mgr = AutoPilotManager()
+        assert mgr.has_handler() is False
+        mgr.set_print_handler(lambda job_id: True)
+        assert mgr.has_handler() is True
+
     def test_process_job_when_inactive(self) -> None:
         mgr = AutoPilotManager()
         handler = MagicMock()

@@ -110,7 +110,7 @@ class AppState:
         if hasattr(self.store, "pop_expired_jobs"):
             expired_jobs = self.store.pop_expired_jobs(ttl_seconds=ttl_seconds, now=now)
         else:
-            with self.store._lock:
+            with self.store.locked():
                 expired_jobs = [
                     job
                     for job in self.store.list_jobs()

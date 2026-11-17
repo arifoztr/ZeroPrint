@@ -14,6 +14,8 @@ import secrets
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -91,7 +93,6 @@ class PrintJob:
     job_id: str
     tag: str
     filename: str
-    payload: bytearray
     created_at: float = field(default_factory=time.time)
     copies: int = 1
     color: bool = False
@@ -108,36 +109,39 @@ class PrintJob:
     is_vip: bool = False
     order_index: int = 0
     bundle_id: str | None = None
+    _plaintext_size: int = field(default=0, repr=False)
     _aes_key: bytearray = field(default_factory=bytearray, repr=False)
     _aes_nonce: bytearray = field(default_factory=bytearray, repr=False)
     _ciphertext: bytearray = field(default_factory=bytearray, repr=False)
 
     def decrypt_payload(self) -> bytearray:
         """Decrypt the sealed RAM envelope into a mutable bytearray."""
-        if not self._ciphertext and not self._aes_key:
-            return bytearray(self.payload)
+        if not self._ciphertext or not self._aes_key or not self._aes_nonce:
+            raise ValueError("Encrypted envelope is empty or shredded")
         return _open_envelope(self._aes_key, self._aes_nonce, self._ciphertext)
 
     def shred(self) -> None:
         """
-        Securely zeroizes payload, ciphertext, key, and nonce buffers in-place (Zeroization).
+        Securely zeroizes ciphertext, key, and nonce buffers in-place (Zeroization).
         Overwrites each byte with 0x00 to prevent RAM memory forensics.
         """
-        for buf in (self.payload, self._ciphertext, self._aes_key, self._aes_nonce):
+        for buf in (self._ciphertext, self._aes_key, self._aes_nonce):
             if buf:
                 buf[:] = b"\x00" * len(buf)
 
     @property
     def size(self) -> int:
         """Returns the payload size in bytes."""
-        return len(self.payload)
+        if not self._ciphertext:
+            return 0
+        return self._plaintext_size
 
     @property
     def is_shredded(self) -> bool:
-        """Checks if the payload and envelope buffers have been zeroized."""
+        """Checks if the encrypted envelope buffers have been zeroized."""
         return all(
             len(buf) == 0 or all(b == 0 for b in buf)
-            for buf in (self.payload, self._ciphertext, self._aes_key, self._aes_nonce)
+            for buf in (self._ciphertext, self._aes_key, self._aes_nonce)
         )
 
 
@@ -158,6 +162,12 @@ class EphemeralMemoryStore:
         self._tag_counter: int = 1
         self._max_capacity = max_capacity
         self._order_counter: int = 0
+
+    @contextmanager
+    def locked(self) -> Iterator[None]:
+        """Acquire the store's re-entrant lock for compound operations."""
+        with self._lock:
+            yield
 
     def _allocate_tag_unlocked(self) -> str:
         """Allocates next available 2-digit tag (#01..#99). Must be called with lock held."""
@@ -239,10 +249,17 @@ class EphemeralMemoryStore:
                 tag = self._allocate_tag_unlocked()
 
             job_id = str(uuid.uuid4())
-            payload = bytearray(data)
+            plaintext_buf = bytearray(data)
+            plaintext_size = len(plaintext_buf)
             aes_key = bytearray(secrets.token_bytes(32))
             aes_nonce = bytearray(secrets.token_bytes(12))
-            ciphertext = _seal_envelope(aes_key, aes_nonce, data)
+            try:
+                ciphertext = _seal_envelope(aes_key, aes_nonce, plaintext_buf)
+            finally:
+                if plaintext_buf:
+                    plaintext_buf[:] = b"\x00" * len(plaintext_buf)
+                if isinstance(data, bytearray) and data:
+                    data[:] = b"\x00" * len(data)
             timestamp = created_at if created_at is not None else time.time()
             if order_index is None:
                 assigned_order = self._order_counter
@@ -256,7 +273,6 @@ class EphemeralMemoryStore:
                 job_id=job_id,
                 tag=tag,
                 filename=filename,
-                payload=payload,
                 created_at=timestamp,
                 copies=copies,
                 color=color,
@@ -272,6 +288,7 @@ class EphemeralMemoryStore:
                 is_vip=effective_is_vip,
                 order_index=assigned_order,
                 bundle_id=norm_bundle_id,
+                _plaintext_size=plaintext_size,
                 _aes_key=aes_key,
                 _aes_nonce=aes_nonce,
                 _ciphertext=ciphertext,

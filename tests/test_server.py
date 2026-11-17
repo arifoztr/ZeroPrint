@@ -8,7 +8,7 @@ import hashlib
 import io
 import time
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
@@ -202,27 +202,27 @@ def test_websocket_kiosk_connection() -> None:
 
 
 def test_websocket_kiosk_broadcast_handling() -> None:
-    """Test WebSocket /ws/kiosk message broadcasting to multiple connected clients."""
+    """Test WebSocket /ws/kiosk is receive-only and ignores incoming client messages."""
     reset_state()
     test_app = create_app()
     client = TestClient(test_app)
 
     manager: KioskConnectionManager = test_app.state.kiosk_manager
 
-    with (
-        client.websocket_connect("/ws/kiosk") as ws1,
-        client.websocket_connect("/ws/kiosk") as ws2,
-    ):
-        assert len(manager.active_connections) == 2
+    with patch.object(
+        manager, "broadcast_json", wraps=manager.broadcast_json
+    ) as broadcast_spy:
+        with (
+            client.websocket_connect("/ws/kiosk") as ws1,
+            client.websocket_connect("/ws/kiosk") as ws2,
+        ):
+            assert len(manager.active_connections) == 2
 
-        payload = {"event": "job_spooled", "job_id": "job-123"}
-        ws1.send_json(payload)
+            ws1.send_json({"event": "job_spooled", "job_id": "job-123"})
+            ws2.send_text("ping")
+            assert len(manager.active_connections) == 2
 
-        msg1 = ws1.receive_json()
-        msg2 = ws2.receive_json()
-
-        assert msg1 == payload
-        assert msg2 == payload
+        broadcast_spy.assert_not_called()
 
     assert len(manager.active_connections) == 0
 
@@ -303,7 +303,8 @@ def test_happy_path_upload_list_print_shred() -> None:
     job = state.store.get_job(job_id)
     assert job is not None
     assert not job.is_shredded
-    job_payload_ref = job.payload
+    assert not hasattr(job, "payload")
+    job_ct_ref = job._ciphertext
 
     # GET /api/jobs verification (NO payload exposure)
     list_res = client.get("/api/jobs")
@@ -338,7 +339,7 @@ def test_happy_path_upload_list_print_shred() -> None:
     # Zeroization verification: Job shredded and removed from memory
     assert state.store.get_job(job_id) is None
     assert job.is_shredded
-    assert all(b == 0 for b in job_payload_ref)
+    assert all(b == 0 for b in job_ct_ref)
 
     # Quota slot released
     assert state.quota_manager.active_count("testclient") == 0
@@ -603,7 +604,12 @@ def test_print_docx_converts_to_pdf_and_shreds_job() -> None:
     job_id = upload_res.json()["job_id"]
     job = state.store.get_job(job_id)
     assert job is not None
-    assert job.payload.startswith(b"%PDF-")
+    assert not hasattr(job, "payload")
+    decrypted_docx = job.decrypt_payload()
+    try:
+        assert decrypted_docx.startswith(b"%PDF-")
+    finally:
+        decrypted_docx[:] = b"\x00" * len(decrypted_docx)
     assert job.file_type == "pdf"
 
     jobs_list = client.get("/api/jobs").json()
@@ -652,7 +658,12 @@ def test_print_pptx_converts_to_pdf_and_shreds_job() -> None:
     job_id = upload_res.json()["job_id"]
     job = state.store.get_job(job_id)
     assert job is not None
-    assert job.payload.startswith(b"%PDF-")
+    assert not hasattr(job, "payload")
+    decrypted_pptx = job.decrypt_payload()
+    try:
+        assert decrypted_pptx.startswith(b"%PDF-")
+    finally:
+        decrypted_pptx[:] = b"\x00" * len(decrypted_pptx)
     assert job.file_type == "pdf"
 
     jobs_list = client.get("/api/jobs").json()
@@ -725,7 +736,7 @@ def test_cleanup_expired_jobs() -> None:
     now = time.time()
     job = state.store.add_job("expired.pdf", b"%PDF-1.4 Data", created_at=now - 200.0)
     state.job_clients[job.job_id] = "10.0.0.99"
-    state.quota_manager.check_and_reserve("10.0.0.99", len(job.payload))
+    state.quota_manager.check_and_reserve("10.0.0.99", job.size)
     assert state.quota_manager.active_count("10.0.0.99") == 1
 
     shredded_count = state.cleanup_expired(ttl_seconds=180.0)

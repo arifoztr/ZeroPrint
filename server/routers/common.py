@@ -634,10 +634,11 @@ async def execute_print_job(
             job_duplex = bool(getattr(job, "duplex", False))
 
             def _prepare_and_dispatch_sync() -> None:
-                payload_buf: bytearray | None = bytearray(job.payload)
+                payload_buf: bytearray | None = None
                 intermediate_buf: bytearray | None = None
                 print_buf: bytearray | None = None
                 try:
+                    payload_buf = job.decrypt_payload()
                     if (
                         file_type in ("docx", "pptx")
                         or (filename and filename.lower().endswith((".docx", ".pptx")))
