@@ -9,9 +9,10 @@ import sys
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from core.sanitizer import FileSanitizer, SecurityViolationError
+from core.snmp_supplies import validate_printer_name, validate_snmp_community
 from server.state import get_state
 from spooler.win_spooler import (
     get_printer_alerts,
@@ -49,6 +50,23 @@ class KioskConfigRequest(BaseModel):
 class SuppliesResetRequest(BaseModel):
     item: str = "all"
     capacity: int | None = Field(default=None, gt=0)
+
+
+class SnmpPrinterConfigRequest(BaseModel):
+    printer_name: str = Field(..., min_length=1, max_length=256)
+    ip: str | None = None
+    community: str = Field(default="public", min_length=1, max_length=64)
+    enabled: bool = True
+
+    @field_validator("printer_name")
+    @classmethod
+    def _validate_printer_name(cls, value: str) -> str:
+        return validate_printer_name(value)
+
+    @field_validator("community")
+    @classmethod
+    def _validate_community(cls, value: str) -> str:
+        return validate_snmp_community(value)
 
 
 class JobVipRequest(BaseModel):

@@ -51,7 +51,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$scKiosk.TargetPath = $pythonw;" ^
     "$scKiosk.Arguments = 'kiosk_desktop.py';" ^
     "$scKiosk.WorkingDirectory = $ProjectDir;" ^
-    "$scKiosk.IconLocation = 'shell32.dll,16';" ^
+    "$zpIco = Join-Path $ProjectDir 'client\assets\zeroprint.ico';" ^
+    "$scKiosk.IconLocation = if (Test-Path -LiteralPath $zpIco) { $zpIco } else { 'shell32.dll,16' };" ^
     "$scKiosk.Description = 'ZeroPrint Ana Kasa Kiosk Ekranini Acar';" ^
     "$scKiosk.Save();" ^
     "Write-Host '      [OK] Masaustu Kiosk kisayolu olusturuldu: ZeroPrint Kiosk (Ana Kasa).lnk';" ^
@@ -59,7 +60,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$scStation.TargetPath = $pythonw;" ^
     "$scStation.Arguments = 'kiosk_desktop.py --station';" ^
     "$scStation.WorkingDirectory = $ProjectDir;" ^
-    "$scStation.IconLocation = 'shell32.dll,13';" ^
+    "$scStation.IconLocation = if (Test-Path -LiteralPath $zpIco) { $zpIco } else { 'shell32.dll,13' };" ^
     "$scStation.Description = 'ZeroPrint Musteri / E-Devlet Belge Gonderim Istasyonu Ekranini Acar';" ^
     "$scStation.Save();" ^
     "Write-Host '      [OK] Masaustu Musteri Istasyonu kisayolu olusturuldu: ZeroPrint Musteri Ekrani (QR).lnk';" ^

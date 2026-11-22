@@ -9,6 +9,7 @@ block_cipher = None
 PROJECT_ROOT = Path(SPECPATH).resolve() if "SPECPATH" in globals() else Path.cwd()
 
 datas = [
+    (str(PROJECT_ROOT / "client" / "assets"), os.path.join("client", "assets")),
     (str(PROJECT_ROOT / "client" / "kiosk"), os.path.join("client", "kiosk")),
     (str(PROJECT_ROOT / "client" / "mobile"), os.path.join("client", "mobile")),
     (str(PROJECT_ROOT / "client" / "station"), os.path.join("client", "station")),
@@ -51,6 +52,7 @@ hiddenimports = [
     "core.office_converter",
     "core.accounting",
     "core.supplies",
+    "core.snmp_supplies",
     "core.autopilot",
     "core.image_scanner",
     "spooler.win_spooler",
@@ -89,6 +91,7 @@ exe = EXE(
     a.datas,
     [],
     name="ZeroPrint",
+    icon=str(PROJECT_ROOT / "client" / "assets" / "zeroprint.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

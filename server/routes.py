@@ -22,6 +22,7 @@ from server.routers.common import (
     JobVipRequest,
     KioskConfigRequest,
     PrintRequest,
+    SnmpPrinterConfigRequest,
     SuppliesResetRequest,
     _process_uploaded_payload,
     _read_upload_files,
@@ -58,7 +59,12 @@ from server.routers.kiosk import (
     stop_autopilot_route,
     update_kiosk_config,
 )
-from server.routers.supplies import get_kiosk_supplies, reset_kiosk_supplies
+from server.routers.supplies import (
+    get_kiosk_snmp_config,
+    get_kiosk_supplies,
+    reset_kiosk_supplies,
+    update_kiosk_snmp_config,
+)
 from server.state import get_state
 from spooler.win_spooler import resolve_target_printer
 
@@ -76,6 +82,7 @@ __all__ = [
     "KioskConfigRequest",
     "PrintRequest",
     "SecurityViolationError",
+    "SnmpPrinterConfigRequest",
     "SuppliesResetRequest",
     "_process_uploaded_payload",
     "_read_upload_files",
@@ -88,6 +95,7 @@ __all__ = [
     "get_challenge",
     "get_effective_client_ip",
     "get_kiosk_qr",
+    "get_kiosk_snmp_config",
     "get_kiosk_supplies",
     "get_kiosk_tunnel",
     "get_local_lan_ip",
@@ -115,5 +123,6 @@ __all__ = [
     "stop_autopilot_route",
     "update_kiosk_config",
     "update_kiosk_job_settings_route",
+    "update_kiosk_snmp_config",
     "upload_document",
 ]

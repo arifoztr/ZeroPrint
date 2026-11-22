@@ -146,14 +146,18 @@ a:focus-visible {
     width: 36px;
     height: 36px;
     border-radius: var(--radius);
-    background-color: var(--accent);
-    color: var(--accent-contrast);
-    font-weight: 700;
-    font-size: 14px;
+    background-color: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    overflow: hidden;
+}
+
+.brand-logo img {
+    width: 100%;
+    height: 100%;
+    display: block;
 }
 
 .brand-text {
@@ -1508,9 +1512,292 @@ a:focus-visible {
     color: var(--danger);
 }
 
-.supply-refill-btn {
-    margin-top: 8px;
+.modal-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.telemetry-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    color: var(--text-muted);
+    letter-spacing: 0.01em;
+}
+
+.telemetry-badge.telemetry-snmp {
+    background-color: var(--success-soft);
+    color: var(--success);
+    border-color: transparent;
+}
+
+.telemetry-badge.telemetry-hybrid {
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+}
+
+.telemetry-badge.telemetry-software {
+    background-color: var(--bg);
+    color: var(--text-muted);
+    border-color: var(--border);
+}
+
+.supply-source-tag {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    color: var(--text-muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.supply-source-tag.is-snmp {
+    background-color: var(--success-soft);
+    color: var(--success);
+    border-color: transparent;
+}
+
+.supply-trays-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+}
+
+.supply-trays-list[hidden] {
+    display: none;
+}
+
+.supply-tray-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.supply-tray-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.supply-tray-val {
+    font-family: var(--font-mono);
+    color: var(--text);
+    flex-shrink: 0;
+}
+
+.supply-tray-val.is-empty {
+    color: var(--danger);
+}
+
+.supply-cmy-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+}
+
+.supply-cmy-list[hidden] {
+    display: none;
+}
+
+.supply-cmy-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.supply-cmy-label {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.supply-cmy-track {
     width: 100%;
+    height: 5px;
+    background-color: var(--bg);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.supply-cmy-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+}
+
+.supply-cmy-fill.cmy-cyan {
+    background-color: #0891b2;
+}
+
+.supply-cmy-fill.cmy-magenta {
+    background-color: #c026d3;
+}
+
+.supply-cmy-fill.cmy-yellow {
+    background-color: #ca8a04;
+}
+
+.supply-cmy-val {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    min-width: 34px;
+    text-align: right;
+}
+
+.supply-card-footer {
+    margin-top: auto;
+    padding-top: 8px;
+}
+
+.supply-refill-btn {
+    margin-top: 0;
+    width: 100%;
+}
+
+.supply-refill-btn[hidden],
+.supply-sensor-note[hidden],
+#btnRefillAll[hidden] {
+    display: none;
+}
+
+.supply-sensor-note {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    background-color: var(--bg);
+    border: 1px solid var(--border);
+    text-align: center;
+}
+
+.snmp-config-panel {
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.snmp-config-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.snmp-config-summary::-webkit-details-marker {
+    display: none;
+}
+
+.snmp-config-summary-hint {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.snmp-config-panel[open] .snmp-config-summary {
+    border-bottom: 1px solid var(--border);
+}
+
+.snmp-config-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.snmp-config-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.75fr);
+    gap: 10px;
+    align-items: start;
+}
+
+.snmp-port-meta {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.snmp-config-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.snmp-config-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.snmp-config-status {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: var(--radius);
+}
+
+.snmp-config-status[hidden] {
+    display: none;
+}
+
+.snmp-config-status.is-success {
+    background-color: var(--success-soft);
+    color: var(--success);
+}
+
+.snmp-config-status.is-error {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+}
+
+.snmp-config-status.is-info {
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
 }
 
 .modal-section {
@@ -2811,6 +3098,10 @@ a:focus-visible {
     }
 
     .z-stats-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .snmp-config-grid {
         grid-template-columns: 1fr;
     }
 }

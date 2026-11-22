@@ -283,3 +283,38 @@ def test_kiosk_desktop_main_opens_browser_when_zeroprint_healthy(monkeypatch) ->
 
     mock_browser.assert_called_once_with(kiosk_desktop.KIOSK_URL)
     mock_run_server.assert_not_called()
+
+
+def test_brand_logo_assets_and_favicon_route() -> None:
+    """Official ZeroPrint brand assets exist, are served cleanly, and are linked by all 3 UIs."""
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    assets_dir = PROJECT_ROOT / "client" / "assets"
+    assert (assets_dir / "zeroprint-logo.svg").is_file()
+    assert (assets_dir / "zeroprint-icon-512.png").is_file()
+    assert (assets_dir / "zeroprint.ico").is_file()
+
+    client = TestClient(create_app())
+    ico_res = client.get("/favicon.ico")
+    assert ico_res.status_code == 200
+    assert len(ico_res.content) > 1000
+
+    # Tunnel/public clients can also load favicon and logo SVG cleanly
+    tunnel_ico = client.get(
+        "/favicon.ico",
+        headers={"CF-Connecting-IP": "198.51.100.10", "CF-Ray": "test-ray"},
+    )
+    assert tunnel_ico.status_code == 200
+
+    svg_res = client.get("/client/assets/zeroprint-logo.svg")
+    assert svg_res.status_code == 200
+    assert "<svg" in svg_res.text
+
+    for page in ("kiosk", "mobile", "station"):
+        html = (PROJECT_ROOT / "client" / page / "index.html").read_text(
+            encoding="utf-8"
+        )
+        assert "/client/assets/zeroprint-logo.svg" in html
+        assert "/favicon.ico" in html

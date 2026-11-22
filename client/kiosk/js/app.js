@@ -454,8 +454,7 @@ if (btnDismissAlertBanner) {
 
 if (btnBannerSupplies) {
     btnBannerSupplies.addEventListener("click", () => {
-        if (suppliesModal) suppliesModal.style.display = "flex";
-        fetchSupplies();
+        openSuppliesModal();
     });
 }
 
@@ -2628,9 +2627,13 @@ if (btnPrintZReport) {
 // =========================================================================
 // SARF MALZEME & TELEMETRİ YÖNETİMİ (STEP 7)
 // =========================================================================
-async function fetchSupplies() {
+let snmpConfigPrinters = [];
+let snmpConfigSaving = false;
+
+async function fetchSupplies(forceRefresh = false) {
     try {
-        const res = await fetch(`/api/kiosk/supplies?_=${Date.now()}`, {
+        const refreshFlag = forceRefresh === true ? "true" : "false";
+        const res = await fetch(`/api/kiosk/supplies?refresh=${refreshFlag}&_=${Date.now()}`, {
             headers: { "Cache-Control": "no-cache" }
         });
         if (!res.ok) throw new Error("Sarf malzeme telemetrisi alınamadı");
@@ -2721,8 +2724,8 @@ function renderSupplies(data) {
 
     const sidebarSupplies = document.getElementById("sidebarSuppliesSummary");
     if (sidebarSupplies) {
-        const pPct = paper.percent !== undefined ? `%${Math.round(paper.percent)}` : "--%";
-        const mPct = mono.percent !== undefined ? `%${Math.round(mono.percent)}` : "--%";
+        const pPct = paper.percent != null ? `%${Math.round(paper.percent)}` : "--%";
+        const mPct = mono.percent != null ? `%${Math.round(mono.percent)}` : "--%";
         sidebarSupplies.textContent = `Kağıt ${pPct} · Toner ${mPct}`;
         sidebarSupplies.classList.remove("is-warning", "is-danger");
         if (paper.status === "critical" || mono.status === "critical" || color.status === "critical") {
@@ -2781,41 +2784,131 @@ function renderSupplies(data) {
         }
     }
 
-    // Modal elements updates
-    const modalPaperPctVal = document.getElementById("modalPaperPctVal");
-    const modalPaperCapacity = document.getElementById("modalPaperCapacity");
-    const modalPaperBar = document.getElementById("modalPaperBar");
-    const modalPaperStatusBadge = document.getElementById("modalPaperStatusBadge");
+    // Telemetry source badge in modal header
+    const telemetryBadge = document.getElementById("suppliesTelemetryBadge");
+    if (telemetryBadge) {
+        const telemetrySource = data.telemetry_source || "software";
+        telemetryBadge.classList.remove("telemetry-snmp", "telemetry-hybrid", "telemetry-software");
+        if (telemetrySource === "snmp") {
+            telemetryBadge.textContent = "SNMP Canlı";
+            telemetryBadge.classList.add("telemetry-snmp");
+        } else if (telemetrySource === "hybrid") {
+            telemetryBadge.textContent = "Hibrit · SNMP + Sayaç";
+            telemetryBadge.classList.add("telemetry-hybrid");
+        } else {
+            telemetryBadge.textContent = "Yazılımsal Sayaç";
+            telemetryBadge.classList.add("telemetry-software");
+        }
+    }
 
-    if (modalPaperPctVal) modalPaperPctVal.textContent = `%${paper.percent ?? 0}`;
-    if (modalPaperCapacity) modalPaperCapacity.textContent = `${paper.remaining ?? 0} / ${paper.capacity ?? 500} Yaprak`;
-    if (modalPaperBar) modalPaperBar.style.width = `${Math.min(100, Math.max(0, paper.percent ?? 0))}%`;
+    const applyCardSourceTag = (el, item) => {
+        if (!el) return;
+        const isSnmp = Boolean(item && item.source === "snmp");
+        el.classList.toggle("is-snmp", isSnmp);
+        if (isSnmp) {
+            const pName = item.printer_name ? String(item.printer_name).trim() : "";
+            el.textContent = pName ? `SNMP Canlı · ${pName}` : "SNMP Canlı";
+            el.title = el.textContent;
+        } else {
+            el.textContent = "Yazılımsal Sayaç";
+            el.title = "";
+        }
+    };
+
     const applyModalSupplyBadge = (badgeEl, item) => {
         if (!badgeEl) return;
         badgeEl.textContent = (item && item.message) || "Normal";
         badgeEl.className = `status-pill status-${(item && item.status) || "ok"}`;
     };
-    applyModalSupplyBadge(modalPaperStatusBadge, paper);
 
+    const applyRefillButtonState = (btnEl, noteEl, item) => {
+        const isSnmp = Boolean(item && item.source === "snmp");
+        if (btnEl) {
+            btnEl.hidden = isSnmp;
+            btnEl.disabled = isSnmp;
+        }
+        if (noteEl) {
+            noteEl.hidden = !isSnmp;
+        }
+    };
+
+    // Paper card updates
+    const modalPaperPctVal = document.getElementById("modalPaperPctVal");
+    const modalPaperCapacity = document.getElementById("modalPaperCapacity");
+    const modalPaperBar = document.getElementById("modalPaperBar");
+    const modalPaperStatusBadge = document.getElementById("modalPaperStatusBadge");
+    const modalPaperSource = document.getElementById("modalPaperSource");
+    const modalPaperTrays = document.getElementById("modalPaperTrays");
+
+    applyCardSourceTag(modalPaperSource, paper);
+    if (modalPaperPctVal) modalPaperPctVal.textContent = `%${paper.percent ?? 0}`;
+    if (modalPaperCapacity) modalPaperCapacity.textContent = `${paper.remaining ?? 0} / ${paper.capacity ?? 500} Yaprak`;
+    if (modalPaperBar) modalPaperBar.style.width = `${Math.min(100, Math.max(0, paper.percent ?? 0))}%`;
+    applyModalSupplyBadge(modalPaperStatusBadge, paper);
+    renderPaperTrays(modalPaperTrays, paper.trays);
+    applyRefillButtonState(btnRefillPaper, document.getElementById("modalPaperSensorNote"), paper);
+
+    // Mono toner card updates
     const modalMonoPctVal = document.getElementById("modalMonoPctVal");
     const modalMonoCapacity = document.getElementById("modalMonoCapacity");
     const modalMonoBar = document.getElementById("modalMonoBar");
     const modalMonoStatusBadge = document.getElementById("modalMonoStatusBadge");
+    const modalMonoSource = document.getElementById("modalMonoSource");
 
+    applyCardSourceTag(modalMonoSource, mono);
     if (modalMonoPctVal) modalMonoPctVal.textContent = `%${mono.percent ?? 0}`;
-    if (modalMonoCapacity) modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${mono.capacity ?? 2500} Sayfa`;
+    if (modalMonoCapacity) {
+        if (mono.source === "snmp") {
+            const monoFirstCart = Array.isArray(mono.cartridges) && mono.cartridges.length > 0 ? mono.cartridges[0] : null;
+            const monoCap = mono.capacity ?? (monoFirstCart ? monoFirstCart.max_capacity : null);
+            if (monoCap === 100) {
+                const cartName = monoFirstCart && monoFirstCart.name ? String(monoFirstCart.name).trim() : "";
+                modalMonoCapacity.textContent = cartName || "Canlı sensör düzeyi";
+            } else {
+                modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${monoCap ?? 100}`;
+            }
+        } else {
+            modalMonoCapacity.textContent = `${mono.remaining ?? 0} / ${mono.capacity ?? 2500} Sayfa`;
+        }
+    }
     if (modalMonoBar) modalMonoBar.style.width = `${Math.min(100, Math.max(0, mono.percent ?? 0))}%`;
     applyModalSupplyBadge(modalMonoStatusBadge, mono);
+    applyRefillButtonState(btnRefillMono, document.getElementById("modalMonoSensorNote"), mono);
 
+    // Color toner card updates + CMY breakdown
     const modalColorPctVal = document.getElementById("modalColorPctVal");
     const modalColorCapacity = document.getElementById("modalColorCapacity");
     const modalColorBar = document.getElementById("modalColorBar");
     const modalColorStatusBadge = document.getElementById("modalColorStatusBadge");
+    const modalColorSource = document.getElementById("modalColorSource");
+    const modalColorCartridges = document.getElementById("modalColorCartridges");
 
+    applyCardSourceTag(modalColorSource, color);
     if (modalColorPctVal) modalColorPctVal.textContent = `%${color.percent ?? 0}`;
-    if (modalColorCapacity) modalColorCapacity.textContent = `${color.remaining ?? 0} / ${color.capacity ?? 1500} Sayfa`;
+    if (modalColorCapacity) {
+        if (color.source === "snmp") {
+            const colorFirstCart = Array.isArray(color.cartridges) && color.cartridges.length > 0 ? color.cartridges[0] : null;
+            const colorCap = color.capacity ?? (colorFirstCart ? colorFirstCart.max_capacity : null);
+            if (colorCap === 100) {
+                modalColorCapacity.textContent = "Canlı sensör düzeyi";
+            } else {
+                modalColorCapacity.textContent = `${color.remaining ?? 0} / ${colorCap ?? 100}`;
+            }
+        } else {
+            modalColorCapacity.textContent = `${color.remaining ?? 0} / ${color.capacity ?? 1500} Sayfa`;
+        }
+    }
     if (modalColorBar) modalColorBar.style.width = `${Math.min(100, Math.max(0, color.percent ?? 0))}%`;
     applyModalSupplyBadge(modalColorStatusBadge, color);
+    renderColorCartridges(modalColorCartridges, color.cartridges);
+    applyRefillButtonState(btnRefillColor, document.getElementById("modalColorSensorNote"), color);
+
+    // Global refill-all button: hidden/disabled when all 3 supplies come from live SNMP
+    const allSnmpSources = [paper, mono, color].every(it => Boolean(it && it.source === "snmp"));
+    if (btnRefillAll) {
+        btnRefillAll.hidden = allSnmpSources;
+        btnRefillAll.disabled = allSnmpSources;
+    }
 
     // Hardware Alerts List
     const hardwareAlertsList = document.getElementById("hardwareAlertsList");
@@ -2847,6 +2940,276 @@ function renderSupplies(data) {
     }
 }
 
+function renderPaperTrays(containerEl, trays) {
+    if (!containerEl) return;
+    containerEl.textContent = "";
+    if (!Array.isArray(trays) || trays.length === 0) {
+        containerEl.hidden = true;
+        return;
+    }
+
+    containerEl.hidden = false;
+    trays.forEach((tray, idx) => {
+        const row = document.createElement("div");
+        row.className = "supply-tray-row";
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "supply-tray-name";
+        const baseName = tray && tray.name ? String(tray.name).trim() : `Kaset ${tray && tray.index != null ? tray.index : idx + 1}`;
+        const mediaText = tray && tray.media ? ` (${String(tray.media).trim()})` : "";
+        nameEl.textContent = `${baseName}${mediaText}`;
+        nameEl.title = nameEl.textContent;
+
+        const valEl = document.createElement("span");
+        valEl.className = "supply-tray-val";
+        const state = tray ? tray.state : "unknown";
+        if (state === "exact" && tray.level != null && tray.max_capacity > 0) {
+            valEl.textContent = `${tray.level}/${tray.max_capacity}`;
+        } else if (state === "exact" && tray.level != null) {
+            valEl.textContent = `${tray.level}`;
+        } else if (state === "has_paper") {
+            valEl.textContent = "Kâğıt var";
+        } else if (state === "empty") {
+            valEl.textContent = "Boş";
+            valEl.classList.add("is-empty");
+        } else {
+            valEl.textContent = "Bilinmiyor";
+        }
+
+        row.appendChild(nameEl);
+        row.appendChild(valEl);
+        containerEl.appendChild(row);
+    });
+}
+
+function renderColorCartridges(containerEl, cartridges) {
+    if (!containerEl) return;
+    containerEl.textContent = "";
+    if (!Array.isArray(cartridges) || cartridges.length === 0) {
+        containerEl.hidden = true;
+        return;
+    }
+
+    const channelMeta = {
+        cyan: { code: "C", cls: "cmy-cyan", order: 1, fallbackName: "Cyan" },
+        magenta: { code: "M", cls: "cmy-magenta", order: 2, fallbackName: "Magenta" },
+        yellow: { code: "Y", cls: "cmy-yellow", order: 3, fallbackName: "Yellow" }
+    };
+
+    const cmyList = cartridges
+        .filter(c => c && channelMeta[String(c.color || "").toLowerCase()])
+        .sort((a, b) => channelMeta[String(a.color).toLowerCase()].order - channelMeta[String(b.color).toLowerCase()].order);
+
+    if (cmyList.length === 0) {
+        containerEl.hidden = true;
+        return;
+    }
+
+    containerEl.hidden = false;
+    cmyList.forEach(cart => {
+        const meta = channelMeta[String(cart.color).toLowerCase()];
+        const row = document.createElement("div");
+        row.className = "supply-cmy-row";
+        row.title = cart.name ? String(cart.name).trim() : meta.fallbackName;
+
+        const labelEl = document.createElement("span");
+        labelEl.className = "supply-cmy-label";
+        labelEl.textContent = meta.code;
+
+        const trackEl = document.createElement("div");
+        trackEl.className = "supply-cmy-track";
+
+        const fillEl = document.createElement("div");
+        fillEl.className = `supply-cmy-fill ${meta.cls}`;
+
+        const valEl = document.createElement("span");
+        valEl.className = "supply-cmy-val";
+
+        if (cart.percent !== null && cart.percent !== undefined && !Number.isNaN(Number(cart.percent))) {
+            const pct = Math.min(100, Math.max(0, Number(cart.percent)));
+            fillEl.style.width = `${pct}%`;
+            valEl.textContent = `%${Math.round(pct)}`;
+        } else if (cart.state === "ok_unknown") {
+            fillEl.style.width = "100%";
+            valEl.textContent = "Dolu";
+        } else if (cart.state === "empty") {
+            fillEl.style.width = "0%";
+            valEl.textContent = "Boş";
+        } else {
+            fillEl.style.width = "0%";
+            valEl.textContent = "--";
+        }
+
+        trackEl.appendChild(fillEl);
+        row.appendChild(labelEl);
+        row.appendChild(trackEl);
+        row.appendChild(valEl);
+        containerEl.appendChild(row);
+    });
+}
+
+function setSnmpConfigStatus(message, kind = "info") {
+    const statusEl = document.getElementById("snmpConfigStatus");
+    if (!statusEl) return;
+    if (!message) {
+        statusEl.hidden = true;
+        statusEl.textContent = "";
+        statusEl.className = "snmp-config-status";
+        return;
+    }
+    statusEl.hidden = false;
+    statusEl.textContent = String(message);
+    statusEl.className = `snmp-config-status is-${kind}`;
+}
+
+function populateSnmpPrinterInputs(printerName) {
+    const ipInput = document.getElementById("snmpIpInput");
+    const communityInput = document.getElementById("snmpCommunityInput");
+    const portMetaEl = document.getElementById("snmpPrinterPortMeta");
+
+    const match = snmpConfigPrinters.find(p => p && p.name === printerName) || null;
+    if (!match) {
+        if (ipInput) ipInput.value = "";
+        if (communityInput) communityInput.value = "public";
+        if (portMetaEl) portMetaEl.textContent = "Port: --";
+        return;
+    }
+
+    const overrideObj = match.override && typeof match.override === "object" ? match.override : null;
+    if (ipInput) {
+        ipInput.value = (overrideObj && overrideObj.ip) ? overrideObj.ip : (match.ip || "");
+    }
+    if (communityInput) {
+        communityInput.value = (overrideObj && overrideObj.community) ? overrideObj.community : "public";
+    }
+    if (portMetaEl) {
+        const portText = match.port_name ? `Port: ${match.port_name}` : "Port: Bilinmiyor";
+        const modeText = (overrideObj && overrideObj.ip)
+            ? "Manuel kayıt"
+            : (match.ip ? "Otomatik port IP" : "IP tanımlı değil");
+        portMetaEl.textContent = `${portText} · ${modeText}`;
+    }
+}
+
+async function loadSnmpConfig() {
+    const printerSelect = document.getElementById("snmpPrinterSelect");
+    const btnSave = document.getElementById("btnSaveSnmpConfig");
+    const btnClear = document.getElementById("btnClearSnmpConfig");
+    if (!printerSelect) return;
+
+    try {
+        const res = await fetch(`/api/kiosk/supplies/snmp-config?_=${Date.now()}`, {
+            headers: { "Cache-Control": "no-cache" }
+        });
+        if (!res.ok) throw new Error("SNMP yapılandırması alınamadı");
+        const data = await res.json();
+        const allPrinters = Array.isArray(data.printers) ? data.printers : [];
+        const physicalPrinters = allPrinters.filter(p => p && !p.is_virtual);
+        snmpConfigPrinters = physicalPrinters.length > 0 ? physicalPrinters : allPrinters;
+
+        const prevSelection = printerSelect.value;
+        printerSelect.textContent = "";
+
+        if (snmpConfigPrinters.length === 0) {
+            const emptyOpt = document.createElement("option");
+            emptyOpt.value = "";
+            emptyOpt.textContent = "Yazıcı bulunamadı";
+            printerSelect.appendChild(emptyOpt);
+            printerSelect.disabled = true;
+            if (btnSave) btnSave.disabled = true;
+            if (btnClear) btnClear.disabled = true;
+            populateSnmpPrinterInputs("");
+            return;
+        }
+
+        printerSelect.disabled = false;
+        if (btnSave) btnSave.disabled = false;
+        if (btnClear) btnClear.disabled = false;
+
+        snmpConfigPrinters.forEach(printer => {
+            const opt = document.createElement("option");
+            opt.value = printer.name;
+            opt.textContent = printer.is_default ? `${printer.name} (Varsayılan)` : printer.name;
+            printerSelect.appendChild(opt);
+        });
+
+        const hasPrev = prevSelection && snmpConfigPrinters.some(p => p.name === prevSelection);
+        const defaultPrinter = snmpConfigPrinters.find(p => p.is_default);
+        const targetName = hasPrev
+            ? prevSelection
+            : (defaultPrinter ? defaultPrinter.name : snmpConfigPrinters[0].name);
+
+        printerSelect.value = targetName;
+        populateSnmpPrinterInputs(targetName);
+    } catch (err) {
+        setSnmpConfigStatus(err.message || "SNMP yazıcı listesi yüklenemedi.", "error");
+    }
+}
+
+async function submitSnmpConfig(clearIp = false) {
+    if (snmpConfigSaving) return;
+    const printerSelect = document.getElementById("snmpPrinterSelect");
+    const ipInput = document.getElementById("snmpIpInput");
+    const communityInput = document.getElementById("snmpCommunityInput");
+    const btnSave = document.getElementById("btnSaveSnmpConfig");
+    const btnClear = document.getElementById("btnClearSnmpConfig");
+
+    const printerName = printerSelect ? printerSelect.value.trim() : "";
+    if (!printerName) {
+        setSnmpConfigStatus("Lütfen bir yazıcı seçin.", "error");
+        return;
+    }
+
+    const rawIp = ipInput ? ipInput.value.trim() : "";
+    if (!clearIp && !rawIp) {
+        setSnmpConfigStatus("Lütfen geçerli bir IPv4 adresi girin.", "error");
+        return;
+    }
+
+    const community = (communityInput ? communityInput.value.trim() : "") || "public";
+    snmpConfigSaving = true;
+    if (btnSave) btnSave.disabled = true;
+    if (btnClear) btnClear.disabled = true;
+    setSnmpConfigStatus(clearIp ? "IP kaydı kaldırılıyor..." : "Kaydediliyor ve taranıyor...", "info");
+
+    try {
+        const res = await fetch("/api/kiosk/supplies/snmp-config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                printer_name: printerName,
+                ip: clearIp ? null : rawIp,
+                community,
+                enabled: true
+            })
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(payload.detail || "SNMP ayarı kaydedilemedi.");
+        }
+
+        await loadSnmpConfig();
+        await fetchSupplies(true);
+        setSnmpConfigStatus(
+            clearIp ? "Manuel IP kaydı kaldırıldı." : "SNMP IP ayarı kaydedildi ve canlı veri yenilendi.",
+            "success"
+        );
+    } catch (err) {
+        setSnmpConfigStatus(err.message || "SNMP ayarı kaydedilemedi.", "error");
+    } finally {
+        snmpConfigSaving = false;
+        const hasValidPrinter = snmpConfigPrinters.length > 0 && Boolean(printerSelect && printerSelect.value.trim());
+        if (btnSave) btnSave.disabled = !hasValidPrinter;
+        if (btnClear) btnClear.disabled = !hasValidPrinter;
+    }
+}
+
+function openSuppliesModal() {
+    if (suppliesModal) suppliesModal.style.display = "flex";
+    fetchSupplies();
+    loadSnmpConfig();
+}
+
 async function resetSupplies(item) {
     try {
         const res = await fetch("/api/kiosk/supplies/reset", {
@@ -2858,13 +3221,9 @@ async function resetSupplies(item) {
             const err = await res.json().catch(() => ({}));
             throw new Error(err.detail || "İkmal işlemi başarısız");
         }
-        const data = await res.json();
+        await res.json().catch(() => ({}));
         showToast("Sarf malzeme ikmali kaydedildi", "success");
-        if (data && data.supplies) {
-            renderSupplies(data.supplies);
-        } else {
-            await fetchSupplies();
-        }
+        await fetchSupplies(false);
     } catch (err) {
         showToast("İkmal hatası: " + err.message, "error");
     }
@@ -2872,8 +3231,7 @@ async function resetSupplies(item) {
 
 if (btnSuppliesModal) {
     btnSuppliesModal.addEventListener("click", () => {
-        if (suppliesModal) suppliesModal.style.display = "flex";
-        fetchSupplies();
+        openSuppliesModal();
     });
 }
 
@@ -2898,10 +3256,48 @@ if (suppliesModal) {
 }
 
 if (btnRefreshSupplies) {
-    btnRefreshSupplies.addEventListener("click", () => {
-        fetchSupplies();
-        showToast("Kâğıt ve toner seviyeleri güncellendi.", "info");
+    btnRefreshSupplies.addEventListener("click", async () => {
+        btnRefreshSupplies.disabled = true;
+        try {
+            await fetchSupplies(true);
+            showToast("Kâğıt ve toner seviyeleri güncellendi.", "info");
+        } finally {
+            btnRefreshSupplies.disabled = false;
+        }
     });
+}
+
+const snmpConfigSectionEl = document.getElementById("snmpConfigSection");
+const snmpConfigSummaryHintEl = document.getElementById("snmpConfigSummaryHint");
+const snmpPrinterSelectEl = document.getElementById("snmpPrinterSelect");
+const btnSaveSnmpConfigEl = document.getElementById("btnSaveSnmpConfig");
+const btnClearSnmpConfigEl = document.getElementById("btnClearSnmpConfig");
+
+if (snmpConfigSectionEl) {
+    snmpConfigSectionEl.addEventListener("toggle", () => {
+        if (snmpConfigSummaryHintEl) {
+            snmpConfigSummaryHintEl.textContent = snmpConfigSectionEl.open ? "Gizle" : "Ayarları aç";
+        }
+        if (snmpConfigSectionEl.open) {
+            setSnmpConfigStatus("", "info");
+            loadSnmpConfig();
+        }
+    });
+}
+
+if (snmpPrinterSelectEl) {
+    snmpPrinterSelectEl.addEventListener("change", () => {
+        setSnmpConfigStatus("", "info");
+        populateSnmpPrinterInputs(snmpPrinterSelectEl.value);
+    });
+}
+
+if (btnSaveSnmpConfigEl) {
+    btnSaveSnmpConfigEl.addEventListener("click", () => submitSnmpConfig(false));
+}
+
+if (btnClearSnmpConfigEl) {
+    btnClearSnmpConfigEl.addEventListener("click", () => submitSnmpConfig(true));
 }
 
 if (btnRefillPaper) btnRefillPaper.addEventListener("click", () => resetSupplies("paper"));
@@ -2945,7 +3341,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     setInterval(fetchHistory, 5000);
     setInterval(fetchAccountingReport, 10000);
     setInterval(fetchClosureBannerStatus, 30000);
-    setInterval(fetchSupplies, 10000);
+    setInterval(() => fetchSupplies(false), 10000);
     setInterval(fetchPrinters, 15000);
     setInterval(checkAutopilotStatus, 5000);
 

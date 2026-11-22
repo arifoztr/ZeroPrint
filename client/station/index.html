@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ZeroPrint — Müşteri Belge Gönderim İstasyonu</title>
+    <link rel="icon" type="image/svg+xml" href="/client/assets/zeroprint-logo.svg">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/client/assets/zeroprint-icon-512.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
@@ -28,7 +31,9 @@
 <body>
     <header class="station-header">
         <div class="brand-container">
-            <div class="brand-mark">ZP</div>
+            <div class="brand-mark" aria-hidden="true">
+                <img src="/client/assets/zeroprint-logo.svg" alt="" width="40" height="40">
+            </div>
             <div class="brand-meta">
                 <h1 class="brand-title">ZeroPrint</h1>
                 <p class="brand-subtitle">Belgenizi gönderin, kasada ödeyip çıktınızı alın</p>

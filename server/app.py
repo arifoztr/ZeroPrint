@@ -172,7 +172,7 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
         return await call_next(request)
 
     # Mount static client files if directory exists
-    from fastapi.responses import RedirectResponse
+    from fastapi.responses import FileResponse, RedirectResponse, Response
     from fastapi.staticfiles import StaticFiles
 
     if "server.main" in sys.modules:
@@ -196,6 +196,13 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
         app.mount(
             "/client", StaticFiles(directory=str(client_dir), html=True), name="client"
         )
+
+        @app.get("/favicon.ico", include_in_schema=False)
+        async def favicon():
+            ico_path = client_dir / "assets" / "zeroprint.ico"
+            if ico_path.is_file():
+                return FileResponse(str(ico_path), media_type="image/x-icon")
+            return Response(status_code=204)
 
         @app.get("/", include_in_schema=False)
         async def root_redirect():

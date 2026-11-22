@@ -77,6 +77,7 @@ class PrinterInfo:
         is_ready: Convenience flag indicating if the printer is operational (status == 0).
         supports_color: Optional explicit color capability flag (None = infer).
         is_online: Whether the printer is online (inferred from status if None).
+        port_name: Optional Windows spooler port name (e.g. 'USB001', 'IP_192.168.1.50').
     """
 
     name: str
@@ -85,6 +86,7 @@ class PrinterInfo:
     is_ready: bool = True
     supports_color: bool | None = None
     is_online: bool | None = None
+    port_name: str | None = None
 
     def __post_init__(self) -> None:
         if self.is_online is None:
@@ -860,6 +862,7 @@ class WindowsSpooler:
             name = ""
             status = 0
             attrs = 0
+            port_name: str | None = None
 
             if isinstance(item, dict):
                 name = str(item.get("pPrinterName") or item.get("name") or "").strip()
@@ -883,6 +886,9 @@ class WindowsSpooler:
                         attrs = int(item["attributes"])
                     except (ValueError, TypeError):
                         attrs = 0
+                raw_port = item.get("pPortName") or item.get("port_name")
+                if isinstance(raw_port, str) and raw_port.strip():
+                    port_name = raw_port.strip()
             elif isinstance(item, (tuple, list)):
                 if len(item) == 2:
                     name = str(item[0]).strip()
@@ -898,6 +904,8 @@ class WindowsSpooler:
                         status = int(item[3])
                     if len(item) > 13 and isinstance(item[13], int):
                         attrs = int(item[13])
+                    if len(item) >= 19 and isinstance(item[3], str) and item[3].strip():
+                        port_name = item[3].strip()
             elif isinstance(item, str):
                 name = item.strip()
 
@@ -932,6 +940,11 @@ class WindowsSpooler:
                                     attrs = int(info_dict["attributes"])
                                 except (ValueError, TypeError):
                                     pass
+                            raw_port = info_dict.get("pPortName") or info_dict.get(
+                                "port_name"
+                            )
+                            if isinstance(raw_port, str) and raw_port.strip():
+                                port_name = raw_port.strip()
                         elif isinstance(info_dict, (tuple, list)):
                             if len(info_dict) > 18:
                                 status = int(info_dict[18])
@@ -940,6 +953,12 @@ class WindowsSpooler:
                                     attrs = int(info_dict[13])
                                 except (ValueError, TypeError):
                                     pass
+                            if (
+                                len(info_dict) > 3
+                                and isinstance(info_dict[3], str)
+                                and info_dict[3].strip()
+                            ):
+                                port_name = info_dict[3].strip()
                     finally:
                         win32print.ClosePrinter(h_printer)
                 except Exception as exc:  # noqa: BLE001
@@ -962,10 +981,43 @@ class WindowsSpooler:
                     is_default=is_def,
                     status=status,
                     is_ready=is_ready,
+                    port_name=port_name,
                 )
             )
 
         return printers
+
+    def get_printer_port(self, printer_name: str) -> str | None:
+        """Safely query the Windows Spooler port name (pPortName) for a printer."""
+        if (
+            not printer_name
+            or not printer_name.strip()
+            or win32print is None
+            or not hasattr(win32print, "OpenPrinter")
+            or not hasattr(win32print, "GetPrinter")
+        ):
+            return None
+        try:
+            h_printer = win32print.OpenPrinter(printer_name)
+            try:
+                info = win32print.GetPrinter(h_printer, 2)
+                if isinstance(info, dict):
+                    raw_port = info.get("pPortName") or info.get("port_name")
+                    if isinstance(raw_port, str) and raw_port.strip():
+                        return raw_port.strip()
+                elif (
+                    isinstance(info, (tuple, list))
+                    and len(info) > 3
+                    and isinstance(info[3], str)
+                    and info[3].strip()
+                ):
+                    return info[3].strip()
+            finally:
+                win32print.ClosePrinter(h_printer)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("get_printer_port failed for '%s': %s", printer_name, exc)
+            return None
+        return None
 
     def raw_print_bytes(
         self,

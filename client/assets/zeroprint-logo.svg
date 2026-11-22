@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="ZeroPrint">
+  <defs>
+    <linearGradient id="zpBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#192136"/>
+      <stop offset="100%" stop-color="#0d111b"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#zpBg)" stroke="#2b3959" stroke-width="2.5"/>
+  <!-- Top input sheet with QR corner marker -->
+  <rect x="40" y="24" width="48" height="24" rx="5" fill="#3b6df0"/>
+  <rect x="48" y="31" width="9" height="9" rx="2" fill="#ffffff"/>
+  <!-- Industrial printer housing -->
+  <rect x="24" y="46" width="80" height="32" rx="10" fill="#ffffff"/>
+  <!-- Ready status LED -->
+  <circle cx="90" cy="58" r="4" fill="#22c55e"/>
+  <!-- Output slot opening -->
+  <rect x="38" y="66" width="52" height="7" rx="3.5" fill="#101522"/>
+  <!-- Exiting finished print sheet -->
+  <path d="M44 70h40v28a5 5 0 0 1-5 5H49a5 5 0 0 1-5-5V70z" fill="#dbe6ff"/>
+  <rect x="52" y="80" width="24" height="4.5" rx="2.25" fill="#101522"/>
+  <rect x="52" y="89" width="16" height="4.5" rx="2.25" fill="#3b6df0"/>
+</svg>

@@ -15,12 +15,15 @@ import sys
 from pathlib import Path
 
 REQUIRED_CLIENT_DIRS: tuple[str, ...] = (
+    "client/assets",
     "client/kiosk",
     "client/mobile",
     "client/station",
 )
 
 REQUIRED_CLIENT_FILES: tuple[str, ...] = (
+    "client/assets/zeroprint-logo.svg",
+    "client/assets/zeroprint.ico",
     "client/kiosk/index.html",
     "client/mobile/index.html",
     "client/station/index.html",
@@ -48,6 +51,7 @@ REQUIRED_SOURCE_PATHS: tuple[str, ...] = (
     "core/office_converter.py",
     "core/accounting.py",
     "core/supplies.py",
+    "core/snmp_supplies.py",
     "core/autopilot.py",
     "core/image_scanner.py",
     "spooler/win_spooler.py",
@@ -80,6 +84,7 @@ REQUIRED_SPEC_TOKENS: tuple[str, ...] = (
     "core.office_converter",
     "core.accounting",
     "core.supplies",
+    "core.snmp_supplies",
     "core.autopilot",
     "core.image_scanner",
     "spooler.win_spooler",
@@ -89,6 +94,7 @@ REQUIRED_SPEC_TOKENS: tuple[str, ...] = (
     "cryptography",
     "multipart",
     "cloudflared",
+    "zeroprint.ico",
 )
 
 

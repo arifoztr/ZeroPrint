@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ZeroPrint — Kasa ve Baskı Paneli</title>
+    <link rel="icon" type="image/svg+xml" href="/client/assets/zeroprint-logo.svg">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/client/assets/zeroprint-icon-512.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -19,14 +22,16 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="css/style.css?v=20261113a">
+    <link rel="stylesheet" href="css/style.css?v=20261122a">
 </head>
 <body>
     <div class="app-shell">
         <!-- SOL MENÜ (216px) -->
         <aside class="sidebar" aria-label="Ana menü">
             <div class="sidebar-brand">
-                <div class="brand-logo" aria-hidden="true">ZP</div>
+                <div class="brand-logo" aria-hidden="true">
+                    <img src="/client/assets/zeroprint-logo.svg" alt="" width="36" height="36">
+                </div>
                 <div class="brand-text">
                     <span class="brand-name">ZeroPrint</span>
                     <span class="brand-sub">Kasa paneli</span>
@@ -719,7 +724,10 @@
         <div class="modal-card">
             <div class="modal-header">
                 <div>
-                    <h2 class="modal-title">Kağıt ve toner durumu</h2>
+                    <div class="modal-title-row">
+                        <h2 class="modal-title">Kağıt ve toner durumu</h2>
+                        <span id="suppliesTelemetryBadge" class="telemetry-badge telemetry-software">Yazılımsal Sayaç</span>
+                    </div>
                     <span id="suppliesHeaderTime" class="modal-subtitle">Son güncelleme: --:--:--</span>
                 </div>
                 <div class="modal-header-actions">
@@ -734,12 +742,17 @@
                         <span class="z-stat-label">Kağıt kaseti (A4/A3)</span>
                         <span id="modalPaperStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
+                    <div id="modalPaperSource" class="supply-source-tag">Yazılımsal Sayaç</div>
                     <div class="z-stat-val" id="modalPaperPctVal">%100.0</div>
                     <div class="z-stat-sub" id="modalPaperCapacity">500 / 500 yaprak</div>
                     <div class="supply-bar-track">
                         <div id="modalPaperBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <button type="button" id="btnRefillPaper" class="btn btn-secondary btn-sm supply-refill-btn">+500 kağıt ekle</button>
+                    <div id="modalPaperTrays" class="supply-trays-list" hidden></div>
+                    <div class="supply-card-footer">
+                        <button type="button" id="btnRefillPaper" class="btn btn-secondary btn-sm supply-refill-btn">+500 kağıt ekle</button>
+                        <div id="modalPaperSensorNote" class="supply-sensor-note" hidden>Canlı donanım sensörü</div>
+                    </div>
                 </div>
 
                 <div class="z-stat-card" id="cardSupplyMono">
@@ -747,12 +760,16 @@
                         <span class="z-stat-label">Siyah/Beyaz toner</span>
                         <span id="modalMonoStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
+                    <div id="modalMonoSource" class="supply-source-tag">Yazılımsal Sayaç</div>
                     <div class="z-stat-val" id="modalMonoPctVal">%100.0</div>
                     <div class="z-stat-sub" id="modalMonoCapacity">2500 / 2500 sayfa</div>
                     <div class="supply-bar-track">
                         <div id="modalMonoBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <button type="button" id="btnRefillMono" class="btn btn-secondary btn-sm supply-refill-btn">S/B toner yenilendi</button>
+                    <div class="supply-card-footer">
+                        <button type="button" id="btnRefillMono" class="btn btn-secondary btn-sm supply-refill-btn">S/B toner yenilendi</button>
+                        <div id="modalMonoSensorNote" class="supply-sensor-note" hidden>Canlı donanım sensörü</div>
+                    </div>
                 </div>
 
                 <div class="z-stat-card" id="cardSupplyColor">
@@ -760,12 +777,17 @@
                         <span class="z-stat-label">Renkli toner</span>
                         <span id="modalColorStatusBadge" class="status-pill status-ok">Normal</span>
                     </div>
+                    <div id="modalColorSource" class="supply-source-tag">Yazılımsal Sayaç</div>
                     <div class="z-stat-val" id="modalColorPctVal">%100.0</div>
                     <div class="z-stat-sub" id="modalColorCapacity">1500 / 1500 sayfa</div>
                     <div class="supply-bar-track">
                         <div id="modalColorBar" class="supply-bar-fill" style="width: 100%;"></div>
                     </div>
-                    <button type="button" id="btnRefillColor" class="btn btn-secondary btn-sm supply-refill-btn">Renkli toner yenilendi</button>
+                    <div id="modalColorCartridges" class="supply-cmy-list" hidden></div>
+                    <div class="supply-card-footer">
+                        <button type="button" id="btnRefillColor" class="btn btn-secondary btn-sm supply-refill-btn">Renkli toner yenilendi</button>
+                        <div id="modalColorSensorNote" class="supply-sensor-note" hidden>Canlı donanım sensörü</div>
+                    </div>
                 </div>
             </div>
 
@@ -778,6 +800,39 @@
                     <div class="alert-empty-text">Aktif donanım arızası veya alarmı yok. Yazıcı hazır.</div>
                 </div>
             </div>
+
+            <details id="snmpConfigSection" class="snmp-config-panel">
+                <summary class="snmp-config-summary">
+                    <span>Ağ Yazıcısı IP / SNMP Eşleme</span>
+                    <span id="snmpConfigSummaryHint" class="snmp-config-summary-hint">Ayarları aç</span>
+                </summary>
+                <div class="snmp-config-body">
+                    <div class="snmp-config-grid">
+                        <div class="field-group">
+                            <label for="snmpPrinterSelect" class="field-label">Yazıcı</label>
+                            <select id="snmpPrinterSelect" class="input-field">
+                                <option value="">Yazıcılar yükleniyor...</option>
+                            </select>
+                            <span id="snmpPrinterPortMeta" class="snmp-port-meta">Port: --</span>
+                        </div>
+                        <div class="field-group">
+                            <label for="snmpIpInput" class="field-label">IPv4 adresi</label>
+                            <input type="text" id="snmpIpInput" class="input-field" placeholder="192.168.1.50" autocomplete="off">
+                        </div>
+                        <div class="field-group">
+                            <label for="snmpCommunityInput" class="field-label">Community</label>
+                            <input type="text" id="snmpCommunityInput" class="input-field" value="public" placeholder="public" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="snmp-config-actions">
+                        <div id="snmpConfigStatus" class="snmp-config-status" role="status" aria-live="polite" hidden></div>
+                        <div class="snmp-config-btns">
+                            <button type="button" id="btnClearSnmpConfig" class="btn btn-secondary btn-sm">IP Kaldır</button>
+                            <button type="button" id="btnSaveSnmpConfig" class="btn btn-accent btn-sm">Kaydet</button>
+                        </div>
+                    </div>
+                </div>
+            </details>
 
             <div class="modal-footer">
                 <button type="button" id="btnRefillAll" class="btn btn-accent">Tümünü sıfırla (%100)</button>
@@ -943,6 +998,6 @@
         </div>
     </div>
 
-    <script src="js/app.js?v=20261113a"></script>
+    <script src="js/app.js?v=20261122a"></script>
 </body>
 </html>
