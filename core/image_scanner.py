@@ -23,6 +23,19 @@ SUPPORTED_FILTERS: Final[set[str]] = {
 
 SUPPORTED_ROTATIONS: Final[set[int]] = {0, 90, 180, 270}
 
+A4_WIDTH_PT: Final[float] = 595.2756  # 210 mm
+A4_HEIGHT_PT: Final[float] = 841.8898  # 297 mm
+ID_CARD_WIDTH_MM: Final[float] = 85.6
+ID_CARD_HEIGHT_MM: Final[float] = 54.0
+MM_TO_PT: Final[float] = 72.0 / 25.4
+ID_CARD_WIDTH_PT: Final[float] = ID_CARD_WIDTH_MM * MM_TO_PT  # ~242.65 pt
+ID_CARD_HEIGHT_PT: Final[float] = ID_CARD_HEIGHT_MM * MM_TO_PT  # ~153.07 pt
+
+_ID_CARD_FRONT_Y0: Final[float] = 155.0
+_ID_CARD_BACK_Y0: Final[float] = 380.0
+_ID_CARD_BORDER_COLOR: Final[tuple[float, float, float]] = (0.72, 0.75, 0.78)
+_ID_CARD_BORDER_WIDTH: Final[float] = 0.5
+
 
 def parse_crop_box(crop_box_raw: Any) -> tuple[float, float, float, float] | None:
     """
@@ -328,3 +341,140 @@ def enhance_document_image(
         processed.save(out_buf, format="PNG", optimize=True)
 
     return out_buf.getvalue()
+
+
+def _zeroize_buf(buf: bytearray | None) -> None:
+    """Overwrite a mutable bytearray buffer with 0x00 bytes in-place."""
+    if buf:
+        buf[:] = b"\x00" * len(buf)
+
+
+def _prepare_id_card_side(
+    raw_bytes: bytes | bytearray | memoryview,
+    *,
+    image_filter: str,
+    rotation: int,
+    crop_box: Any,
+    auto_landscape: bool,
+) -> bytearray:
+    """Enhance one ID card side in RAM and auto-rotate portrait captures to landscape."""
+    parsed_box = parse_crop_box(crop_box) if crop_box is not None else None
+    enhanced = enhance_document_image(
+        bytes(raw_bytes),
+        filter_mode=image_filter,
+        crop_box=parsed_box,
+        rotation=rotation,
+    )
+    if not auto_landscape:
+        return bytearray(enhanced)
+
+    norm_filter = (image_filter or "bw_binarize").lower().strip()
+    src_buf = io.BytesIO(enhanced)
+    rot_buf = io.BytesIO()
+    try:
+        with Image.open(src_buf) as img:
+            w, h = img.size
+            if h <= w * 1.12:
+                return bytearray(enhanced)
+            rotated = img.rotate(-90, expand=True)
+            if norm_filter in ("bw_binarize", "grayscale") or rotated.mode != "RGB":
+                if rotated.mode not in ("RGB", "L"):
+                    rotated = rotated.convert("RGB")
+                rotated.save(rot_buf, format="PNG", optimize=True)
+            else:
+                rotated.save(rot_buf, format="JPEG", quality=92, optimize=True)
+            return bytearray(rot_buf.getvalue())
+    finally:
+        src_buf.seek(0)
+        src_buf.truncate(0)
+        rot_buf.seek(0)
+        rot_buf.truncate(0)
+
+
+def compose_id_card_pdf_in_ram(
+    front_bytes: bytes | bytearray | memoryview,
+    back_bytes: bytes | bytearray | memoryview | None = None,
+    image_filter: str = "bw_binarize",
+    front_rotation: int = 0,
+    back_rotation: int = 0,
+    front_crop_box: Any = None,
+    back_crop_box: Any = None,
+    auto_landscape: bool = True,
+) -> bytes:
+    """
+    Compose front (and optional back) ID card images onto a single A4 portrait PDF in RAM.
+
+    Each card is placed at ISO/IEC 7810 ID-1 physical dimensions (85.6 x 54.0 mm)
+    centered horizontally with a subtle 0.5 pt border frame and zero disk writes.
+    """
+    if front_bytes is None or not isinstance(
+        front_bytes, (bytes, bytearray, memoryview)
+    ):
+        raise ValueError("front_bytes must be a non-null bytes-like object")
+    if len(front_bytes) == 0:
+        raise ValueError("front_bytes cannot be empty (0 bytes)")
+
+    if back_bytes is not None:
+        if not isinstance(back_bytes, (bytes, bytearray, memoryview)):
+            raise ValueError("back_bytes must be a bytes-like object or None")
+        if len(back_bytes) == 0:
+            raise ValueError("back_bytes cannot be empty (0 bytes)")
+
+    import contextlib
+
+    import pymupdf
+
+    front_buf: bytearray | None = None
+    back_buf: bytearray | None = None
+    doc = None
+    try:
+        front_buf = _prepare_id_card_side(
+            front_bytes,
+            image_filter=image_filter,
+            rotation=front_rotation,
+            crop_box=front_crop_box,
+            auto_landscape=auto_landscape,
+        )
+        if back_bytes is not None:
+            back_buf = _prepare_id_card_side(
+                back_bytes,
+                image_filter=image_filter,
+                rotation=back_rotation,
+                crop_box=back_crop_box,
+                auto_landscape=auto_landscape,
+            )
+
+        doc = pymupdf.open()
+        page = doc.new_page(width=A4_WIDTH_PT, height=A4_HEIGHT_PT)
+
+        x0 = (A4_WIDTH_PT - ID_CARD_WIDTH_PT) / 2.0
+        x1 = x0 + ID_CARD_WIDTH_PT
+
+        front_rect = pymupdf.Rect(
+            x0, _ID_CARD_FRONT_Y0, x1, _ID_CARD_FRONT_Y0 + ID_CARD_HEIGHT_PT
+        )
+        page.insert_image(front_rect, stream=bytes(front_buf), keep_proportion=True)
+        page.draw_rect(
+            front_rect,
+            color=_ID_CARD_BORDER_COLOR,
+            width=_ID_CARD_BORDER_WIDTH,
+        )
+
+        if back_buf is not None:
+            back_rect = pymupdf.Rect(
+                x0, _ID_CARD_BACK_Y0, x1, _ID_CARD_BACK_Y0 + ID_CARD_HEIGHT_PT
+            )
+            page.insert_image(back_rect, stream=bytes(back_buf), keep_proportion=True)
+            page.draw_rect(
+                back_rect,
+                color=_ID_CARD_BORDER_COLOR,
+                width=_ID_CARD_BORDER_WIDTH,
+            )
+
+        return bytes(doc.tobytes(garbage=3, deflate=True))
+    finally:
+        _zeroize_buf(front_buf)
+        _zeroize_buf(back_buf)
+        if doc is not None:
+            with contextlib.suppress(Exception):
+                doc.close()

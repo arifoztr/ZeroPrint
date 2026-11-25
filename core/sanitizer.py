@@ -34,6 +34,55 @@ class FileSanitizer:
         "vbadproject.bin",
     }
 
+    ALLOWED_IMAGE_EXTENSIONS: Final[tuple[str, ...]] = (".png", ".jpg", ".jpeg")
+
+    @classmethod
+    def validate_image_magic_bytes(cls, data: bytes | bytearray, filename: str) -> str:
+        """
+        Inspect raw image data magic bytes and reject non-image or dangerous payloads.
+
+        Args:
+            data: Raw uploaded file bytes.
+            filename: Original filename provided by client.
+
+        Returns:
+            Normalized image format ('png' or 'jpeg').
+
+        Raises:
+            SecurityViolationError: If payload is empty, dangerous, or not a valid PNG/JPG image.
+        """
+        if not data or len(data) == 0:
+            raise SecurityViolationError("File is empty (0 bytes).")
+
+        raw_bytes = bytes(data) if isinstance(data, (bytearray, memoryview)) else data
+
+        for sig, description in cls.DANGEROUS_SIGNATURES:
+            if raw_bytes.startswith(sig):
+                raise SecurityViolationError(
+                    f"Security violation: {description} detected in '{filename}'"
+                )
+
+        basename = os.path.basename((filename or "").replace("\\", "/").strip()).lower()
+        _, ext = os.path.splitext(basename)
+
+        if ext and ext not in cls.ALLOWED_IMAGE_EXTENSIONS:
+            raise SecurityViolationError(
+                f"Unsupported image extension '{ext}' in '{filename}'"
+            )
+
+        is_png = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+        is_jpg = raw_bytes.startswith(b"\xff\xd8\xff")
+
+        if is_png and (not ext or ext == ".png"):
+            return "png"
+        if is_jpg and (not ext or ext in (".jpg", ".jpeg")):
+            return "jpeg"
+
+        prefix = raw_bytes[:8]
+        raise SecurityViolationError(
+            f"Unsupported image format or mismatched magic bytes ({prefix!r}) for: '{filename}'"
+        )
+
     @classmethod
     def validate_magic_bytes(cls, data: bytes | bytearray, filename: str) -> str:
         """
@@ -138,3 +187,4 @@ class FileSanitizer:
 
 # Convenience module-level function alias
 validate_magic_bytes = FileSanitizer.validate_magic_bytes
+validate_image_magic_bytes = FileSanitizer.validate_image_magic_bytes

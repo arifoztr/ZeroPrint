@@ -112,6 +112,17 @@ let userSelectedImageFilter = false;
 let selectedRotation = 0;
 let selectedCropBox = null;
 
+// ID Card 2-in-1 Mode State
+let isIdCardStaging = false;
+let pendingIdBackFile = null;
+let pendingIdBackRotation = 0;
+let pendingIdBackCropBox = null;
+let cropTargetSide = "front";
+let activeFrontThumbUrl = null;
+let activeFrontThumbFile = null;
+let activeBackThumbUrl = null;
+let activeBackThumbFile = null;
+
 // Elements
 const qrImg = document.getElementById("qr-img");
 const qrTimerFill = document.getElementById("qr-timer-fill");
@@ -170,14 +181,51 @@ const modalSub = document.getElementById("modal-sub");
 
 // CamScanner & Belge Filtresi Elements
 const camscannerPanel = document.getElementById("camscanner-panel");
+const camscannerHint = document.getElementById("camscanner-hint");
+const camscannerActions = document.getElementById("camscanner-actions");
 const filterButtons = document.querySelectorAll("#filter-toggle-group .toggle-btn");
 const btnRotateImg = document.getElementById("btn-rotate-img");
 const rotateAngleBadge = document.getElementById("rotate-angle-badge");
 const btnCropOpen = document.getElementById("btn-crop-open");
 const cropStatusBadge = document.getElementById("crop-status-badge");
 
+// ID Card 2-in-1 Elements
+const btnIdCardMode = document.getElementById("btn-id-card-mode");
+const btnAddIdCard = document.getElementById("btn-add-id-card");
+const idCardPanel = document.getElementById("id-card-panel");
+const btnIdCardCancel = document.getElementById("btn-id-card-cancel");
+const idCardNotice = document.getElementById("id-card-notice");
+const idCardLockedSpec = document.getElementById("id-card-locked-spec");
+const idFrontSlot = document.getElementById("id-front-slot");
+const idFrontInput = document.getElementById("id-front-input");
+const idFrontThumb = document.getElementById("id-front-thumb");
+const idFrontPlaceholder = document.getElementById("id-front-placeholder");
+const idFrontStatus = document.getElementById("id-front-status");
+const btnIdFrontPick = document.getElementById("btn-id-front-pick");
+const btnIdFrontRotate = document.getElementById("btn-id-front-rotate");
+const idFrontAngle = document.getElementById("id-front-angle");
+const btnIdFrontCrop = document.getElementById("btn-id-front-crop");
+const idFrontCropBadge = document.getElementById("id-front-crop-badge");
+const idBackSlot = document.getElementById("id-back-slot");
+const idBackInput = document.getElementById("id-back-input");
+const idBackThumb = document.getElementById("id-back-thumb");
+const idBackPlaceholder = document.getElementById("id-back-placeholder");
+const idBackStatus = document.getElementById("id-back-status");
+const btnIdBackPick = document.getElementById("btn-id-back-pick");
+const btnIdBackRotate = document.getElementById("btn-id-back-rotate");
+const idBackAngle = document.getElementById("id-back-angle");
+const btnIdBackCrop = document.getElementById("btn-id-back-crop");
+const idBackCropBadge = document.getElementById("id-back-crop-badge");
+const btnIdBackClear = document.getElementById("btn-id-back-clear");
+const groupDuplex = btnDuplexSingle ? btnDuplexSingle.closest(".form-group") : null;
+const groupPaperSize = btnPaperA4 ? btnPaperA4.closest(".form-group") : null;
+const groupPageRange = pageRangeInput ? pageRangeInput.closest(".form-group") : null;
+const groupOrientation = btnOrientAuto ? btnOrientAuto.closest(".form-group") : null;
+const groupNup = btnNup1 ? btnNup1.closest(".form-group") : null;
+
 // Crop Modal Elements
 const cropModal = document.getElementById("crop-modal");
+const cropModalTitle = document.getElementById("crop-modal-title");
 const btnCropClose = document.getElementById("btn-crop-close");
 const cropTargetImg = document.getElementById("crop-target-img");
 const cropOverlayBox = document.getElementById("crop-overlay-box");
@@ -238,10 +286,220 @@ function createDefaultSettings() {
         userSelectedImageFilter: false,
         rotation: 0,
         cropBox: null,
+        backRotation: 0,
+        backCropBox: null,
         password: "",
         requiresPassword: false,
         passwordUnlocked: false,
         passwordError: ""
+    };
+}
+
+function generateIdCardGroupId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return `idcard_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getEntryDisplayName(entry) {
+    if (!entry) return "";
+    if (entry.isIdCard) {
+        return entry.backFile ? "Kimlik Fotokopisi (Ön+Arka)" : "Kimlik Fotokopisi (Ön Yüz)";
+    }
+    return entry.file ? entry.file.name : "";
+}
+
+function getEntryTotalSizeBytes(entry) {
+    if (!entry) return 0;
+    let total = entry.file ? entry.file.size : 0;
+    if (entry.isIdCard && entry.backFile) {
+        total += entry.backFile.size;
+    }
+    return total;
+}
+
+function revokeIdThumbUrls(side = "both") {
+    if (side === "front" || side === "both") {
+        if (idFrontThumb) {
+            idFrontThumb.src = "";
+            idFrontThumb.style.display = "none";
+            idFrontThumb.style.transform = "";
+        }
+        if (activeFrontThumbUrl) {
+            try { URL.revokeObjectURL(activeFrontThumbUrl); } catch (e) {}
+            activeFrontThumbUrl = null;
+        }
+        activeFrontThumbFile = null;
+    }
+    if (side === "back" || side === "both") {
+        if (idBackThumb) {
+            idBackThumb.src = "";
+            idBackThumb.style.display = "none";
+            idBackThumb.style.transform = "";
+        }
+        if (activeBackThumbUrl) {
+            try { URL.revokeObjectURL(activeBackThumbUrl); } catch (e) {}
+            activeBackThumbUrl = null;
+        }
+        activeBackThumbFile = null;
+    }
+}
+
+function syncIdThumbSlot(side, file, rotation, cropBox) {
+    const isFront = side === "front";
+    const slotEl = isFront ? idFrontSlot : idBackSlot;
+    const thumbEl = isFront ? idFrontThumb : idBackThumb;
+    const placeholderEl = isFront ? idFrontPlaceholder : idBackPlaceholder;
+    const statusEl = isFront ? idFrontStatus : idBackStatus;
+    const rotateBtn = isFront ? btnIdFrontRotate : btnIdBackRotate;
+    const cropBtn = isFront ? btnIdFrontCrop : btnIdBackCrop;
+    const angleEl = isFront ? idFrontAngle : idBackAngle;
+    const cropBadgeEl = isFront ? idFrontCropBadge : idBackCropBadge;
+    const pickBtn = isFront ? btnIdFrontPick : btnIdBackPick;
+    const clearBtn = isFront ? null : btnIdBackClear;
+
+    if (slotEl) slotEl.classList.toggle("has-file", Boolean(file));
+    if (rotateBtn) rotateBtn.disabled = !file;
+    if (cropBtn) cropBtn.disabled = !file;
+    if (clearBtn) clearBtn.style.display = file ? "inline-flex" : "none";
+    if (pickBtn) {
+        pickBtn.textContent = isFront
+            ? (file ? "Ön Yüzü Değiştir" : "Ön Yüz Seç")
+            : (file ? "Arka Yüzü Değiştir" : "Arka Yüz Seç");
+    }
+    if (angleEl) angleEl.textContent = `${Number(rotation) || 0}°`;
+    if (cropBadgeEl) cropBadgeEl.textContent = cropBox ? "Kırpıldı" : "Tam";
+
+    if (!file) {
+        revokeIdThumbUrls(side);
+        if (placeholderEl) placeholderEl.style.display = "flex";
+        if (statusEl) statusEl.textContent = isFront ? "Seçilmedi" : "İsteğe bağlı / Seçilmedi";
+        return;
+    }
+
+    if (placeholderEl) placeholderEl.style.display = "none";
+    if (statusEl) {
+        statusEl.textContent = file.name;
+        statusEl.title = file.name;
+    }
+
+    const currentFile = isFront ? activeFrontThumbFile : activeBackThumbFile;
+    if (currentFile !== file) {
+        revokeIdThumbUrls(side);
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+            const objUrl = URL.createObjectURL(file);
+            if (isFront) {
+                activeFrontThumbUrl = objUrl;
+                activeFrontThumbFile = file;
+            } else {
+                activeBackThumbUrl = objUrl;
+                activeBackThumbFile = file;
+            }
+            if (thumbEl) {
+                thumbEl.src = objUrl;
+                thumbEl.style.display = "block";
+            }
+        }
+    } else if (thumbEl) {
+        thumbEl.style.display = "block";
+    }
+    if (thumbEl) {
+        const rot = Number(rotation) || 0;
+        thumbEl.style.transform = rot ? `rotate(${rot}deg)` : "";
+    }
+}
+
+function setIdCardNotice(message, isError = false) {
+    if (!idCardNotice) return;
+    if (!message) {
+        idCardNotice.style.display = "none";
+        idCardNotice.textContent = "";
+        idCardNotice.classList.remove("is-error");
+        return;
+    }
+    idCardNotice.textContent = message;
+    idCardNotice.classList.toggle("is-error", Boolean(isError));
+    idCardNotice.style.display = "block";
+}
+
+function syncIdCardPrintControlsUI(isIdCardActive) {
+    const hideDisplay = isIdCardActive ? "none" : "";
+    [groupDuplex, groupPaperSize, groupPageRange, groupOrientation, groupNup].forEach((el) => {
+        if (el) el.style.display = hideDisplay;
+    });
+    if (idCardLockedSpec) {
+        idCardLockedSpec.style.display = isIdCardActive ? "flex" : "none";
+    }
+    if (camscannerActions) {
+        camscannerActions.style.display = isIdCardActive ? "none" : "grid";
+    }
+    if (camscannerHint) {
+        camscannerHint.textContent = isIdCardActive ? "Kimlik Modu (Ön & Arka)" : "Önerilen: S/B Belge";
+    }
+}
+
+function syncIdCardPanelUI() {
+    const activeEntry = getActiveEntry();
+    const activeIsIdCard = Boolean(activeEntry && activeEntry.isIdCard);
+    const showPanel = Boolean(isIdCardStaging || activeIsIdCard);
+
+    if (btnIdCardMode) {
+        btnIdCardMode.classList.toggle("is-active", showPanel);
+    }
+    if (settingsPlaceholder && fileEntries.length === 0) {
+        settingsPlaceholder.style.display = isIdCardStaging ? "none" : "block";
+    }
+    if (!idCardPanel) return;
+
+    if (!showPanel) {
+        idCardPanel.style.display = "none";
+        setIdCardNotice("");
+        revokeIdThumbUrls("both");
+        return;
+    }
+
+    idCardPanel.style.display = "flex";
+    if (btnIdCardCancel) {
+        btnIdCardCancel.style.display = isIdCardStaging ? "inline-flex" : "none";
+    }
+
+    if (isIdCardStaging) {
+        syncIdThumbSlot("front", null, 0, null);
+        syncIdThumbSlot("back", pendingIdBackFile, pendingIdBackRotation, pendingIdBackCropBox);
+        if (pendingIdBackFile) {
+            setIdCardNotice("Arka yüz seçildi. Devam etmek için lütfen kimliğin ön yüzünü de seçin.", false);
+        } else {
+            setIdCardNotice("");
+        }
+    } else if (activeEntry && activeEntry.isIdCard) {
+        setIdCardNotice("");
+        const s = activeEntry.settings;
+        syncIdThumbSlot("front", activeEntry.file, s.rotation || 0, s.cropBox || null);
+        syncIdThumbSlot("back", activeEntry.backFile || null, s.backRotation || 0, s.backCropBox || null);
+    }
+}
+
+function createIdCardEntry(frontFile, backFile = null, backRotation = 0, backCropBox = null) {
+    const settings = createDefaultSettings();
+    settings.duplex = false;
+    settings.paperSize = "A4";
+    settings.orientation = "portrait";
+    settings.nup = 1;
+    settings.pageRangeMode = "all";
+    settings.pageRangeValue = "";
+    settings.imageFilter = "bw_binarize";
+    settings.userSelectedImageFilter = false;
+    settings.rotation = 0;
+    settings.cropBox = null;
+    settings.backRotation = Number(backRotation) || 0;
+    settings.backCropBox = backCropBox ? [...backCropBox] : null;
+    return {
+        file: frontFile,
+        backFile: backFile || null,
+        isIdCard: true,
+        idCardGroup: generateIdCardGroupId(),
+        settings
     };
 }
 
@@ -417,7 +675,12 @@ function getEffectivePageRange(settings) {
     return settings.pageRangeMode || "all";
 }
 
-function formatChipSettingsBadge(settings) {
+function formatChipSettingsBadge(settings, entry = null) {
+    if (entry && entry.isIdCard) {
+        const colorText = settings.color ? "Renkli" : "S/B";
+        const copiesText = `${settings.copies}x`;
+        return `${colorText} · Tek · ${copiesText} · A4 Dikey`;
+    }
     const colorText = settings.color ? "Renkli" : "S/B";
     const duplexText = settings.duplex ? "Çift" : "Tek";
     const copiesText = `${settings.copies}x`;
@@ -455,8 +718,19 @@ function saveActiveEntrySettings() {
     if (!entry) return;
     const s = entry.settings;
     s.color = isColor;
-    s.duplex = isDuplex;
     s.copies = copies;
+    if (entry.isIdCard) {
+        s.duplex = false;
+        s.pageRangeMode = "all";
+        s.pageRangeValue = "";
+        s.paperSize = "A4";
+        s.orientation = "portrait";
+        s.nup = 1;
+        s.imageFilter = selectedImageFilter || "bw_binarize";
+        s.userSelectedImageFilter = Boolean(userSelectedImageFilter);
+        return;
+    }
+    s.duplex = isDuplex;
     if (isCustomRangeMode) {
         s.pageRangeMode = "custom";
         s.pageRangeValue = (pageRangeInput ? pageRangeInput.value : "").trim();
@@ -542,8 +816,8 @@ function loadActiveEntrySettings() {
         syncPageRangeQuickBar(false);
     }
 
-    isImageFile = isFileImage(entry.file);
-    selectedImageFilter = s.imageFilter || "original";
+    isImageFile = Boolean(entry.isIdCard || isFileImage(entry.file));
+    selectedImageFilter = s.imageFilter || (entry.isIdCard ? "bw_binarize" : "original");
     userSelectedImageFilter = Boolean(s.userSelectedImageFilter);
     selectedRotation = Number(s.rotation) || 0;
     selectedCropBox = s.cropBox ? [...s.cropBox] : null;
@@ -562,6 +836,8 @@ function loadActiveEntrySettings() {
     if (cropStatusBadge) {
         cropStatusBadge.textContent = selectedCropBox ? "Kırpıldı" : "Tam";
     }
+    syncIdCardPrintControlsUI(Boolean(entry.isIdCard));
+    syncIdCardPanelUI();
     syncPasswordPanelUI(entry);
 }
 
@@ -573,7 +849,7 @@ function updateActiveChipSummary() {
     if (!chipEl) return;
     const badgeEl = chipEl.querySelector(".file-chip-settings");
     if (badgeEl) {
-        badgeEl.textContent = formatChipSettingsBadge(entry.settings);
+        badgeEl.textContent = formatChipSettingsBadge(entry.settings, entry);
     }
 }
 
@@ -586,7 +862,7 @@ function updateActiveFileBanner() {
     }
     activeFileBanner.style.display = "flex";
     if (activeFileBannerText) {
-        activeFileBannerText.innerHTML = `Düzenlenen dosya: <strong>${escapeHtml(entry.file.name)}</strong>`;
+        activeFileBannerText.innerHTML = `Düzenlenen dosya: <strong>${escapeHtml(getEntryDisplayName(entry))}</strong>`;
     }
     if (btnApplySettingsAll) {
         btnApplySettingsAll.style.display = fileEntries.length >= 2 ? "inline-flex" : "none";
@@ -604,8 +880,10 @@ function renderFileChips() {
         chip.setAttribute("aria-selected", idx === activeFileIndex ? "true" : "false");
         chip.tabIndex = 0;
 
-        const sizeMb = (entry.file.size / (1024 * 1024)).toFixed(2);
-        const settingsSummary = formatChipSettingsBadge(entry.settings);
+        const displayName = getEntryDisplayName(entry);
+        const sizeMb = (getEntryTotalSizeBytes(entry) / (1024 * 1024)).toFixed(2);
+        const settingsSummary = formatChipSettingsBadge(entry.settings, entry);
+        const idBadgeHtml = entry.isIdCard ? `<span class="file-chip-id-badge">[KİMLİK]</span>` : "";
         let lockBadgeHtml = "";
         if (entry.settings && entry.settings.requiresPassword) {
             lockBadgeHtml = entry.settings.passwordUnlocked
@@ -615,7 +893,8 @@ function renderFileChips() {
 
         chip.innerHTML = `
             <span class="file-chip-index">#${idx + 1}</span>
-            <span class="file-chip-name">${escapeHtml(entry.file.name)}</span>
+            <span class="file-chip-name">${escapeHtml(displayName)}</span>
+            ${idBadgeHtml}
             ${lockBadgeHtml}
             <span class="file-chip-size">${sizeMb} MB</span>
             <span class="file-chip-settings">${escapeHtml(settingsSummary)}</span>
@@ -624,7 +903,7 @@ function renderFileChips() {
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
         removeBtn.className = "file-chip-remove";
-        removeBtn.setAttribute("aria-label", `${entry.file.name} dosyasını kaldır`);
+        removeBtn.setAttribute("aria-label", `${displayName} dosyasını kaldır`);
         removeBtn.textContent = "×";
         removeBtn.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -647,13 +926,36 @@ function renderFileChips() {
 
 function selectFileEntry(idx) {
     if (idx < 0 || idx >= fileEntries.length) return;
-    if (idx === activeFileIndex) return;
-    saveActiveEntrySettings();
+    const wasStaging = isIdCardStaging;
+    if (isIdCardStaging) {
+        isIdCardStaging = false;
+        pendingIdBackFile = null;
+        pendingIdBackRotation = 0;
+        pendingIdBackCropBox = null;
+        revokeIdThumbUrls("back");
+        if (idFrontInput) idFrontInput.value = "";
+        if (idBackInput) idBackInput.value = "";
+    }
+    if (idx === activeFileIndex) {
+        if (wasStaging) {
+            loadActiveEntrySettings();
+            renderFileChips();
+            updateActiveFileBanner();
+            updateSelectionSummary();
+            if (btnSubmit) btnSubmit.disabled = fileEntries.length === 0;
+            schedulePreview();
+        }
+        return;
+    }
+    if (!wasStaging) {
+        saveActiveEntrySettings();
+    }
     activeFileIndex = idx;
     loadActiveEntrySettings();
     renderFileChips();
     updateActiveFileBanner();
     updateSelectionSummary();
+    if (btnSubmit) btnSubmit.disabled = fileEntries.length === 0;
     fetchPreview();
 }
 
@@ -741,6 +1043,15 @@ function updateSelectionSummary() {
     if (!selectionSummary || !selectionHint) return;
     const activeEntry = getActiveEntry();
     if (!fileEntries || fileEntries.length === 0 || !activeEntry) {
+        if (isIdCardStaging) {
+            selectionSummary.textContent = pendingIdBackFile
+                ? "Kimlik Fotokopisi (Ön yüz bekleniyor)"
+                : "Kimlik Fotokopisi Modu";
+            selectionHint.textContent = pendingIdBackFile
+                ? "Lütfen kimliğin en az ön yüzünü seçin"
+                : "Ön yüz fotoğrafını seçin (arka yüz isteğe bağlı)";
+            return;
+        }
         selectionSummary.textContent = activeBundleTag
             ? `Sepet: ${activeBundleTag} (${bundleFiles.length} dosya)`
             : "Henüz belge seçilmedi";
@@ -750,14 +1061,17 @@ function updateSelectionSummary() {
         return;
     }
 
+    const activeName = getEntryDisplayName(activeEntry);
     const colorLabel = isColor ? "Renkli" : "Siyah/Beyaz";
-    const duplexLabel = isDuplex ? "Arkalı Önlü" : "Tek Yüz";
+    const layoutLabel = activeEntry.isIdCard
+        ? "Tek Yüz · A4 Dikey"
+        : `${isDuplex ? "Arkalı Önlü" : "Tek Yüz"} · ${selectedPaperSize}`;
     selectionSummary.textContent = fileEntries.length > 1
-        ? `${activeEntry.file.name}: ${colorLabel} · ${duplexLabel} · ${selectedPaperSize} · ${copies} kopya`
-        : `${colorLabel} · ${duplexLabel} · ${selectedPaperSize} · ${copies} kopya`;
+        ? `${activeName}: ${colorLabel} · ${layoutLabel} · ${copies} kopya`
+        : `${colorLabel} · ${layoutLabel} · ${copies} kopya`;
     const baseHint = fileEntries.length > 1
         ? `${fileEntries.length} dosya gönderime hazır (her biri kendi ayarlarıyla)`
-        : `${activeEntry.file.name} gönderime hazır`;
+        : `${activeName} gönderime hazır`;
     selectionHint.textContent = activeBundleTag
         ? `${baseHint} • Sepet: ${activeBundleTag}`
         : baseHint;
@@ -801,9 +1115,12 @@ async function fetchPreview() {
     previewAbortController = new AbortController();
     const currentSignal = previewAbortController.signal;
     const requestEntry = entry;
+    const targetFile = entry.file;
+    const targetBackFile = entry.backFile || null;
+    const displayName = getEntryDisplayName(entry);
     const s = entry.settings;
     const effectiveRange = getEffectivePageRange(s);
-    if (!validatePageRange(effectiveRange)) {
+    if (!entry.isIdCard && !validatePageRange(effectiveRange)) {
         if (previewSection) previewSection.style.display = "flex";
         if (previewSummaryBadge) previewSummaryBadge.textContent = "Geçersiz sayfa aralığı (ör. 1-5, 8)";
         if (previewGallery) previewGallery.innerHTML = "";
@@ -813,7 +1130,7 @@ async function fetchPreview() {
     if (previewSection) previewSection.style.display = "flex";
     if (previewSummaryBadge) {
         previewSummaryBadge.textContent = fileEntries.length > 1
-            ? `${entry.file.name}: Önizleme hazırlanıyor...`
+            ? `${displayName}: Önizleme hazırlanıyor...`
             : "Önizleme hazırlanıyor...";
     }
 
@@ -821,34 +1138,62 @@ async function fetchPreview() {
         if (!currentToken) {
             await fetchQR();
         }
-        if (currentSignal.aborted || getActiveEntry() !== requestEntry) return;
+        if (
+            currentSignal.aborted ||
+            getActiveEntry() !== requestEntry ||
+            requestEntry.file !== targetFile ||
+            (requestEntry.backFile || null) !== targetBackFile
+        ) return;
 
         const entryIsImage = isFileImage(entry.file);
         isColor = Boolean(s.color);
-        isDuplex = Boolean(s.duplex);
-        selectedImageFilter = s.imageFilter || "original";
+        isDuplex = entry.isIdCard ? false : Boolean(s.duplex);
+        selectedImageFilter = s.imageFilter || (entry.isIdCard ? "bw_binarize" : "original");
         selectedRotation = Number(s.rotation) || 0;
         selectedCropBox = s.cropBox ? [...s.cropBox] : null;
 
         const formData = new FormData();
-        formData.append("file", entry.file);
+        formData.append("file", targetFile);
         formData.append("token", currentToken || "");
-        formData.append("color", isColor);
-        formData.append("duplex", isDuplex);
-        formData.append("page_range", getEffectivePageRange(s));
-        formData.append("paper_size", s.paperSize);
-        formData.append("orientation", s.orientation);
-        formData.append("nup", String(s.nup));
-        formData.append("max_preview_pages", "6");
-        if (entryIsImage) {
+        if (entry.isIdCard) {
+            formData.append("layout_mode", "id_card_2in1");
+            formData.append("color", isColor);
+            formData.append("duplex", "false");
+            formData.append("page_range", "all");
+            formData.append("paper_size", "A4");
+            formData.append("orientation", "portrait");
+            formData.append("nup", "1");
+            formData.append("max_preview_pages", "6");
             formData.append("image_filter", selectedImageFilter);
             formData.append("rotation", String(selectedRotation));
             if (selectedCropBox) {
                 formData.append("crop_box", JSON.stringify(selectedCropBox));
             }
-        }
-        if (s.password) {
-            formData.append("password", s.password);
+            if (targetBackFile) {
+                formData.append("back_file", targetBackFile);
+                formData.append("back_rotation", String(s.backRotation || 0));
+                if (s.backCropBox) {
+                    formData.append("back_crop_box", JSON.stringify(s.backCropBox));
+                }
+            }
+        } else {
+            formData.append("color", isColor);
+            formData.append("duplex", isDuplex);
+            formData.append("page_range", getEffectivePageRange(s));
+            formData.append("paper_size", s.paperSize);
+            formData.append("orientation", s.orientation);
+            formData.append("nup", String(s.nup));
+            formData.append("max_preview_pages", "6");
+            if (entryIsImage) {
+                formData.append("image_filter", selectedImageFilter);
+                formData.append("rotation", String(selectedRotation));
+                if (selectedCropBox) {
+                    formData.append("crop_box", JSON.stringify(selectedCropBox));
+                }
+            }
+            if (s.password) {
+                formData.append("password", s.password);
+            }
         }
 
         const res = await fetch("/api/preview", {
@@ -856,7 +1201,12 @@ async function fetchPreview() {
             body: formData,
             signal: currentSignal,
         });
-        if (currentSignal.aborted || getActiveEntry() !== requestEntry) return;
+        if (
+            currentSignal.aborted ||
+            getActiveEntry() !== requestEntry ||
+            requestEntry.file !== targetFile ||
+            (requestEntry.backFile || null) !== targetBackFile
+        ) return;
 
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
@@ -893,7 +1243,7 @@ async function fetchPreview() {
         }
 
         const data = await res.json();
-        if (currentSignal.aborted || getActiveEntry() !== requestEntry) return;
+        if (currentSignal.aborted || getActiveEntry() !== requestEntry || requestEntry.file !== targetFile || (requestEntry.backFile || null) !== targetBackFile) return;
 
         const hadLockState = Boolean(s.requiresPassword || s.password);
         if (s.password) {
@@ -926,7 +1276,7 @@ async function fetchPreview() {
         }
 
         const coreSummary = `${totalDocPages} Sayfa -> ${totalSheets} Yaprak${isDuplex ? ` (${totalFaces} Yüz)` : ""}${breakdown}`;
-        const summaryText = fileEntries.length > 1 ? `${entry.file.name}: ${coreSummary}` : coreSummary;
+        const summaryText = fileEntries.length > 1 ? `${displayName}: ${coreSummary}` : coreSummary;
         if (previewSummaryBadge) previewSummaryBadge.textContent = summaryText;
 
         if (previewGallery) {
@@ -945,7 +1295,7 @@ async function fetchPreview() {
                         <span class="preview-card-label">${faceLabel}</span>
                     `;
                     card.addEventListener("click", () => {
-                        openZoomModal(`data:image/png;base64,${p.image_base64}`, `${entry.file.name} — ${faceLabel}`);
+                        openZoomModal(`data:image/png;base64,${p.image_base64}`, `${displayName} — ${faceLabel}`);
                     });
                     previewGallery.appendChild(card);
                 });
@@ -956,7 +1306,7 @@ async function fetchPreview() {
         console.warn("Preview error:", err);
         if (previewSummaryBadge) {
             previewSummaryBadge.textContent = fileEntries.length > 1
-                ? `${entry.file.name}: Önizleme alınamadı`
+                ? `${displayName}: Önizleme alınamadı`
                 : "Önizleme alınamadı";
         }
     }
@@ -1097,24 +1447,26 @@ function syncSelectedFilesUI(immediatePreview = false) {
 
     let totalBytes = 0;
     fileEntries.forEach((entry) => {
-        totalBytes += entry.file.size;
+        totalBytes += getEntryTotalSizeBytes(entry);
     });
     const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
 
     if (fileEntries.length > 1) {
         fileBadge.textContent = `${fileEntries.length} dosya seçildi (Toplam: ${totalMb} MB)`;
     } else {
-        const singleMb = (fileEntries[0].file.size / (1024 * 1024)).toFixed(2);
-        fileBadge.textContent = `${fileEntries[0].file.name} (${singleMb} MB)`;
+        const singleMb = (getEntryTotalSizeBytes(fileEntries[0]) / (1024 * 1024)).toFixed(2);
+        fileBadge.textContent = `${getEntryDisplayName(fileEntries[0])} (${singleMb} MB)`;
     }
 
     renderFileChips();
     updateActiveFileBanner();
 
     dropArea.style.display = "none";
+    if (btnIdCardMode) btnIdCardMode.style.display = "none";
     if (settingsPlaceholder) settingsPlaceholder.style.display = "none";
     if (fileSelectedRow) fileSelectedRow.style.display = "flex";
     if (settingsWorkspace) settingsWorkspace.style.display = "flex";
+    syncIdCardPanelUI();
 
     btnSubmit.disabled = false;
     updateSelectionSummary();
@@ -1129,6 +1481,14 @@ function handleFiles(files) {
     const incoming = Array.from(files || []);
     if (incoming.length === 0) return;
 
+    if (isIdCardStaging) {
+        isIdCardStaging = false;
+        pendingIdBackFile = null;
+        pendingIdBackRotation = 0;
+        pendingIdBackCropBox = null;
+        revokeIdThumbUrls("back");
+    }
+
     const prevLength = fileEntries.length;
     if (prevLength > 0) {
         saveActiveEntrySettings();
@@ -1138,6 +1498,7 @@ function handleFiles(files) {
     incoming.forEach((file) => {
         const exists = fileEntries.some(
             (existing) =>
+                !existing.isIdCard &&
                 existing.file.name === file.name &&
                 existing.file.size === file.size &&
                 existing.file.lastModified === file.lastModified
@@ -1145,6 +1506,9 @@ function handleFiles(files) {
         if (!exists) {
             fileEntries.push({
                 file,
+                isIdCard: false,
+                backFile: null,
+                idCardGroup: null,
                 settings: createDefaultSettings()
             });
             addedCount++;
@@ -1172,8 +1536,9 @@ if (btnApplySettingsAll) {
         fileEntries.forEach((entry, idx) => {
             if (idx === activeFileIndex) return;
             entry.settings.color = src.color;
-            entry.settings.duplex = src.duplex;
             entry.settings.copies = src.copies;
+            if (entry.isIdCard || activeEntry.isIdCard) return;
+            entry.settings.duplex = src.duplex;
             entry.settings.pageRangeMode = src.pageRangeMode;
             entry.settings.pageRangeValue = src.pageRangeValue;
             entry.settings.paperSize = src.paperSize;
@@ -1211,6 +1576,15 @@ btnColorBw.addEventListener("click", () => {
     isColor = false;
     btnColorBw.classList.add("active");
     btnColorColor.classList.remove("active");
+    const activeBwEntry = getActiveEntry();
+    if (!userSelectedImageFilter && activeBwEntry && activeBwEntry.isIdCard && (selectedImageFilter === "original" || selectedImageFilter === "color_enhanced")) {
+        selectedImageFilter = "bw_binarize";
+        if (filterButtons) {
+            filterButtons.forEach((b) => {
+                b.classList.toggle("active", (b.dataset.filter || "original") === selectedImageFilter);
+            });
+        }
+    }
     onActiveSettingsMutated(true);
 });
 btnColorColor.addEventListener("click", () => {
@@ -1354,6 +1728,7 @@ function revokeCropObjectUrl() {
 function closeCropModal() {
     if (cropModal) cropModal.style.display = "none";
     if (cropTargetImg) cropTargetImg.src = "";
+    cropTargetSide = "front";
     revokeCropObjectUrl();
 }
 
@@ -1377,9 +1752,17 @@ function resetStationForm(clearBundle = true) {
     if (previewSection) previewSection.style.display = "none";
     if (previewGallery) previewGallery.innerHTML = "";
     wipeAllPdfPasswords();
+    revokeIdThumbUrls("both");
+    isIdCardStaging = false;
+    pendingIdBackFile = null;
+    pendingIdBackRotation = 0;
+    pendingIdBackCropBox = null;
+    cropTargetSide = "front";
     fileEntries = [];
     activeFileIndex = 0;
     fileInput.value = "";
+    if (idFrontInput) idFrontInput.value = "";
+    if (idBackInput) idBackInput.value = "";
     if (fileBadge) fileBadge.textContent = "";
     if (fileChipsList) {
         fileChipsList.style.display = "none";
@@ -1388,7 +1771,10 @@ function resetStationForm(clearBundle = true) {
     if (activeFileBanner) activeFileBanner.style.display = "none";
 
     dropArea.style.display = "flex";
+    if (btnIdCardMode) btnIdCardMode.style.display = "flex";
     if (settingsPlaceholder) settingsPlaceholder.style.display = "block";
+    syncIdCardPrintControlsUI(false);
+    syncIdCardPanelUI();
     if (fileSelectedRow) fileSelectedRow.style.display = "none";
     if (settingsWorkspace) settingsWorkspace.style.display = "none";
 
@@ -1537,47 +1923,104 @@ if (btnPresetM10) {
     });
 }
 
-if (btnCropOpen) {
-    btnCropOpen.addEventListener("click", () => {
-        const entry = getActiveEntry();
-        if (!entry) return;
-        const file = entry.file;
-        const box = entry.settings.cropBox;
-        const lPct = box ? Math.round(box[0] * 100) : 0;
-        const tPct = box ? Math.round(box[1] * 100) : 0;
-        const rPct = box ? Math.round((1.0 - box[2]) * 100) : 0;
-        const bPct = box ? Math.round((1.0 - box[3]) * 100) : 0;
+function openCropModalForSide(side = "front") {
+    const entry = getActiveEntry();
+    let file = null;
+    let box = null;
 
-        if (cropSliderL) cropSliderL.value = lPct;
-        if (cropSliderT) cropSliderT.value = tPct;
-        if (cropSliderR) cropSliderR.value = rPct;
-        if (cropSliderB) cropSliderB.value = bPct;
-
-        if (btnPresetFull && btnPresetM5 && btnPresetM10) {
-            const isFull = lPct === 0 && tPct === 0 && rPct === 0 && bPct === 0;
-            const isM5 = lPct === 5 && tPct === 5 && rPct === 5 && bPct === 5;
-            const isM10 = lPct === 10 && tPct === 10 && rPct === 10 && bPct === 10;
-            btnPresetFull.classList.toggle("active", isFull);
-            btnPresetM5.classList.toggle("active", isM5);
-            btnPresetM10.classList.toggle("active", isM10);
+    if (side === "back") {
+        if (isIdCardStaging && pendingIdBackFile) {
+            file = pendingIdBackFile;
+            box = pendingIdBackCropBox;
+        } else if (entry && entry.isIdCard && entry.backFile) {
+            file = entry.backFile;
+            box = entry.settings.backCropBox;
         }
+    } else {
+        if (!entry || !entry.file) return;
+        file = entry.file;
+        box = entry.settings.cropBox;
+    }
 
-        revokeCropObjectUrl();
-        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-            activeCropObjectUrl = URL.createObjectURL(file);
-            if (cropTargetImg) cropTargetImg.src = activeCropObjectUrl;
+    if (!file) return;
+    cropTargetSide = side === "back" ? "back" : "front";
+
+    if (cropModalTitle) {
+        if (side === "back") {
+            cropModalTitle.textContent = "Kimlik arka yüz kırpma";
+        } else if (entry && entry.isIdCard) {
+            cropModalTitle.textContent = "Kimlik ön yüz kırpma";
+        } else {
+            cropModalTitle.textContent = "Kenar kırpma";
+        }
+    }
+
+    const lPct = box ? Math.round(box[0] * 100) : 0;
+    const tPct = box ? Math.round(box[1] * 100) : 0;
+    const rPct = box ? Math.round((1.0 - box[2]) * 100) : 0;
+    const bPct = box ? Math.round((1.0 - box[3]) * 100) : 0;
+
+    if (cropSliderL) cropSliderL.value = lPct;
+    if (cropSliderT) cropSliderT.value = tPct;
+    if (cropSliderR) cropSliderR.value = rPct;
+    if (cropSliderB) cropSliderB.value = bPct;
+
+    if (btnPresetFull && btnPresetM5 && btnPresetM10) {
+        const isFull = lPct === 0 && tPct === 0 && rPct === 0 && bPct === 0;
+        const isM5 = lPct === 5 && tPct === 5 && rPct === 5 && bPct === 5;
+        const isM10 = lPct === 10 && tPct === 10 && rPct === 10 && bPct === 10;
+        btnPresetFull.classList.toggle("active", isFull);
+        btnPresetM5.classList.toggle("active", isM5);
+        btnPresetM10.classList.toggle("active", isM10);
+    }
+
+    revokeCropObjectUrl();
+    if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        activeCropObjectUrl = URL.createObjectURL(file);
+        if (cropTargetImg) cropTargetImg.src = activeCropObjectUrl;
+        if (cropModal) cropModal.style.display = "flex";
+        updateCropOverlayUI();
+    } else {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            if (cropTargetImg) cropTargetImg.src = e.target.result;
             if (cropModal) cropModal.style.display = "flex";
             updateCropOverlayUI();
-        } else {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                if (cropTargetImg) cropTargetImg.src = e.target.result;
-                if (cropModal) cropModal.style.display = "flex";
-                updateCropOverlayUI();
-            };
-            reader.readAsDataURL(file);
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function applyCropResult(newBox) {
+    const entry = getActiveEntry();
+    if (cropTargetSide === "back") {
+        if (isIdCardStaging && pendingIdBackFile) {
+            pendingIdBackCropBox = newBox;
+            syncIdCardPanelUI();
+            closeCropModal();
+            return;
         }
-    });
+        if (entry && entry.isIdCard) {
+            entry.settings.backCropBox = newBox;
+            syncIdCardPanelUI();
+            closeCropModal();
+            schedulePreview();
+            return;
+        }
+    } else {
+        selectedCropBox = newBox;
+        if (entry && entry.settings) {
+            entry.settings.cropBox = newBox ? [...newBox] : null;
+        }
+        if (cropStatusBadge) cropStatusBadge.textContent = newBox ? "Kırpıldı" : "Tam";
+        syncIdCardPanelUI();
+        closeCropModal();
+        onActiveSettingsMutated(true);
+    }
+}
+
+if (btnCropOpen) {
+    btnCropOpen.addEventListener("click", () => openCropModalForSide("front"));
 }
 
 if (btnCropClose) {
@@ -1593,10 +2036,7 @@ if (btnCropReset) {
         if (cropSliderR) cropSliderR.value = 0;
         if (cropSliderB) cropSliderB.value = 0;
         updateCropOverlayUI();
-        selectedCropBox = null;
-        if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
-        closeCropModal();
-        onActiveSettingsMutated(true);
+        applyCropResult(null);
     });
 }
 
@@ -1606,25 +2046,217 @@ if (btnCropApply) {
         const t = parseInt(cropSliderT.value, 10) / 100;
         const r = 1.0 - (parseInt(cropSliderR.value, 10) / 100);
         const b = 1.0 - (parseInt(cropSliderB.value, 10) / 100);
+        const newBox = (l === 0 && t === 0 && r === 1.0 && b === 1.0) ? null : [l, t, r, b];
+        applyCropResult(newBox);
+    });
+}
 
-        if (l === 0 && t === 0 && r === 1.0 && b === 1.0) {
-            selectedCropBox = null;
-            if (cropStatusBadge) cropStatusBadge.textContent = "Tam";
+// =========================================================================
+// Kimlik Fotokopisi (Ön + Arka Tek Sayfa) Olayları
+// =========================================================================
+function enterIdCardStagingMode() {
+    if (fileEntries.length > 0) {
+        saveActiveEntrySettings();
+    }
+    isIdCardStaging = true;
+    pendingIdBackFile = null;
+    pendingIdBackRotation = 0;
+    pendingIdBackCropBox = null;
+    if (idFrontInput) idFrontInput.value = "";
+    if (idBackInput) idBackInput.value = "";
+    if (camscannerPanel) camscannerPanel.style.display = "none";
+    syncIdCardPrintControlsUI(true);
+    syncIdCardPanelUI();
+    updateSelectionSummary();
+    if (idCardPanel && typeof idCardPanel.scrollIntoView === "function") {
+        idCardPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+}
+
+if (btnIdCardMode) {
+    btnIdCardMode.addEventListener("click", enterIdCardStagingMode);
+}
+
+if (btnAddIdCard) {
+    btnAddIdCard.addEventListener("click", enterIdCardStagingMode);
+}
+
+if (btnIdCardCancel) {
+    btnIdCardCancel.addEventListener("click", () => {
+        isIdCardStaging = false;
+        pendingIdBackFile = null;
+        pendingIdBackRotation = 0;
+        pendingIdBackCropBox = null;
+        revokeIdThumbUrls("back");
+        if (idFrontInput) idFrontInput.value = "";
+        if (idBackInput) idBackInput.value = "";
+        if (fileEntries.length > 0) {
+            loadActiveEntrySettings();
+            syncSelectedFilesUI(false);
         } else {
-            selectedCropBox = [l, t, r, b];
-            if (cropStatusBadge) cropStatusBadge.textContent = "Kırpıldı";
+            syncIdCardPrintControlsUI(false);
+            syncIdCardPanelUI();
+            updateSelectionSummary();
+            if (btnSubmit) btnSubmit.disabled = true;
         }
-        closeCropModal();
-        onActiveSettingsMutated(true);
+    });
+}
+
+if (btnIdFrontPick && idFrontInput) {
+    btnIdFrontPick.addEventListener("click", () => idFrontInput.click());
+}
+
+if (btnIdBackPick && idBackInput) {
+    btnIdBackPick.addEventListener("click", () => idBackInput.click());
+}
+
+if (idFrontInput) {
+    idFrontInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        if (!isFileImage(file)) {
+            alert("Lütfen JPG veya PNG formatında bir kimlik fotoğrafı seçin.");
+            return;
+        }
+        const activeEntry = getActiveEntry();
+        if (isIdCardStaging || !activeEntry || !activeEntry.isIdCard) {
+            const newEntry = createIdCardEntry(
+                file,
+                pendingIdBackFile,
+                pendingIdBackRotation,
+                pendingIdBackCropBox
+            );
+            isIdCardStaging = false;
+            pendingIdBackFile = null;
+            pendingIdBackRotation = 0;
+            pendingIdBackCropBox = null;
+            fileEntries.push(newEntry);
+            activeFileIndex = fileEntries.length - 1;
+            userSelectedImageFilter = false;
+            loadActiveEntrySettings();
+            syncSelectedFilesUI(true);
+        } else {
+            activeEntry.file = file;
+            activeEntry.settings.rotation = 0;
+            activeEntry.settings.cropBox = null;
+            selectedRotation = 0;
+            selectedCropBox = null;
+            loadActiveEntrySettings();
+            syncSelectedFilesUI(true);
+        }
+    });
+}
+
+if (idBackInput) {
+    idBackInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        if (!isFileImage(file)) {
+            alert("Lütfen JPG veya PNG formatında bir kimlik fotoğrafı seçin.");
+            return;
+        }
+        const activeEntry = getActiveEntry();
+        if (isIdCardStaging || !activeEntry || !activeEntry.isIdCard) {
+            isIdCardStaging = true;
+            pendingIdBackFile = file;
+            pendingIdBackRotation = 0;
+            pendingIdBackCropBox = null;
+            syncIdCardPrintControlsUI(true);
+            syncIdCardPanelUI();
+            updateSelectionSummary();
+            if (btnSubmit) {
+                btnSubmit.disabled = fileEntries.length === 0 && !pendingIdBackFile;
+            }
+        } else {
+            activeEntry.backFile = file;
+            activeEntry.settings.backRotation = 0;
+            activeEntry.settings.backCropBox = null;
+            syncIdCardPanelUI();
+            renderFileChips();
+            updateActiveFileBanner();
+            updateSelectionSummary();
+            fetchPreview();
+        }
+    });
+}
+
+if (btnIdFrontRotate) {
+    btnIdFrontRotate.addEventListener("click", () => {
+        const entry = getActiveEntry();
+        if (!entry || !entry.isIdCard) return;
+        entry.settings.rotation = ((entry.settings.rotation || 0) + 90) % 360;
+        selectedRotation = entry.settings.rotation;
+        if (rotateAngleBadge) rotateAngleBadge.textContent = `${selectedRotation}°`;
+        syncIdCardPanelUI();
+        schedulePreview();
+    });
+}
+
+if (btnIdBackRotate) {
+    btnIdBackRotate.addEventListener("click", () => {
+        if (isIdCardStaging && pendingIdBackFile) {
+            pendingIdBackRotation = (pendingIdBackRotation + 90) % 360;
+            syncIdCardPanelUI();
+            return;
+        }
+        const entry = getActiveEntry();
+        if (!entry || !entry.isIdCard || !entry.backFile) return;
+        entry.settings.backRotation = ((entry.settings.backRotation || 0) + 90) % 360;
+        syncIdCardPanelUI();
+        schedulePreview();
+    });
+}
+
+if (btnIdFrontCrop) {
+    btnIdFrontCrop.addEventListener("click", () => openCropModalForSide("front"));
+}
+
+if (btnIdBackCrop) {
+    btnIdBackCrop.addEventListener("click", () => openCropModalForSide("back"));
+}
+
+if (btnIdBackClear) {
+    btnIdBackClear.addEventListener("click", () => {
+        if (isIdCardStaging) {
+            pendingIdBackFile = null;
+            pendingIdBackRotation = 0;
+            pendingIdBackCropBox = null;
+            revokeIdThumbUrls("back");
+            if (idBackInput) idBackInput.value = "";
+            syncIdCardPanelUI();
+            updateSelectionSummary();
+            if (btnSubmit) btnSubmit.disabled = fileEntries.length === 0;
+            return;
+        }
+        const entry = getActiveEntry();
+        if (!entry || !entry.isIdCard) return;
+        entry.backFile = null;
+        entry.settings.backRotation = 0;
+        entry.settings.backCropBox = null;
+        revokeIdThumbUrls("back");
+        if (idBackInput) idBackInput.value = "";
+        syncIdCardPanelUI();
+        renderFileChips();
+        updateActiveFileBanner();
+        updateSelectionSummary();
+        fetchPreview();
     });
 }
 
 // Kasaya Gönder (Tüm Dosyaları Bağımsız Ayarlarıyla Tek Atomik POST /api/upload İsteğinde İlet)
 btnSubmit.addEventListener("click", async () => {
-    if (!fileEntries || fileEntries.length === 0) return;
+    if (isIdCardStaging) {
+        setIdCardNotice("Lütfen kimliğin en az ön yüzünü seçin veya kimlik modundan vazgeçin.", true);
+        alert("Lütfen kimliğin en az ön yüzünü seçin veya kimlik modundan vazgeçin.");
+        if (btnIdFrontPick) btnIdFrontPick.focus();
+        return;
+    }
     saveActiveEntrySettings();
+    if (!fileEntries || fileEntries.length === 0) return;
 
-    const invalidEntry = fileEntries.find((entry) => !validatePageRange(getEffectivePageRange(entry.settings)));
+    const invalidEntry = fileEntries.find((entry) => !entry.isIdCard && !validatePageRange(getEffectivePageRange(entry.settings)));
     if (invalidEntry) {
         if (pageRangeInput) pageRangeInput.classList.add("input-invalid");
         alert(`Geçersiz sayfa aralığı (${invalidEntry.file.name}): Sayfa numaraları en az 1 olmalı ve aralık başlangıcı bitişten büyük olmamalıdır (ör. 1-5, 8).`);
@@ -1666,33 +2298,74 @@ btnSubmit.addEventListener("click", async () => {
             : "Belge gönderiliyor...";
         modalSub.textContent = totalCount > 1
             ? `${totalCount} dosya güvenli aktarılıyor...`
-            : fileEntries[0].file.name;
+            : getEntryDisplayName(fileEntries[0]);
 
         // 3. Tek FormData içinde tüm dosyaları ve file_settings JSON'ını gönder
         const formData = new FormData();
-        for (const entry of fileEntries) {
-            formData.append("files", entry.file);
-        }
+        const fileSettingsPayload = [];
+        const uploadIndexToEntryIndex = [];
 
-        const fileSettingsPayload = fileEntries.map((entry) => {
+        fileEntries.forEach((entry, entryIdx) => {
             const s = entry.settings;
-            const isImg = isFileImage(entry.file);
-            return {
-                copies: s.copies,
-                color: s.color,
-                duplex: s.duplex,
-                page_range: getEffectivePageRange(s),
-                paper_size: s.paperSize,
-                orientation: s.orientation,
-                nup: s.nup,
-                image_filter: isImg ? (s.imageFilter || "original") : "original",
-                rotation: isImg ? (s.rotation || 0) : 0,
-                crop_box: (isImg && s.cropBox) ? s.cropBox : null,
-                password: s.password || undefined
-            };
+            if (entry.isIdCard) {
+                formData.append("files", entry.file);
+                uploadIndexToEntryIndex.push(entryIdx);
+                fileSettingsPayload.push({
+                    color: Boolean(s.color),
+                    copies: s.copies,
+                    duplex: false,
+                    page_range: "",
+                    paper_size: "A4",
+                    orientation: "portrait",
+                    nup: 1,
+                    image_filter: s.imageFilter || "bw_binarize",
+                    rotation: s.rotation || 0,
+                    crop_box: s.cropBox || null,
+                    layout_mode: "id_card_2in1",
+                    id_card_group: entry.idCardGroup,
+                    id_card_side: "front"
+                });
+                if (entry.backFile) {
+                    formData.append("files", entry.backFile);
+                    uploadIndexToEntryIndex.push(entryIdx);
+                    fileSettingsPayload.push({
+                        color: Boolean(s.color),
+                        copies: s.copies,
+                        duplex: false,
+                        page_range: "",
+                        paper_size: "A4",
+                        orientation: "portrait",
+                        nup: 1,
+                        image_filter: s.imageFilter || "bw_binarize",
+                        rotation: s.backRotation || 0,
+                        crop_box: s.backCropBox || null,
+                        layout_mode: "id_card_2in1",
+                        id_card_group: entry.idCardGroup,
+                        id_card_side: "back"
+                    });
+                }
+            } else {
+                const isImg = isFileImage(entry.file);
+                formData.append("files", entry.file);
+                uploadIndexToEntryIndex.push(entryIdx);
+                fileSettingsPayload.push({
+                    copies: s.copies,
+                    color: Boolean(s.color),
+                    duplex: Boolean(s.duplex),
+                    page_range: getEffectivePageRange(s),
+                    paper_size: s.paperSize,
+                    orientation: s.orientation,
+                    nup: s.nup,
+                    image_filter: isImg ? (s.imageFilter || "original") : "original",
+                    rotation: isImg ? (s.rotation || 0) : 0,
+                    crop_box: (isImg && s.cropBox) ? s.cropBox : null,
+                    password: s.password || undefined
+                });
+            }
         });
 
         const firstEntry = fileEntries[0];
+        const firstDisplayName = getEntryDisplayName(firstEntry);
         const firstSettings = firstEntry.settings;
         const firstIsImage = isFileImage(firstEntry.file);
 
@@ -1701,15 +2374,15 @@ btnSubmit.addEventListener("click", async () => {
         formData.append("pow_challenge", chalData.challenge);
         formData.append("pow_nonce", nonce);
         formData.append("copies", firstSettings.copies);
-        formData.append("color", firstSettings.color);
-        formData.append("duplex", firstSettings.duplex);
-        formData.append("page_range", getEffectivePageRange(firstSettings));
-        formData.append("paper_size", firstSettings.paperSize);
-        formData.append("orientation", firstSettings.orientation);
-        formData.append("nup", String(firstSettings.nup));
-        formData.append("image_filter", firstIsImage ? (firstSettings.imageFilter || "original") : "original");
-        formData.append("rotation", firstIsImage ? String(firstSettings.rotation || 0) : "0");
-        if (firstIsImage && firstSettings.cropBox) {
+        formData.append("color", Boolean(firstSettings.color));
+        formData.append("duplex", firstEntry.isIdCard ? false : firstSettings.duplex);
+        formData.append("page_range", firstEntry.isIdCard ? "all" : getEffectivePageRange(firstSettings));
+        formData.append("paper_size", firstEntry.isIdCard ? "A4" : firstSettings.paperSize);
+        formData.append("orientation", firstEntry.isIdCard ? "portrait" : firstSettings.orientation);
+        formData.append("nup", firstEntry.isIdCard ? "1" : String(firstSettings.nup));
+        formData.append("image_filter", (firstEntry.isIdCard || firstIsImage) ? (firstSettings.imageFilter || "bw_binarize") : "original");
+        formData.append("rotation", (firstEntry.isIdCard || firstIsImage) ? String(firstSettings.rotation || 0) : "0");
+        if ((firstEntry.isIdCard || firstIsImage) && firstSettings.cropBox) {
             formData.append("crop_box", JSON.stringify(firstSettings.cropBox));
         }
         if (activeBundleId) {
@@ -1732,8 +2405,12 @@ btnSubmit.addEventListener("click", async () => {
                 updateBundleUI();
                 btnSubmit.innerHTML = defaultSubmitBtnHtml;
                 btnSubmit.disabled = fileEntries.length === 0;
-                const targetIdx = (typeof err.file_index === "number" && err.file_index >= 0 && err.file_index < fileEntries.length)
-                    ? err.file_index
+                const rawIdx = err.file_index;
+                const mappedIdx = (typeof rawIdx === "number" && rawIdx >= 0 && rawIdx < uploadIndexToEntryIndex.length)
+                    ? uploadIndexToEntryIndex[rawIdx]
+                    : activeFileIndex;
+                const targetIdx = (mappedIdx >= 0 && mappedIdx < fileEntries.length)
+                    ? mappedIdx
                     : activeFileIndex;
                 if (targetIdx !== activeFileIndex) {
                     activeFileIndex = targetIdx;
@@ -1774,6 +2451,15 @@ btnSubmit.addEventListener("click", async () => {
 
         const upData = await upRes.json();
         wipeAllPdfPasswords();
+        revokeIdThumbUrls("both");
+        isIdCardStaging = false;
+        pendingIdBackFile = null;
+        pendingIdBackRotation = 0;
+        pendingIdBackCropBox = null;
+        if (fileInput) fileInput.value = "";
+        if (idFrontInput) idFrontInput.value = "";
+        if (idBackInput) idBackInput.value = "";
+        fileEntries = [];
         activeBundleId = upData.bundle_id || activeBundleId;
         activeBundleTag = upData.tag || activeBundleTag;
 
@@ -1789,7 +2475,7 @@ btnSubmit.addEventListener("click", async () => {
             });
         } else {
             bundleFiles.push({
-                filename: upData.filename || firstEntry.file.name,
+                filename: upData.filename || firstDisplayName,
                 pages: upData.pages || 0,
                 colorPages: upData.color_pages || 0,
                 bwPages: upData.bw_pages || 0,

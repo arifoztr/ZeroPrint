@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import posixpath
 import socket
@@ -181,6 +182,65 @@ async def _read_upload_files(
         read_items.append((upload_item.filename or "document", bytes(content)))
 
     return read_items
+
+
+async def _read_upload_file_to_bytearray(
+    upload_item: UploadFile, max_bytes: int = MAX_FILE_SIZE
+) -> bytearray:
+    """Read a single UploadFile into a mutable bytearray enforcing `max_bytes`."""
+    chunk_size = 64 * 1024
+    content = bytearray()
+    while True:
+        chunk = await upload_item.read(chunk_size)
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > max_bytes:
+            _zeroize_bytearray(content)
+            raise HTTPException(
+                status_code=413,
+                detail="Dosya boyutu 30 MB sınırını aşıyor.",
+            )
+    return content
+
+
+def validate_id_card_image(
+    data: bytes | bytearray,
+    filename: str,
+    sanitizer: Any = None,
+) -> str:
+    """
+    Strictly validate that an ID card upload is a real JPG/PNG image in RAM.
+
+    Rejects PDFs, executables, archives, and corrupted images with HTTP 400.
+    """
+    err_detail = (
+        "Kimlik fotokopisi modunda yalnızca görsel (JPG/PNG) dosyaları kullanılabilir."
+    )
+    sanitizer_cls = _routes_attr("FileSanitizer", FileSanitizer)
+    validator = (
+        getattr(sanitizer, "validate_image_magic_bytes", None)
+        or getattr(sanitizer_cls, "validate_image_magic_bytes", None)
+        or FileSanitizer.validate_image_magic_bytes
+    )
+    try:
+        fmt = validator(data, filename)
+    except SecurityViolationError as exc:
+        raise HTTPException(status_code=400, detail=err_detail) from exc
+
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(bytes(data))) as img:
+            img.verify()
+            if (img.format or "").upper() not in ("PNG", "JPEG"):
+                raise HTTPException(status_code=400, detail=err_detail)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=err_detail) from exc
+
+    return fmt
 
 
 def _safe_upload_filename(filename: str | None) -> str:

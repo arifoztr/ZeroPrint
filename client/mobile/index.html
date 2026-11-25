@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261125a">
 </head>
 <body>
     <header>
@@ -63,6 +63,22 @@
             <div id="file-badge" class="file-selected-badge"></div>
         </div>
 
+        <button type="button" id="btn-id-card-mode" class="btn-id-card-mode">
+            <span class="btn-id-card-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="5" width="20" height="14" rx="2"/>
+                    <circle cx="8" cy="11" r="2"/>
+                    <path d="M5.5 16c.6-1.5 1.7-2 2.5-2s1.9.5 2.5 2"/>
+                    <line x1="14" y1="10" x2="19" y2="10"/>
+                    <line x1="14" y1="14" x2="18" y2="14"/>
+                </svg>
+            </span>
+            <span class="btn-id-card-copy">
+                <span class="btn-id-card-title">Kimlik Fotokopisi (Ön + Arka)</span>
+                <span class="btn-id-card-sub">85,6 × 54 mm gerçek kart boyutunda tek A4 yaprağa yerleştirir</span>
+            </span>
+        </button>
+
         <div id="file-chips-list" class="file-chips-list" style="display: none;"></div>
 
         <div id="active-file-bar" class="active-file-bar" style="display: none;">
@@ -71,6 +87,96 @@
                 <span id="active-file-label" class="active-file-label">Düzenlenen: -</span>
             </div>
             <button type="button" id="btn-apply-settings-all" class="btn-apply-all" style="display: none;">Tümüne Uygula</button>
+        </div>
+
+        <!-- Kimlik Fotokopisi (2'si 1 Arada) Paneli -->
+        <div id="id-card-panel" class="id-card-panel" style="display: none;" role="region" aria-label="Kimlik Fotokopisi Ön ve Arka Yüz">
+            <div class="id-card-panel-header">
+                <div class="id-card-panel-title-wrap">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="5" width="20" height="14" rx="2"/>
+                        <circle cx="8" cy="11" r="2"/>
+                        <line x1="14" y1="10" x2="19" y2="10"/>
+                        <line x1="14" y1="14" x2="18" y2="14"/>
+                    </svg>
+                    <span class="id-card-panel-title">Kimlik Fotokopisi (Ön + Arka Tek Sayfa)</span>
+                </div>
+                <div class="id-card-panel-header-actions">
+                    <span class="id-card-panel-spec">85,6 × 54 mm</span>
+                    <button type="button" id="btn-id-card-cancel" class="btn-id-card-cancel" style="display: none;">Vazgeç</button>
+                </div>
+            </div>
+            <div id="id-card-notice" class="id-card-notice" style="display: none;"></div>
+            <div class="id-card-slots-grid">
+                <div id="id-front-slot" class="id-card-slot">
+                    <input type="file" id="id-front-input" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
+                    <div class="id-slot-head">
+                        <span class="id-slot-title">Ön Yüz</span>
+                        <span class="id-slot-badge is-required">Zorunlu</span>
+                    </div>
+                    <div class="id-slot-thumb-box">
+                        <img id="id-front-thumb" class="id-slot-thumb" alt="Kimlik ön yüz önizleme" style="display: none;">
+                        <div id="id-front-placeholder" class="id-slot-placeholder">
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="2" y="5" width="20" height="14" rx="2"/>
+                                <circle cx="8" cy="11" r="2"/>
+                                <path d="M5.5 16c.6-1.5 1.7-2 2.5-2s1.9.5 2.5 2"/>
+                                <line x1="14" y1="10" x2="19" y2="10"/>
+                                <line x1="14" y1="14" x2="18" y2="14"/>
+                            </svg>
+                            <span>Ön yüz seçilmedi</span>
+                        </div>
+                    </div>
+                    <div id="id-front-status" class="id-slot-status">Seçilmedi</div>
+                    <div class="id-slot-actions">
+                        <button type="button" id="btn-id-front-pick" class="id-slot-btn is-primary">Ön Yüz Seç</button>
+                        <div class="id-slot-sub-actions">
+                            <button type="button" id="btn-id-front-rotate" class="id-slot-btn" disabled>
+                                <span>90° Döndür</span>
+                                <span id="id-front-angle" class="id-slot-meta-tag">0°</span>
+                            </button>
+                            <button type="button" id="btn-id-front-crop" class="id-slot-btn" disabled>
+                                <span>Kırp</span>
+                                <span id="id-front-crop-badge" class="id-slot-meta-tag">Tam</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="id-back-slot" class="id-card-slot">
+                    <input type="file" id="id-back-input" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
+                    <div class="id-slot-head">
+                        <span class="id-slot-title">Arka Yüz</span>
+                        <span class="id-slot-badge">İsteğe bağlı</span>
+                    </div>
+                    <div class="id-slot-thumb-box">
+                        <img id="id-back-thumb" class="id-slot-thumb" alt="Kimlik arka yüz önizleme" style="display: none;">
+                        <div id="id-back-placeholder" class="id-slot-placeholder">
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="2" y="5" width="20" height="14" rx="2"/>
+                                <line x1="5" y1="10" x2="19" y2="10"/>
+                                <line x1="5" y1="14" x2="13" y2="14"/>
+                            </svg>
+                            <span>Arka yüz seçilmedi</span>
+                        </div>
+                    </div>
+                    <div id="id-back-status" class="id-slot-status">İsteğe bağlı / Seçilmedi</div>
+                    <div class="id-slot-actions">
+                        <button type="button" id="btn-id-back-pick" class="id-slot-btn is-primary">Arka Yüz Seç</button>
+                        <div class="id-slot-sub-actions">
+                            <button type="button" id="btn-id-back-rotate" class="id-slot-btn" disabled>
+                                <span>90° Döndür</span>
+                                <span id="id-back-angle" class="id-slot-meta-tag">0°</span>
+                            </button>
+                            <button type="button" id="btn-id-back-crop" class="id-slot-btn" disabled>
+                                <span>Kırp</span>
+                                <span id="id-back-crop-badge" class="id-slot-meta-tag">Tam</span>
+                            </button>
+                        </div>
+                        <button type="button" id="btn-id-back-clear" class="id-slot-btn is-danger" style="display: none;">Arka Yüzü Kaldır</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- CamScanner & Belge Filtresi Araç Çubuğu (Görseller için Otomatik Açılır) -->
@@ -83,7 +189,7 @@
                     </svg>
                     <span>Belge Filtresi &amp; Netleştirme</span>
                 </div>
-                <span class="camscanner-status">Fotoğraf Algılandı</span>
+                <span id="camscanner-status-badge" class="camscanner-status">Fotoğraf Algılandı</span>
             </div>
 
             <!-- Filtre Seçenekleri -->
@@ -101,7 +207,7 @@
             </div>
 
             <!-- Döndürme & Kırpma Araç Çubuğu -->
-            <div class="camscanner-actions">
+            <div id="camscanner-actions" class="camscanner-actions">
                 <button type="button" id="btn-rotate-img" class="camscanner-action-btn">
                     <span>90° Döndür</span>
                     <strong id="rotate-angle-badge" class="angle-badge">0°</strong>
@@ -114,6 +220,10 @@
         </div>
 
         <div class="control-grid">
+            <div id="id-card-locked-spec" class="id-card-locked-spec" style="display: none;">
+                <span class="id-card-locked-label">Baskı Düzeni</span>
+                <span class="id-card-locked-value">Tek Yön · A4 Dikey · 85,6 × 54 mm Gerçek Boyut</span>
+            </div>
             <div class="form-group">
                 <label class="form-label">
                     <span>Kopya Adedi</span>
@@ -292,7 +402,7 @@
             <div class="crop-modal-header">
                 <div class="crop-title-wrap">
                     <span class="crop-code">Belge Kenar &amp; Kırpma Aracı</span>
-                    <h3 class="crop-title">Belge Kenar &amp; Köşe Kırpma</h3>
+                    <h3 id="crop-modal-title" class="crop-title">Belge Kenar &amp; Köşe Kırpma</h3>
                 </div>
                 <button type="button" id="btn-crop-close" class="crop-close-btn">&times;</button>
             </div>
@@ -343,6 +453,6 @@
         </div>
     </div>
 
-    <script src="js/app.js?v=20261112e"></script>
+    <script src="js/app.js?v=20261125a"></script>
 </body>
 </html>

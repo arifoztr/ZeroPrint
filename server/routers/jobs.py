@@ -17,6 +17,7 @@ from core.pdf_engine import PDFInvalidPasswordError, PDFPasswordRequiredError
 from server.state import get_state
 
 from .common import (
+    MAX_FILE_SIZE,
     BatchPrintRequest,
     JobMoveRequest,
     JobReorderRequest,
@@ -25,6 +26,7 @@ from .common import (
     PrintRequest,
     _compute_sheet_breakdown,
     _process_uploaded_payload,
+    _read_upload_file_to_bytearray,
     _read_upload_files,
     _release_quota_if_bundle_done,
     _routes_attr,
@@ -32,6 +34,7 @@ from .common import (
     _zeroize_bytearray,
     execute_print_job,
     get_effective_client_ip,
+    validate_id_card_image,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,17 +47,21 @@ async def preview_document(
     request: Request,
     file: Annotated[UploadFile | None, File()] = None,
     token: str = Form(...),
-    color: bool = Form(False),
+    color: str | bool = Form(False),
     duplex: bool = Form(False),
     page_range: str = Form("all"),
     paper_size: str = Form("A4"),
     orientation: str = Form("auto"),
     nup: int = Form(1),
     max_preview_pages: int = Form(6),
+    back_file: Annotated[UploadFile | None, File()] = None,
+    back_rotation: int = Form(default=0),
+    back_crop_box: str | None = Form(default=None),
     image_filter: str = Form("original"),
     rotation: int = Form(0),
     crop_box: str | None = Form(None),
     password: str | None = Form(default=None),
+    layout_mode: str = Form(default="standard"),
 ) -> dict[str, Any] | JSONResponse:
     """Generate in-RAM base64 visual sheet previews and color/bw breakdown without disk writes."""
     state = _routes_attr("get_state", get_state)()
@@ -67,6 +74,34 @@ async def preview_document(
         )
 
     # 2. Normalize and validate layout options
+    color = _coerce_bool_setting(color, "color")
+    norm_layout_mode = (layout_mode or "standard").lower().strip()
+    if norm_layout_mode not in {"standard", "id_card_2in1"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported layout_mode: {layout_mode}"
+        )
+
+    try:
+        norm_back_rotation = int(back_rotation or 0) % 360
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400, detail=f"Invalid back_rotation value: {back_rotation}"
+        )
+    if norm_back_rotation not in {0, 90, 180, 270}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported back_rotation angle: {back_rotation}",
+        )
+
+    if back_crop_box is not None:
+        from core.image_scanner import parse_crop_box
+
+        try:
+            parsed_back_crop_box = parse_crop_box(back_crop_box)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid back_crop_box: {exc}")
+    else:
+        parsed_back_crop_box = None
     norm_paper_size = (paper_size or "A4").upper().strip()
     norm_orientation = (orientation or "auto").lower().strip()
     try:
@@ -123,6 +158,106 @@ async def preview_document(
         max_pages_limit = 6
 
     # 3. Read files into RAM
+    if norm_layout_mode == "id_card_2in1":
+        read_files_fn = _routes_attr("_read_upload_files", _read_upload_files)
+        read_items = await read_files_fn(request, file)
+        front_buf: bytearray | None = None
+        back_buf: bytearray | None = None
+        try:
+            if back_file is not None and len(read_items) > 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Kimlik fotokopisi modunda en fazla ön ve arka yüz görselleri yüklenebilir.",
+                )
+            if back_file is None and len(read_items) > 2:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Kimlik fotokopisi modunda en fazla 2 görsel (ön ve arka yüz) yüklenebilir.",
+                )
+
+            front_name, front_raw = read_items[0]
+            front_buf = bytearray(front_raw)
+
+            back_name: str | None = None
+            if back_file is not None:
+                remaining_budget = max(0, MAX_FILE_SIZE - len(front_buf))
+                candidate_back = await _read_upload_file_to_bytearray(
+                    back_file, max_bytes=remaining_budget
+                )
+                back_fname = (back_file.filename or "").strip()
+                if len(candidate_back) > 0 or back_fname:
+                    back_buf = candidate_back
+                    back_name = back_fname or "back.jpg"
+                else:
+                    _zeroize_bytearray(candidate_back)
+            elif len(read_items) == 2:
+                back_name, back_raw = read_items[1]
+                back_buf = bytearray(back_raw)
+
+            validate_id_card_image(front_buf, front_name, state.sanitizer)
+            if back_buf is not None:
+                validate_id_card_image(
+                    back_buf, back_name or "back.jpg", state.sanitizer
+                )
+
+            def _render_id_card_preview_sync() -> tuple[int, int, list[dict[str, Any]]]:
+                from core.image_scanner import compose_id_card_pdf_in_ram
+                from core.pdf_engine import (
+                    analyze_pdf_color_pages,
+                    render_pdf_preview_base64,
+                )
+
+                composed_pdf = compose_id_card_pdf_in_ram(
+                    front_buf,
+                    back_buf,
+                    image_filter=norm_image_filter,
+                    front_rotation=norm_rotation,
+                    back_rotation=norm_back_rotation,
+                    front_crop_box=parsed_crop_box,
+                    back_crop_box=parsed_back_crop_box,
+                    auto_landscape=True,
+                )
+                if not color:
+                    local_color_pages, local_bw_pages = 0, 1
+                else:
+                    analysis = analyze_pdf_color_pages(composed_pdf, page_indices=[0])
+                    is_col = bool(analysis.get("page_is_color", [True])[0])
+                    local_color_pages = 1 if is_col else 0
+                    local_bw_pages = 0 if is_col else 1
+                rendered = render_pdf_preview_base64(
+                    composed_pdf,
+                    color=color,
+                    max_pages=1,
+                    dpi=96,
+                )
+                return local_color_pages, local_bw_pages, rendered
+
+            try:
+                color_pages, bw_pages, previews = await asyncio.to_thread(
+                    _render_id_card_preview_sync
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Kimlik fotokopisi modunda yalnızca görsel (JPG/PNG) dosyaları kullanılabilir.",
+                ) from exc
+
+            return {
+                "total_document_pages": 1,
+                "total_faces": 1,
+                "total_sheets": 1,
+                "color_pages": color_pages,
+                "bw_pages": bw_pages,
+                "paper_size": "A4",
+                "orientation": "portrait",
+                "nup": 1,
+                "duplex": False,
+                "previews": previews,
+            }
+        finally:
+            password = None
+            _zeroize_bytearray(front_buf)
+            _zeroize_bytearray(back_buf)
     read_files_fn = _routes_attr("_read_upload_files", _read_upload_files)
     read_items = await read_files_fn(request, file)
 
@@ -321,6 +456,11 @@ def _coerce_bool_setting(value: Any, field_name: str) -> bool:
             return True
         if low in {"false", "0", "no", "off"}:
             return False
+        if field_name == "color":
+            if low in {"bw", "mono", "monochrome", "grayscale"}:
+                return False
+            if low in {"color", "colour", "rgb"}:
+                return True
     if isinstance(value, (int, float)) and value in (0, 1):
         return bool(value)
     raise HTTPException(
@@ -489,6 +629,45 @@ def _normalize_upload_settings(
     else:
         parsed_crop_box = base.get("crop_box")
 
+    raw_layout_mode = raw.get("layout_mode")
+    if raw_layout_mode is None:
+        raw_layout_mode = base.get("layout_mode", "standard")
+    norm_layout_mode = str(raw_layout_mode or "standard").lower().strip()
+    if norm_layout_mode not in {"standard", "id_card_2in1"}:
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported layout_mode: {raw_layout_mode}"
+        )
+
+    raw_id_group = raw.get("id_card_group")
+    if raw_id_group is None:
+        norm_id_group: str | None = None
+    elif isinstance(raw_id_group, str):
+        stripped_group = raw_id_group.strip()
+        if len(stripped_group) > 64:
+            raise HTTPException(
+                status_code=400,
+                detail="id_card_group must be at most 64 characters",
+            )
+        norm_id_group = stripped_group or None
+    else:
+        raise HTTPException(status_code=400, detail="id_card_group must be a string")
+
+    raw_id_side = raw.get("id_card_side")
+    if raw_id_side is None:
+        norm_id_side: str | None = None
+    elif isinstance(raw_id_side, str):
+        stripped_side = raw_id_side.strip().lower()
+        if not stripped_side:
+            norm_id_side = None
+        elif stripped_side in {"front", "back"}:
+            norm_id_side = stripped_side
+        else:
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported id_card_side: {raw_id_side}"
+            )
+    else:
+        raise HTTPException(status_code=400, detail="id_card_side must be a string")
+
     return {
         "copies": norm_copies,
         "color": norm_color,
@@ -500,7 +679,168 @@ def _normalize_upload_settings(
         "image_filter": norm_image_filter,
         "rotation": norm_rotation,
         "crop_box": parsed_crop_box,
+        "layout_mode": norm_layout_mode,
+        "id_card_group": norm_id_group,
+        "id_card_side": norm_id_side,
     }
+
+
+def _build_upload_work_units(
+    read_items: list[tuple[str, bytes]],
+    base_settings: dict[str, Any],
+    parsed_file_settings: list[dict[str, Any]] | None,
+    per_file_passwords: list[str | None] | None,
+    top_level_password: str | None,
+    has_explicit_bundle: bool,
+) -> list[dict[str, Any]]:
+    """
+    Partition uploaded files into standard print units and paired ID-card units.
+
+    Supports both per-file `file_settings` (`layout_mode`, `id_card_group`, `id_card_side`)
+    and the top-level Form `layout_mode="id_card_2in1"` fallback.
+    """
+    if parsed_file_settings is None and base_settings["layout_mode"] == "id_card_2in1":
+        if len(read_items) > 2:
+            raise HTTPException(
+                status_code=400,
+                detail="Kimlik fotokopisi modunda en fazla 2 görsel (ön ve arka yüz) yüklenebilir.",
+            )
+        return [
+            {
+                "kind": "id_card",
+                "front": read_items[0],
+                "back": read_items[1] if len(read_items) == 2 else None,
+                "front_cfg": base_settings,
+                "back_cfg": base_settings if len(read_items) == 2 else None,
+                "first_index": 0,
+            }
+        ]
+
+    if parsed_file_settings is None:
+        if has_explicit_bundle and len(read_items) > 1:
+            return [
+                {
+                    "kind": "standard",
+                    "items": [item],
+                    "cfg": base_settings,
+                    "item_pw": None,
+                    "passwords": [None],
+                    "first_index": idx,
+                    "is_split_bundle": True,
+                }
+                for idx, item in enumerate(read_items)
+            ]
+        return [
+            {
+                "kind": "standard",
+                "items": read_items,
+                "cfg": base_settings,
+                "item_pw": top_level_password if len(read_items) == 1 else None,
+                "passwords": None,
+                "first_index": 0,
+                "is_split_bundle": False,
+            }
+        ]
+
+    units: list[dict[str, Any]] = []
+    group_positions: dict[str, int] = {}
+    group_members: dict[str, list[tuple[int, tuple[str, bytes], dict[str, Any]]]] = {}
+
+    for idx, item in enumerate(read_items):
+        cfg = (
+            parsed_file_settings[idx]
+            if idx < len(parsed_file_settings)
+            else base_settings
+        )
+        pw = (
+            per_file_passwords[idx]
+            if (
+                per_file_passwords is not None
+                and idx < len(per_file_passwords)
+                and per_file_passwords[idx]
+            )
+            else (top_level_password if len(read_items) == 1 else None)
+        )
+
+        if cfg["layout_mode"] == "id_card_2in1":
+            group_id = cfg["id_card_group"]
+            if group_id:
+                if group_id not in group_positions:
+                    group_positions[group_id] = len(units)
+                    units.append({"kind": "_id_placeholder", "group_id": group_id})
+                    group_members[group_id] = []
+                group_members[group_id].append((idx, item, cfg))
+            else:
+                if cfg["id_card_side"] == "back":
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Kimlik fotokopisi için ön yüz görseli zorunludur.",
+                    )
+                units.append(
+                    {
+                        "kind": "id_card",
+                        "front": item,
+                        "back": None,
+                        "front_cfg": cfg,
+                        "back_cfg": None,
+                        "first_index": idx,
+                    }
+                )
+        else:
+            units.append(
+                {
+                    "kind": "standard",
+                    "items": [item],
+                    "cfg": cfg,
+                    "item_pw": pw,
+                    "passwords": [pw] if len(read_items) > 1 else per_file_passwords,
+                    "first_index": idx,
+                    "is_split_bundle": len(read_items) > 1,
+                }
+            )
+
+    for group_id, pos in group_positions.items():
+        members = group_members[group_id]
+        if len(members) > 2:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Kimlik fotokopisi grubu '{group_id}' en fazla 2 görsel (ön ve arka yüz) içerebilir.",
+            )
+        fronts = [m for m in members if m[2]["id_card_side"] == "front"]
+        backs = [m for m in members if m[2]["id_card_side"] == "back"]
+        unspecified = [m for m in members if m[2]["id_card_side"] is None]
+
+        if len(fronts) > 1 or len(backs) > 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Kimlik fotokopisi grubunda birden fazla ön veya arka yüz bulunamaz.",
+            )
+        if backs and not fronts and not unspecified:
+            raise HTTPException(
+                status_code=400,
+                detail="Kimlik fotokopisi için ön yüz görseli zorunludur.",
+            )
+
+        if fronts:
+            front_m = fronts[0]
+            back_m = backs[0] if backs else (unspecified[0] if unspecified else None)
+        elif backs:
+            front_m = unspecified[0]
+            back_m = backs[0]
+        else:
+            front_m = unspecified[0]
+            back_m = unspecified[1] if len(unspecified) > 1 else None
+
+        units[pos] = {
+            "kind": "id_card",
+            "front": front_m[1],
+            "back": back_m[1] if back_m is not None else None,
+            "front_cfg": front_m[2],
+            "back_cfg": back_m[2] if back_m is not None else None,
+            "first_index": front_m[0],
+        }
+
+    return units
 
 
 @router.post("/upload", response_model=None)
@@ -511,7 +851,7 @@ async def upload_document(
     pow_challenge: str = Form(...),
     pow_nonce: str = Form(...),
     copies: int = Form(1),
-    color: bool = Form(False),
+    color: str | bool = Form(False),
     duplex: bool = Form(False),
     page_range: str = Form("all"),
     paper_size: str = Form("A4"),
@@ -524,6 +864,7 @@ async def upload_document(
     bundle_mode: bool = Form(False),
     file_settings: str | None = Form(None),
     password: str | None = Form(default=None),
+    layout_mode: str = Form(default="standard"),
 ) -> dict[str, Any] | JSONResponse:
     """Accept and validate uploaded print document(s) entirely in volatile RAM."""
     state = _routes_attr("get_state", get_state)()
@@ -562,6 +903,7 @@ async def upload_document(
             "image_filter": image_filter,
             "rotation": rotation,
             "crop_box": crop_box,
+            "layout_mode": layout_mode,
         }
     )
 
@@ -605,7 +947,15 @@ async def upload_document(
     read_items = await read_files_fn(request, file)
     total_size = sum(len(content) for _, content in read_items)
 
-    if effective_bundle_id is None and parsed_file_settings and len(read_items) > 1:
+    work_units = _build_upload_work_units(
+        read_items=read_items,
+        base_settings=base_settings,
+        parsed_file_settings=parsed_file_settings,
+        per_file_passwords=per_file_passwords,
+        top_level_password=password,
+        has_explicit_bundle=effective_bundle_id is not None,
+    )
+    if effective_bundle_id is None and parsed_file_settings and len(work_units) > 1:
         effective_bundle_id = uuid.uuid4().hex[:12]
 
     # 4. Quota reservation keyed by client IP (reusing slot when appending to owned bundle)
@@ -668,6 +1018,7 @@ async def upload_document(
                     )
 
     committed = False
+    scrub_buffers: list[bytearray] = []
     prepared_items: list[
         tuple[str, bytes, str, int, int, int, int, dict[str, Any]]
     ] = []
@@ -675,80 +1026,124 @@ async def upload_document(
         process_payload_fn = _routes_attr(
             "_process_uploaded_payload", _process_uploaded_payload
         )
-        item_groups = (
-            [[item] for item in read_items]
-            if (effective_bundle_id is not None and len(read_items) > 1)
-            else [read_items]
-        )
+        for unit in work_units:
+            if unit["kind"] == "id_card":
+                front_name, front_raw = unit["front"]
+                front_buf = bytearray(front_raw)
+                scrub_buffers.append(front_buf)
 
-        for idx, group_items in enumerate(item_groups):
-            item_cfg = (
-                parsed_file_settings[idx]
-                if parsed_file_settings is not None and idx < len(parsed_file_settings)
-                else base_settings
-            )
-            if len(item_groups) > 1:
-                item_pw = (
-                    per_file_passwords[idx]
-                    if (
-                        per_file_passwords is not None
-                        and idx < len(per_file_passwords)
-                        and per_file_passwords[idx]
+                back_buf: bytearray | None = None
+                back_name: str | None = None
+                if unit["back"] is not None:
+                    back_name, back_raw = unit["back"]
+                    back_buf = bytearray(back_raw)
+                    scrub_buffers.append(back_buf)
+
+                validate_id_card_image(front_buf, front_name, state.sanitizer)
+                if back_buf is not None:
+                    validate_id_card_image(
+                        back_buf, back_name or "back.jpg", state.sanitizer
                     )
-                    else None
+
+                front_cfg = unit["front_cfg"]
+                back_cfg = unit["back_cfg"]
+
+                from core.image_scanner import compose_id_card_pdf_in_ram
+
+                try:
+                    data = await asyncio.to_thread(
+                        compose_id_card_pdf_in_ram,
+                        front_buf,
+                        back_buf,
+                        image_filter=front_cfg["image_filter"],
+                        front_rotation=front_cfg["rotation"],
+                        back_rotation=back_cfg["rotation"] if back_cfg else 0,
+                        front_crop_box=front_cfg["crop_box"],
+                        back_crop_box=back_cfg["crop_box"] if back_cfg else None,
+                        auto_landscape=True,
+                    )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Kimlik fotokopisi modunda yalnızca görsel (JPG/PNG) dosyaları kullanılabilir.",
+                    ) from exc
+
+                id_job_cfg = dict(front_cfg)
+                id_job_cfg["duplex"] = False
+                id_job_cfg["nup"] = 1
+                id_job_cfg["paper_size"] = "A4"
+                id_job_cfg["orientation"] = "portrait"
+                id_job_cfg["page_range"] = "all"
+
+                filename = "Kimlik_Fotokopisi.pdf"
+                file_type = "pdf"
+                pages = 1
+                color_pages, bw_pages, total_faces = await asyncio.to_thread(
+                    _compute_sheet_breakdown,
+                    file_type="pdf",
+                    data=data,
+                    pages=1,
+                    color=id_job_cfg["color"],
+                    duplex=False,
+                    page_range="all",
+                    nup=1,
                 )
-                group_passwords: list[str | None] | None = [item_pw]
+                prepared_items.append(
+                    (
+                        filename,
+                        data,
+                        file_type,
+                        pages,
+                        color_pages,
+                        bw_pages,
+                        total_faces,
+                        id_job_cfg,
+                    )
+                )
             else:
-                item_pw = (
-                    per_file_passwords[0]
-                    if (
-                        per_file_passwords is not None
-                        and len(per_file_passwords) > 0
-                        and per_file_passwords[0]
+                group_items = unit["items"]
+                item_cfg = unit["cfg"]
+                item_pw = unit["item_pw"]
+                group_passwords = unit["passwords"]
+                try:
+                    filename, data, file_type, pages = await asyncio.to_thread(
+                        process_payload_fn,
+                        group_items,
+                        item_cfg["page_range"],
+                        state.sanitizer,
+                        image_filter=item_cfg["image_filter"],
+                        rotation=item_cfg["rotation"],
+                        crop_box=item_cfg["crop_box"],
+                        password=item_pw,
+                        passwords=group_passwords,
                     )
-                    else (password if len(read_items) == 1 else None)
+                except (PDFPasswordRequiredError, PDFInvalidPasswordError) as exc:
+                    if len(work_units) > 1 or unit.get("is_split_bundle"):
+                        exc.file_index = unit["first_index"]  # type: ignore[attr-defined]
+                        exc.filename = _safe_upload_filename(group_items[0][0])  # type: ignore[attr-defined]
+                    raise
+                color_pages, bw_pages, total_faces = await asyncio.to_thread(
+                    _compute_sheet_breakdown,
+                    file_type=file_type,
+                    data=data,
+                    pages=pages,
+                    color=item_cfg["color"],
+                    duplex=item_cfg["duplex"],
+                    page_range=item_cfg["page_range"],
+                    nup=item_cfg["nup"],
                 )
-                group_passwords = per_file_passwords
-
-            try:
-                filename, data, file_type, pages = await asyncio.to_thread(
-                    process_payload_fn,
-                    group_items,
-                    item_cfg["page_range"],
-                    state.sanitizer,
-                    image_filter=item_cfg["image_filter"],
-                    rotation=item_cfg["rotation"],
-                    crop_box=item_cfg["crop_box"],
-                    password=item_pw,
-                    passwords=group_passwords,
+                prepared_items.append(
+                    (
+                        filename,
+                        data,
+                        file_type,
+                        pages,
+                        color_pages,
+                        bw_pages,
+                        total_faces,
+                        item_cfg,
+                    )
                 )
-            except (PDFPasswordRequiredError, PDFInvalidPasswordError) as exc:
-                if len(item_groups) > 1:
-                    exc.file_index = idx  # type: ignore[attr-defined]
-                    exc.filename = _safe_upload_filename(group_items[0][0])  # type: ignore[attr-defined]
-                raise
-            color_pages, bw_pages, total_faces = await asyncio.to_thread(
-                _compute_sheet_breakdown,
-                file_type=file_type,
-                data=data,
-                pages=pages,
-                color=item_cfg["color"],
-                duplex=item_cfg["duplex"],
-                page_range=item_cfg["page_range"],
-                nup=item_cfg["nup"],
-            )
-            prepared_items.append(
-                (
-                    filename,
-                    data,
-                    file_type,
-                    pages,
-                    color_pages,
-                    bw_pages,
-                    total_faces,
-                    item_cfg,
-                )
-            )
 
         created_jobs: list[Any] = []
         created_summaries: list[dict[str, Any]] = []
@@ -899,6 +1294,9 @@ async def upload_document(
         prepared_items.clear()
         raise
     finally:
+        for buf in scrub_buffers:
+            _zeroize_bytearray(buf)
+        scrub_buffers.clear()
         if per_file_passwords is not None:
             per_file_passwords.clear()
         password = None
