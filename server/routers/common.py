@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import posixpath
 import socket
 import sys
 from typing import Any, Literal
@@ -182,6 +183,13 @@ async def _read_upload_files(
     return read_items
 
 
+def _safe_upload_filename(filename: str | None) -> str:
+    """Return a path-safe basename for client-facing error payloads."""
+    raw = (filename or "").replace("\\", "/").strip()
+    base = posixpath.basename(raw).strip()
+    return base or "document.pdf"
+
+
 def _process_uploaded_payload(
     read_items: list[tuple[str, bytes]],
     page_range: str,
@@ -189,6 +197,8 @@ def _process_uploaded_payload(
     image_filter: str = "original",
     rotation: int = 0,
     crop_box: Any = None,
+    password: str | None = None,
+    passwords: list[str | None] | None = None,
 ) -> tuple[str, bytes, str, int]:
     """Validate magic bytes, convert Office documents to PDF, or merge multiple files in RAM."""
     sanitizer_cls = _routes_attr("FileSanitizer", FileSanitizer)
@@ -219,11 +229,25 @@ def _process_uploaded_payload(
 
         pages: int | None = None
         if file_type == "pdf":
-            try:
-                from core.pdf_engine import inspect_pdf, parse_page_range
+            from core.pdf_engine import (
+                PDFInvalidPasswordError,
+                PDFPasswordRequiredError,
+                parse_page_range,
+                unlock_and_inspect_pdf,
+            )
 
-                pages = inspect_pdf(data)
+            item_pw = (
+                passwords[0]
+                if (passwords is not None and len(passwords) > 0 and passwords[0])
+                else password
+            )
+            try:
+                data, pages = unlock_and_inspect_pdf(data, password=item_pw)
                 parse_page_range(page_range, pages)
+            except (PDFPasswordRequiredError, PDFInvalidPasswordError) as exc:
+                exc.file_index = 0  # type: ignore[attr-defined]
+                exc.filename = _safe_upload_filename(filename)  # type: ignore[attr-defined]
+                raise
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(
                     status_code=400, detail=f"PDF validation error: {exc}"
@@ -287,7 +311,7 @@ def _process_uploaded_payload(
     else:
         # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX)
         normalized_items: list[tuple[str, bytes]] = []
-        for item_name, item_data in read_items:
+        for idx, (item_name, item_data) in enumerate(read_items):
             if not item_data:
                 raise HTTPException(
                     status_code=400,
@@ -334,7 +358,34 @@ def _process_uploaded_payload(
                         status_code=400,
                         detail=f"Executable file extension disguised as PDF: '{item_name}'",
                     )
-                normalized_items.append((item_name, item_data))
+                from core.pdf_engine import (
+                    PDFInvalidPasswordError,
+                    PDFPasswordRequiredError,
+                    unlock_and_inspect_pdf,
+                )
+
+                item_pw = (
+                    passwords[idx]
+                    if (
+                        passwords is not None
+                        and idx < len(passwords)
+                        and passwords[idx]
+                    )
+                    else None
+                )
+                try:
+                    unlocked_data, _item_pages = unlock_and_inspect_pdf(
+                        item_data, password=item_pw
+                    )
+                except (PDFPasswordRequiredError, PDFInvalidPasswordError) as exc:
+                    exc.file_index = idx  # type: ignore[attr-defined]
+                    exc.filename = _safe_upload_filename(item_name)  # type: ignore[attr-defined]
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(
+                        status_code=400, detail=f"PDF validation error: {exc}"
+                    )
+                normalized_items.append((item_name, unlocked_data))
             elif is_png or is_jpg or is_webp:
                 if (
                     image_filter != "original"

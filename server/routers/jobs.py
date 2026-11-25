@@ -11,7 +11,9 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 
+from core.pdf_engine import PDFInvalidPasswordError, PDFPasswordRequiredError
 from server.state import get_state
 
 from .common import (
@@ -26,6 +28,7 @@ from .common import (
     _read_upload_files,
     _release_quota_if_bundle_done,
     _routes_attr,
+    _safe_upload_filename,
     _zeroize_bytearray,
     execute_print_job,
     get_effective_client_ip,
@@ -36,7 +39,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/preview")
+@router.post("/preview", response_model=None)
 async def preview_document(
     request: Request,
     file: Annotated[UploadFile | None, File()] = None,
@@ -51,7 +54,8 @@ async def preview_document(
     image_filter: str = Form("original"),
     rotation: int = Form(0),
     crop_box: str | None = Form(None),
-) -> dict[str, Any]:
+    password: str | None = Form(default=None),
+) -> dict[str, Any] | JSONResponse:
     """Generate in-RAM base64 visual sheet previews and color/bw breakdown without disk writes."""
     state = _routes_attr("get_state", get_state)()
 
@@ -126,15 +130,35 @@ async def preview_document(
     process_payload_fn = _routes_attr(
         "_process_uploaded_payload", _process_uploaded_payload
     )
-    _filename, data, file_type, pages = await asyncio.to_thread(
-        process_payload_fn,
-        read_items,
-        page_range,
-        state.sanitizer,
-        image_filter=norm_image_filter,
-        rotation=norm_rotation,
-        crop_box=parsed_crop_box,
-    )
+    try:
+        _filename, data, file_type, pages = await asyncio.to_thread(
+            process_payload_fn,
+            read_items,
+            page_range,
+            state.sanitizer,
+            image_filter=norm_image_filter,
+            rotation=norm_rotation,
+            crop_box=parsed_crop_box,
+            password=password,
+        )
+    except PDFPasswordRequiredError as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(exc),
+                "error_code": "PDF_PASSWORD_REQUIRED",
+            },
+        )
+    except PDFInvalidPasswordError as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(exc),
+                "error_code": "PDF_INVALID_PASSWORD",
+            },
+        )
+    finally:
+        password = None
 
     # 5. Compute color/bw sheet breakdown and render preview
     from core.pdf_engine import PdfPolicyError
@@ -479,7 +503,7 @@ def _normalize_upload_settings(
     }
 
 
-@router.post("/upload")
+@router.post("/upload", response_model=None)
 async def upload_document(
     request: Request,
     file: Annotated[UploadFile | None, File()] = None,
@@ -499,7 +523,8 @@ async def upload_document(
     bundle_id: str | None = Form(None),
     bundle_mode: bool = Form(False),
     file_settings: str | None = Form(None),
-) -> dict[str, Any]:
+    password: str | None = Form(default=None),
+) -> dict[str, Any] | JSONResponse:
     """Accept and validate uploaded print document(s) entirely in volatile RAM."""
     state = _routes_attr("get_state", get_state)()
 
@@ -541,6 +566,7 @@ async def upload_document(
     )
 
     parsed_file_settings: list[dict[str, Any]] | None = None
+    per_file_passwords: list[str | None] | None = None
     if file_settings is not None and file_settings.strip():
         try:
             raw_file_settings = json.loads(file_settings)
@@ -555,6 +581,15 @@ async def upload_document(
                 status_code=400,
                 detail="file_settings must be a JSON array of objects",
             )
+        per_file_passwords = []
+        for entry in raw_file_settings:
+            raw_pw = entry.pop("password", None)
+            if raw_pw is not None and not isinstance(raw_pw, str):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid password value in file_settings",
+                )
+            per_file_passwords.append(raw_pw if raw_pw else None)
         parsed_file_settings = [
             _normalize_upload_settings(entry, defaults=base_settings)
             for entry in raw_file_settings
@@ -632,6 +667,10 @@ async def upload_document(
                         status_code=429, detail=f"Quota exceeded: {exc}"
                     )
 
+    committed = False
+    prepared_items: list[
+        tuple[str, bytes, str, int, int, int, int, dict[str, Any]]
+    ] = []
     try:
         process_payload_fn = _routes_attr(
             "_process_uploaded_payload", _process_uploaded_payload
@@ -642,24 +681,52 @@ async def upload_document(
             else [read_items]
         )
 
-        prepared_items: list[
-            tuple[str, bytes, str, int, int, int, int, dict[str, Any]]
-        ] = []
         for idx, group_items in enumerate(item_groups):
             item_cfg = (
                 parsed_file_settings[idx]
                 if parsed_file_settings is not None and idx < len(parsed_file_settings)
                 else base_settings
             )
-            filename, data, file_type, pages = await asyncio.to_thread(
-                process_payload_fn,
-                group_items,
-                item_cfg["page_range"],
-                state.sanitizer,
-                image_filter=item_cfg["image_filter"],
-                rotation=item_cfg["rotation"],
-                crop_box=item_cfg["crop_box"],
-            )
+            if len(item_groups) > 1:
+                item_pw = (
+                    per_file_passwords[idx]
+                    if (
+                        per_file_passwords is not None
+                        and idx < len(per_file_passwords)
+                        and per_file_passwords[idx]
+                    )
+                    else None
+                )
+                group_passwords: list[str | None] | None = [item_pw]
+            else:
+                item_pw = (
+                    per_file_passwords[0]
+                    if (
+                        per_file_passwords is not None
+                        and len(per_file_passwords) > 0
+                        and per_file_passwords[0]
+                    )
+                    else (password if len(read_items) == 1 else None)
+                )
+                group_passwords = per_file_passwords
+
+            try:
+                filename, data, file_type, pages = await asyncio.to_thread(
+                    process_payload_fn,
+                    group_items,
+                    item_cfg["page_range"],
+                    state.sanitizer,
+                    image_filter=item_cfg["image_filter"],
+                    rotation=item_cfg["rotation"],
+                    crop_box=item_cfg["crop_box"],
+                    password=item_pw,
+                    passwords=group_passwords,
+                )
+            except (PDFPasswordRequiredError, PDFInvalidPasswordError) as exc:
+                if len(item_groups) > 1:
+                    exc.file_index = idx  # type: ignore[attr-defined]
+                    exc.filename = _safe_upload_filename(group_items[0][0])  # type: ignore[attr-defined]
+                raise
             color_pages, bw_pages, total_faces = await asyncio.to_thread(
                 _compute_sheet_breakdown,
                 file_type=file_type,
@@ -746,6 +813,7 @@ async def upload_document(
                 created_jobs.append(job)
                 created_summaries.append(summary)
             _release_bundle_pending()
+            committed = True
 
         # 8. Broadcast to kiosk
         for summary in created_summaries:
@@ -805,14 +873,40 @@ async def upload_document(
             response_payload["jobs"] = created_summaries
         return response_payload
 
+    except PDFPasswordRequiredError as exc:
+        prepared_items.clear()
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(exc),
+                "error_code": "PDF_PASSWORD_REQUIRED",
+                "file_index": getattr(exc, "file_index", 0),
+                "filename": getattr(exc, "filename", "document.pdf"),
+            },
+        )
+    except PDFInvalidPasswordError as exc:
+        prepared_items.clear()
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(exc),
+                "error_code": "PDF_INVALID_PASSWORD",
+                "file_index": getattr(exc, "file_index", 0),
+                "filename": getattr(exc, "filename", "document.pdf"),
+            },
+        )
     except Exception:
-        if quota_reserved and state.quota_manager is not None:
+        prepared_items.clear()
+        raise
+    finally:
+        if per_file_passwords is not None:
+            per_file_passwords.clear()
+        password = None
+        if not committed and quota_reserved and state.quota_manager is not None:
             try:
                 state.quota_manager.release(client_ip)
             except Exception as rel_exc:  # noqa: BLE001
                 logger.debug("Quota release failed on upload error: %s", rel_exc)
-        raise
-    finally:
         if reserved_bundle_pending > 0:
             with state._bundle_quota_lock:
                 _release_bundle_pending()

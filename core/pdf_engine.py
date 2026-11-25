@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover
     _np = None  # type: ignore[assignment]
 
 MAX_PAGES: Final[int] = 50
+MAX_PDF_PASSWORD_LENGTH: Final[int] = 256
 
 
 class PdfPolicyError(Exception):
@@ -27,6 +28,14 @@ class PdfPolicyError(Exception):
 
 
 PDFValidationError = PdfPolicyError
+
+
+class PDFPasswordRequiredError(ValueError):
+    """Raised when an encrypted PDF requires a user password to unlock."""
+
+
+class PDFInvalidPasswordError(ValueError):
+    """Raised when the supplied password fails to unlock an encrypted PDF."""
 
 
 # Compatibility shim for callers/tests using writer.add_js (deprecated/removed in pypdf 7.0.0)
@@ -186,31 +195,8 @@ def _scan_acroform_fields(
             )
 
 
-def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
-    """
-    Parse a PDF in memory, validate against security policies, and return page count.
-
-    Args:
-        data: Raw PDF bytes or bytearray.
-        max_pages: Maximum permitted page count (defaults to MAX_PAGES).
-
-    Returns:
-        The total page count of the PDF.
-
-    Raises:
-        PdfPolicyError: For unparsable, encrypted, empty, over-limit PDFs,
-            or PDFs containing active/dangerous objects (JavaScript,
-            embedded attachments, launch actions, rich media, form submissions).
-    """
-    if isinstance(data, (bytearray, memoryview)):
-        raw_bytes = bytes(data)
-    elif isinstance(data, bytes):
-        raw_bytes = data
-    else:
-        raise PdfPolicyError(
-            f"PDF data must be bytes or bytearray, got {type(data).__name__}"
-        )
-
+def _scan_pdf_hazards(raw_bytes: bytes, max_pages: int = MAX_PAGES) -> int:
+    """Scan unencrypted PDF bytes for hazards, active content, and page limits."""
     if not raw_bytes or len(raw_bytes) == 0:
         raise PdfPolicyError("PDF data is empty (0 bytes)")
 
@@ -332,6 +318,133 @@ def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
                             )
 
     return page_count
+
+
+def inspect_pdf(data: bytes | bytearray, max_pages: int = MAX_PAGES) -> int:
+    """
+    Parse a PDF in memory, validate against security policies, and return page count.
+
+    Args:
+        data: Raw PDF bytes or bytearray.
+        max_pages: Maximum permitted page count (defaults to MAX_PAGES).
+
+    Returns:
+        The total page count of the PDF.
+
+    Raises:
+        PdfPolicyError: For unparsable, encrypted, empty, over-limit PDFs,
+            or PDFs containing active/dangerous objects (JavaScript,
+            embedded attachments, launch actions, rich media, form submissions).
+    """
+    if isinstance(data, (bytearray, memoryview)):
+        raw_bytes = bytes(data)
+    elif isinstance(data, bytes):
+        raw_bytes = data
+    else:
+        raise PdfPolicyError(
+            f"PDF data must be bytes or bytearray, got {type(data).__name__}"
+        )
+
+    return _scan_pdf_hazards(raw_bytes, max_pages=max_pages)
+
+
+def unlock_and_inspect_pdf(
+    data: bytes | bytearray,
+    password: str | None = None,
+    max_pages: int = MAX_PAGES,
+) -> tuple[bytes, int]:
+    """
+    Unlock an encrypted PDF in volatile RAM (owner-only or user password), flatten
+    encryption into clean unencrypted PDF bytes, and run the full PDF hazard scan.
+
+    Args:
+        data: Raw PDF bytes or bytearray.
+        password: Optional user/owner password for encrypted PDFs (max 256 chars).
+        max_pages: Maximum permitted page count (defaults to MAX_PAGES).
+
+    Returns:
+        Tuple of (clean_unencrypted_pdf_bytes, page_count).
+
+    Raises:
+        PDFPasswordRequiredError: If the PDF requires a user password and none was supplied.
+        PDFInvalidPasswordError: If the supplied password fails authentication or is invalid.
+        PdfPolicyError: If the PDF is empty, unparsable, over page limits, or contains hazards.
+    """
+    if isinstance(data, (bytearray, memoryview)):
+        raw_bytes = bytes(data)
+    elif isinstance(data, bytes):
+        raw_bytes = data
+    else:
+        raise PdfPolicyError(
+            f"PDF data must be bytes or bytearray, got {type(data).__name__}"
+        )
+
+    if not raw_bytes or len(raw_bytes) == 0:
+        raise PdfPolicyError("PDF data is empty (0 bytes)")
+
+    if password is not None and (
+        not isinstance(password, str) or len(password) > MAX_PDF_PASSWORD_LENGTH
+    ):
+        raise PDFInvalidPasswordError(
+            "Girilen PDF parolası hatalı. Lütfen kontrol edip tekrar deneyin."
+        )
+
+    import pymupdf
+
+    doc = None
+    try:
+        try:
+            doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        except Exception as e:
+            raise PdfPolicyError(f"Unparsable PDF document: {e}") from e
+
+        needs_pass = bool(getattr(doc, "needs_pass", False))
+        is_encrypted = bool(getattr(doc, "is_encrypted", False))
+        has_encrypt_dict = False
+        try:
+            trailer = doc.pdf_trailer() or ""
+            has_encrypt_dict = bool(re.search(r"/Encrypt\b", trailer))
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+            has_encrypt_dict = False
+
+        if needs_pass:
+            if not password:
+                raise PDFPasswordRequiredError(
+                    "Bu PDF şifreli. Açmak için parolasını girin."
+                )
+            if doc.authenticate(password) <= 0:
+                raise PDFInvalidPasswordError(
+                    "Girilen PDF parolası hatalı. Lütfen kontrol edip tekrar deneyin."
+                )
+
+        if needs_pass or is_encrypted or has_encrypt_dict:
+            doc_pages = len(doc)
+            if doc_pages == 0:
+                raise PdfPolicyError("PDF contains 0 pages")
+            if doc_pages > max_pages:
+                raise PdfPolicyError(
+                    f"PDF page count ({doc_pages}) exceeds maximum allowed ({max_pages})"
+                )
+            try:
+                clean_bytes = bytes(
+                    doc.tobytes(
+                        garbage=3,
+                        deflate=True,
+                        encryption=pymupdf.PDF_ENCRYPT_NONE,
+                    )
+                )
+            except Exception as e:
+                raise PdfPolicyError(f"Failed to decrypt PDF document: {e}") from e
+
+            page_count = _scan_pdf_hazards(clean_bytes, max_pages=max_pages)
+            return clean_bytes, page_count
+
+        page_count = _scan_pdf_hazards(raw_bytes, max_pages=max_pages)
+        return raw_bytes, page_count
+    finally:
+        if doc is not None:
+            with contextlib.suppress(Exception):
+                doc.close()
 
 
 def parse_page_range(spec: str, total: int) -> list[int]:

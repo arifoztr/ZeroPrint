@@ -1520,6 +1520,163 @@ select:focus-visible,
 /* ==========================================================================
    RESPONSIVE FALLBACK FOR SMALLER VIEWPORTS
    ========================================================================== */
+/* Encrypted PDF Password Unlock Panel */
+.pdf-password-panel {
+    padding: 14px;
+    background-color: var(--surface-2);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.pdf-password-panel.is-error {
+    border-color: var(--danger);
+    background-color: var(--danger-soft);
+}
+
+.pdf-password-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.pdf-password-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+}
+
+.pdf-password-icon {
+    color: var(--warning);
+    flex-shrink: 0;
+}
+
+.pdf-password-panel.is-error .pdf-password-icon {
+    color: var(--danger);
+}
+
+.pdf-password-title {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.pdf-password-status {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: var(--warning-soft);
+    color: var(--warning);
+    border: 1px solid var(--warning);
+    flex-shrink: 0;
+}
+
+.pdf-password-panel.is-error .pdf-password-status {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.pdf-password-message {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--text);
+}
+
+.pdf-password-panel.is-error .pdf-password-message {
+    color: var(--danger);
+    font-weight: 500;
+}
+
+.pdf-password-controls {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pdf-password-input {
+    flex: 1 1 220px;
+    min-width: 0;
+    min-height: 48px;
+    font-family: var(--font-mono);
+    font-size: 15px;
+}
+
+.pdf-password-panel.is-error .pdf-password-input {
+    border-color: var(--danger);
+}
+
+.btn-pdf-password-toggle,
+.btn-pdf-password-unlock {
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    white-space: nowrap;
+}
+
+.btn-pdf-password-toggle {
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text);
+}
+
+.btn-pdf-password-toggle:hover {
+    border-color: var(--accent);
+}
+
+.btn-pdf-password-unlock {
+    border: 1px solid var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+}
+
+.btn-pdf-password-unlock:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.btn-pdf-password-unlock:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.file-chip-lock {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    flex-shrink: 0;
+}
+
+.file-chip-lock.is-locked {
+    background-color: var(--warning-soft);
+    color: var(--warning);
+    border: 1px solid var(--warning);
+}
+
+.file-chip-lock.is-unlocked {
+    background-color: var(--success-soft);
+    color: var(--success);
+    border: 1px solid var(--success);
+}
+
+.preview-locked-note {
+    font-size: 14px;
+    color: var(--text-muted);
+    padding: 8px 4px;
+}
+
 @media (max-width: 1024px) {
     html,
     body {

@@ -207,6 +207,14 @@ const zoomImg = document.getElementById("zoom-img");
 const zoomCaption = document.getElementById("zoom-caption");
 const btnCloseZoom = document.getElementById("btn-close-zoom");
 
+// Encrypted PDF Password Elements
+const pdfPasswordPanel = document.getElementById("pdf-password-panel");
+const pdfPasswordStatus = document.getElementById("pdf-password-status");
+const pdfPasswordMessage = document.getElementById("pdf-password-message");
+const pdfPasswordInput = document.getElementById("pdf-password-input");
+const btnTogglePdfPassword = document.getElementById("btn-toggle-pdf-password");
+const btnUnlockPdfPassword = document.getElementById("btn-unlock-pdf-password");
+
 function escapeHtml(str) {
     return String(str)
         .replace(/&/g, "&amp;")
@@ -229,7 +237,11 @@ function createDefaultSettings() {
         imageFilter: "original",
         userSelectedImageFilter: false,
         rotation: 0,
-        cropBox: null
+        cropBox: null,
+        password: "",
+        requiresPassword: false,
+        passwordUnlocked: false,
+        passwordError: ""
     };
 }
 
@@ -248,6 +260,153 @@ function getActiveEntry() {
         activeFileIndex = 0;
     }
     return fileEntries[activeFileIndex] || null;
+}
+
+function wipeEntryPdfPassword(entry) {
+    if (!entry || !entry.settings) return;
+    entry.settings.password = "";
+    entry.settings.requiresPassword = false;
+    entry.settings.passwordUnlocked = false;
+    entry.settings.passwordError = "";
+}
+
+function wipeAllPdfPasswords() {
+    if (Array.isArray(fileEntries)) {
+        fileEntries.forEach(wipeEntryPdfPassword);
+    }
+    if (pdfPasswordInput) {
+        pdfPasswordInput.value = "";
+        pdfPasswordInput.type = "password";
+    }
+    if (btnTogglePdfPassword) {
+        btnTogglePdfPassword.textContent = "Göster";
+    }
+    if (pdfPasswordPanel) {
+        pdfPasswordPanel.style.display = "none";
+        pdfPasswordPanel.classList.remove("is-error");
+    }
+    if (pdfPasswordMessage) {
+        pdfPasswordMessage.textContent = "Bu PDF şifreli — açmak için parolasını girin";
+    }
+    if (pdfPasswordStatus) {
+        pdfPasswordStatus.textContent = "Kilitli";
+    }
+}
+
+function syncPasswordPanelUI(entry, options = {}) {
+    const { focusInput = false, selectInput = false, isError = false } = options;
+    if (!pdfPasswordPanel) return;
+
+    const s = entry && entry.settings ? entry.settings : null;
+    const shouldShow = Boolean(s && s.requiresPassword && !s.passwordUnlocked);
+
+    if (!shouldShow) {
+        pdfPasswordPanel.style.display = "none";
+        pdfPasswordPanel.classList.remove("is-error");
+        if (pdfPasswordInput) {
+            pdfPasswordInput.value = "";
+            pdfPasswordInput.type = "password";
+        }
+        if (btnTogglePdfPassword) {
+            btnTogglePdfPassword.textContent = "Göster";
+        }
+        if (pdfPasswordMessage) {
+            pdfPasswordMessage.textContent = "Bu PDF şifreli — açmak için parolasını girin";
+        }
+        if (pdfPasswordStatus) {
+            pdfPasswordStatus.textContent = "Kilitli";
+        }
+        return;
+    }
+
+    const isErrState = Boolean(
+        isError || (s.passwordError && /hatalı|yanlış|boş|geçersiz/i.test(s.passwordError))
+    );
+    pdfPasswordPanel.style.display = "flex";
+    pdfPasswordPanel.classList.toggle("is-error", isErrState);
+    if (pdfPasswordStatus) {
+        pdfPasswordStatus.textContent = isErrState ? "Hatalı Parola" : "Kilitli";
+    }
+    if (pdfPasswordMessage) {
+        pdfPasswordMessage.textContent = s.passwordError
+            ? s.passwordError
+            : "Bu PDF şifreli — açmak için parolasını girin";
+    }
+    if (pdfPasswordInput) {
+        pdfPasswordInput.value = s.password || "";
+        pdfPasswordInput.type = "password";
+    }
+    if (btnTogglePdfPassword) {
+        btnTogglePdfPassword.textContent = "Göster";
+    }
+    if (focusInput && pdfPasswordInput) {
+        setTimeout(() => {
+            pdfPasswordInput.focus();
+            if (selectInput) pdfPasswordInput.select();
+        }, 30);
+    }
+}
+
+async function unlockActivePdfPassword() {
+    const entry = getActiveEntry();
+    if (!entry) return;
+    const entered = pdfPasswordInput ? pdfPasswordInput.value : "";
+    if (!entered) {
+        entry.settings.requiresPassword = true;
+        entry.settings.passwordUnlocked = false;
+        entry.settings.passwordError = "Lütfen PDF parolasını girin.";
+        syncPasswordPanelUI(entry, { focusInput: true, isError: true });
+        if (pdfPasswordStatus) pdfPasswordStatus.textContent = "Parola Gerekli";
+        return;
+    }
+
+    entry.settings.password = entered;
+    entry.settings.passwordError = "";
+    if (btnUnlockPdfPassword) {
+        btnUnlockPdfPassword.disabled = true;
+        btnUnlockPdfPassword.textContent = "Açılıyor...";
+    }
+    try {
+        await fetchPreview();
+    } finally {
+        if (btnUnlockPdfPassword) {
+            btnUnlockPdfPassword.disabled = false;
+            btnUnlockPdfPassword.textContent = "Kilidi Aç";
+        }
+    }
+}
+
+if (btnTogglePdfPassword && pdfPasswordInput) {
+    btnTogglePdfPassword.addEventListener("click", () => {
+        const hidden = pdfPasswordInput.type === "password";
+        pdfPasswordInput.type = hidden ? "text" : "password";
+        btnTogglePdfPassword.textContent = hidden ? "Gizle" : "Göster";
+        pdfPasswordInput.focus();
+    });
+}
+
+if (btnUnlockPdfPassword) {
+    btnUnlockPdfPassword.addEventListener("click", unlockActivePdfPassword);
+}
+
+if (pdfPasswordInput) {
+    pdfPasswordInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            unlockActivePdfPassword();
+        }
+    });
+    pdfPasswordInput.addEventListener("input", () => {
+        const entry = getActiveEntry();
+        if (entry && entry.settings) {
+            entry.settings.password = pdfPasswordInput.value;
+            if (pdfPasswordPanel && pdfPasswordPanel.classList.contains("is-error")) {
+                pdfPasswordPanel.classList.remove("is-error");
+                if (pdfPasswordStatus) pdfPasswordStatus.textContent = "Kilitli";
+            }
+        }
+    });
 }
 
 function getEffectivePageRange(settings) {
@@ -403,6 +562,7 @@ function loadActiveEntrySettings() {
     if (cropStatusBadge) {
         cropStatusBadge.textContent = selectedCropBox ? "Kırpıldı" : "Tam";
     }
+    syncPasswordPanelUI(entry);
 }
 
 function updateActiveChipSummary() {
@@ -446,10 +606,17 @@ function renderFileChips() {
 
         const sizeMb = (entry.file.size / (1024 * 1024)).toFixed(2);
         const settingsSummary = formatChipSettingsBadge(entry.settings);
+        let lockBadgeHtml = "";
+        if (entry.settings && entry.settings.requiresPassword) {
+            lockBadgeHtml = entry.settings.passwordUnlocked
+                ? `<span class="file-chip-lock is-unlocked">[AÇIK]</span>`
+                : `<span class="file-chip-lock is-locked">[ŞİFRELİ]</span>`;
+        }
 
         chip.innerHTML = `
             <span class="file-chip-index">#${idx + 1}</span>
             <span class="file-chip-name">${escapeHtml(entry.file.name)}</span>
+            ${lockBadgeHtml}
             <span class="file-chip-size">${sizeMb} MB</span>
             <span class="file-chip-settings">${escapeHtml(settingsSummary)}</span>
         `;
@@ -493,6 +660,7 @@ function selectFileEntry(idx) {
 function removeFileEntry(idx) {
     if (idx < 0 || idx >= fileEntries.length) return;
     if (idx === activeFileIndex) {
+        wipeEntryPdfPassword(fileEntries[idx]);
         fileEntries.splice(idx, 1);
         if (fileEntries.length === 0) {
             resetStationForm(false);
@@ -502,6 +670,7 @@ function removeFileEntry(idx) {
         loadActiveEntrySettings();
     } else {
         saveActiveEntrySettings();
+        wipeEntryPdfPassword(fileEntries[idx]);
         fileEntries.splice(idx, 1);
         if (idx < activeFileIndex) {
             activeFileIndex--;
@@ -678,6 +847,9 @@ async function fetchPreview() {
                 formData.append("crop_box", JSON.stringify(selectedCropBox));
             }
         }
+        if (s.password) {
+            formData.append("password", s.password);
+        }
 
         const res = await fetch("/api/preview", {
             method: "POST",
@@ -688,11 +860,55 @@ async function fetchPreview() {
 
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
+            if (
+                res.status === 422 &&
+                (err.error_code === "PDF_PASSWORD_REQUIRED" || err.error_code === "PDF_INVALID_PASSWORD")
+            ) {
+                const isInvalidPwd = err.error_code === "PDF_INVALID_PASSWORD";
+                s.requiresPassword = true;
+                s.passwordUnlocked = false;
+                s.passwordError = err.detail || (
+                    isInvalidPwd
+                        ? "Girilen PDF parolası hatalı. Lütfen kontrol edip tekrar deneyin."
+                        : "Bu PDF şifreli. Açmak için parolasını girin."
+                );
+                syncPasswordPanelUI(requestEntry, {
+                    focusInput: true,
+                    selectInput: isInvalidPwd,
+                    isError: isInvalidPwd
+                });
+                renderFileChips();
+                if (previewSection) previewSection.style.display = "flex";
+                if (previewSummaryBadge) {
+                    previewSummaryBadge.textContent = fileEntries.length > 1
+                        ? `${entry.file.name}: Parola doğrulaması gerekli`
+                        : "Parola doğrulaması gerekli";
+                }
+                if (previewGallery) {
+                    previewGallery.innerHTML = `<div class="preview-locked-note">Önizleme için yukarıdaki alandan PDF parolasını girin.</div>`;
+                }
+                return;
+            }
             throw new Error(err.detail || "Önizleme alınamadı");
         }
 
         const data = await res.json();
         if (currentSignal.aborted || getActiveEntry() !== requestEntry) return;
+
+        const hadLockState = Boolean(s.requiresPassword || s.password);
+        if (s.password) {
+            s.requiresPassword = true;
+            s.passwordUnlocked = true;
+            s.passwordError = "";
+        } else {
+            s.requiresPassword = false;
+            s.passwordUnlocked = false;
+            s.passwordError = "";
+        }
+        syncPasswordPanelUI(requestEntry);
+        if (hadLockState) {
+            renderFileChips();
+        }
 
         const totalDocPages = data.total_document_pages || data.total_sheets;
         const totalSheets = data.total_sheets;
@@ -1160,6 +1376,7 @@ function resetStationForm(clearBundle = true) {
     }
     if (previewSection) previewSection.style.display = "none";
     if (previewGallery) previewGallery.innerHTML = "";
+    wipeAllPdfPasswords();
     fileEntries = [];
     activeFileIndex = 0;
     fileInput.value = "";
@@ -1470,7 +1687,8 @@ btnSubmit.addEventListener("click", async () => {
                 nup: s.nup,
                 image_filter: isImg ? (s.imageFilter || "original") : "original",
                 rotation: isImg ? (s.rotation || 0) : 0,
-                crop_box: (isImg && s.cropBox) ? s.cropBox : null
+                crop_box: (isImg && s.cropBox) ? s.cropBox : null,
+                password: s.password || undefined
             };
         });
 
@@ -1506,10 +1724,56 @@ btnSubmit.addEventListener("click", async () => {
 
         if (!upRes.ok) {
             const err = await upRes.json().catch(() => ({}));
+            if (
+                upRes.status === 422 &&
+                (err.error_code === "PDF_PASSWORD_REQUIRED" || err.error_code === "PDF_INVALID_PASSWORD")
+            ) {
+                progressModal.style.display = "none";
+                updateBundleUI();
+                btnSubmit.innerHTML = defaultSubmitBtnHtml;
+                btnSubmit.disabled = fileEntries.length === 0;
+                const targetIdx = (typeof err.file_index === "number" && err.file_index >= 0 && err.file_index < fileEntries.length)
+                    ? err.file_index
+                    : activeFileIndex;
+                if (targetIdx !== activeFileIndex) {
+                    activeFileIndex = targetIdx;
+                    loadActiveEntrySettings();
+                    updateActiveFileBanner();
+                    updateSelectionSummary();
+                }
+                const targetEntry = getActiveEntry();
+                if (targetEntry) {
+                    const isInvalidPwd = err.error_code === "PDF_INVALID_PASSWORD";
+                    targetEntry.settings.requiresPassword = true;
+                    targetEntry.settings.passwordUnlocked = false;
+                    targetEntry.settings.passwordError = err.detail || (
+                        isInvalidPwd
+                            ? "Girilen PDF parolası hatalı. Lütfen kontrol edip tekrar deneyin."
+                            : "Bu PDF şifreli. Açmak için parolasını girin."
+                    );
+                    renderFileChips();
+                    syncPasswordPanelUI(targetEntry, {
+                        focusInput: true,
+                        selectInput: isInvalidPwd,
+                        isError: isInvalidPwd
+                    });
+                    if (previewSection) previewSection.style.display = "flex";
+                    if (previewSummaryBadge) {
+                        previewSummaryBadge.textContent = fileEntries.length > 1
+                            ? `${targetEntry.file.name}: Parola doğrulaması gerekli`
+                            : "Parola doğrulaması gerekli";
+                    }
+                    if (previewGallery) {
+                        previewGallery.innerHTML = `<div class="preview-locked-note">Önizleme ve yükleme için yukarıdaki alandan PDF parolasını girin.</div>`;
+                    }
+                }
+                return;
+            }
             throw new Error(err.detail || "Belge gönderimi başarısız oldu");
         }
 
         const upData = await upRes.json();
+        wipeAllPdfPasswords();
         activeBundleId = upData.bundle_id || activeBundleId;
         activeBundleTag = upData.tag || activeBundleTag;
 
