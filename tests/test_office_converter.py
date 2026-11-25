@@ -294,7 +294,7 @@ class TestOfficeConverterCore:
             convert_office_to_pdf(b"", "docx")
 
         with pytest.raises(OfficeConversionError, match="Unsupported"):
-            convert_office_to_pdf(b"PK\x03\x04...", "xlsx")
+            convert_office_to_pdf(b"PK\x03\x04...", "ods")
 
         with pytest.raises(OfficeConversionError, match="Corrupted|invalid"):
             convert_office_to_pdf(b"PK\x03\x04CORRUPTED_GARBAGE", "docx")
@@ -761,4 +761,4 @@ class TestOfficeServerIntegration:
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"
                 in accept_val
             )
-            assert "PDF / DOCX / PPTX / JPG / PNG" in html
+            assert "PDF / DOCX / PPTX / XLSX / TXT / JPG / PNG" in html

@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
+import os
 import posixpath
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-from typing import Final
+from typing import Any, Final
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -29,6 +31,19 @@ DEFAULT_DPI: Final[float] = 150.0
 # Maximum uncompressed archive size in RAM to prevent ZIP bombs (64 MB)
 MAX_UNCOMPRESSED_BYTES: Final[int] = 64 * 1024 * 1024
 MAX_OFFICE_PAGES: Final[int] = 50
+MAX_TXT_BYTES: Final[int] = 5 * 1024 * 1024
+
+# A4 dimensions in PDF points (72 pt/inch) for vector PDF rendering
+PDF_A4_PORTRAIT_WIDTH: Final[float] = 595.0
+PDF_A4_PORTRAIT_HEIGHT: Final[float] = 842.0
+PDF_A4_LANDSCAPE_WIDTH: Final[float] = 842.0
+PDF_A4_LANDSCAPE_HEIGHT: Final[float] = 595.0
+
+_CELL_REF_RE: Final[re.Pattern[str]] = re.compile(r"^([A-Za-z]+)(\d+)$")
+_SHEET_XML_RE: Final[re.Pattern[str]] = re.compile(
+    r"^xl/worksheets/sheet(\d+)\.xml$",
+    re.IGNORECASE,
+)
 
 # Dangerous XML declarations (XXE / Billion Laughs entity expansion)
 _XXE_PATTERN: Final[re.Pattern[bytes]] = re.compile(
@@ -877,7 +892,801 @@ def render_pdf_pages_to_images(
         raise OfficeConversionError(f"Failed to rasterize PDF in RAM: {exc}") from exc
 
 
-def convert_office_to_pdf(data: bytes | bytearray, file_type: str) -> bytes:
+_PDF_FONT_PATH_CACHE: dict[tuple[bool, bool], str | None] = {}
+
+
+def _resolve_pdf_font_path(bold: bool = False, monospace: bool = False) -> str | None:
+    """Resolve a Turkish-capable TrueType font file path on disk (cached)."""
+    cache_key = (bold, monospace)
+    if cache_key in _PDF_FONT_PATH_CACHE:
+        return _PDF_FONT_PATH_CACHE[cache_key]
+
+    if monospace:
+        candidates = (
+            ("consolab.ttf", "courbd.ttf", "DejaVuSansMono-Bold.ttf", "arialbd.ttf")
+            if bold
+            else ("consola.ttf", "cour.ttf", "DejaVuSansMono.ttf", "arial.ttf")
+        )
+    else:
+        candidates = (
+            ("arialbd.ttf", "segoeuib.ttf", "calibrib.ttf", "DejaVuSans-Bold.ttf")
+            if bold
+            else ("arial.ttf", "segoeui.ttf", "calibri.ttf", "DejaVuSans.ttf")
+        )
+
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    search_dirs = (
+        os.path.join(windir, "Fonts"),
+        "/usr/share/fonts/truetype/dejavu",
+        "/usr/share/fonts/truetype/liberation",
+        "/usr/share/fonts/TTF",
+    )
+
+    resolved: str | None = None
+    for font_name in candidates:
+        try:
+            pil_font = ImageFont.truetype(font_name, size=12)
+            pil_path = getattr(pil_font, "path", None)
+            if isinstance(pil_path, str) and os.path.isfile(pil_path):
+                resolved = pil_path
+                break
+        except (OSError, ValueError):
+            pass
+        for font_dir in search_dirs:
+            candidate_path = os.path.join(font_dir, font_name)
+            if os.path.isfile(candidate_path):
+                resolved = candidate_path
+                break
+        if resolved is not None:
+            break
+
+    _PDF_FONT_PATH_CACHE[cache_key] = resolved
+    return resolved
+
+
+def _load_pdf_font(bold: bool = False, monospace: bool = False) -> object:
+    """Load a PyMuPDF Font instance supporting Turkish Unicode glyphs."""
+    import pymupdf
+
+    font_path = _resolve_pdf_font_path(bold=bold, monospace=monospace)
+    if font_path:
+        with contextlib.suppress(RuntimeError, ValueError, OSError):
+            return pymupdf.Font(fontfile=font_path)
+    return pymupdf.Font("cour" if monospace else ("hebo" if bold else "helv"))
+
+
+def _pdf_text_width(text: str, font: object, fontsize: float) -> float:
+    """Measure string width in PDF points using a PyMuPDF Font."""
+    if not text:
+        return 0.0
+    return float(font.text_length(text, fontsize=fontsize))  # type: ignore[attr-defined]
+
+
+def _wrap_pdf_text(
+    text: str,
+    font: object,
+    fontsize: float,
+    max_width: float,
+) -> list[str]:
+    """Wrap text into lines fitting within `max_width` PDF points without clipping."""
+    if text == "":
+        return [""]
+    safe_width = max(12.0, float(max_width))
+    wrapped: list[str] = []
+
+    for raw_line in text.split("\n"):
+        if raw_line == "":
+            wrapped.append("")
+            continue
+        if _pdf_text_width(raw_line, font, fontsize) <= safe_width:
+            wrapped.append(raw_line)
+            continue
+
+        words = raw_line.split(" ")
+        current = ""
+        for word in words:
+            candidate = word if not current else f"{current} {word}"
+            if _pdf_text_width(candidate, font, fontsize) <= safe_width:
+                current = candidate
+                continue
+
+            if current:
+                wrapped.append(current)
+                current = ""
+
+            if _pdf_text_width(word, font, fontsize) <= safe_width:
+                current = word
+            else:
+                chunk = ""
+                for ch in word:
+                    if _pdf_text_width(chunk + ch, font, fontsize) <= safe_width:
+                        chunk += ch
+                    else:
+                        if chunk:
+                            wrapped.append(chunk)
+                        chunk = ch
+                current = chunk
+
+        wrapped.append(current)
+
+    return wrapped or [""]
+
+
+def _decode_txt_bytes(raw_bytes: bytes) -> str:
+    """Decode plain-text bytes safely in RAM (UTF-8-SIG, UTF-16 BOM, or Turkish CP1254)."""
+    if not raw_bytes:
+        raise OfficeConversionError("Metin dosyası boş.")
+    if len(raw_bytes) > MAX_TXT_BYTES:
+        raise OfficeConversionError(
+            "Metin dosyası izin verilen 5 MB boyut sınırını aşıyor."
+        )
+
+    if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            text = raw_bytes.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise OfficeConversionError("Geçersiz UTF-16 metin kodlaması.") from exc
+    else:
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            if b"\x00" in raw_bytes:
+                raise OfficeConversionError(
+                    "Metin dosyasında geçersiz NULL bayt tespit edildi."
+                )
+            try:
+                text = raw_bytes.decode("cp1254")
+            except UnicodeDecodeError as exc:
+                raise OfficeConversionError(
+                    "Metin dosyası desteklenen bir karakter kodlamasıyla çözülemedi."
+                ) from exc
+
+    if not text:
+        raise OfficeConversionError("Metin dosyası boş.")
+
+    for ch in text:
+        code = ord(ch)
+        if (code < 32 and ch not in ("\t", "\n", "\r", "\x0c")) or code == 0x7F:
+            raise OfficeConversionError(
+                "Metin dosyasında geçersiz ikili kontrol karakteri tespit edildi."
+            )
+
+    return text
+
+
+def convert_txt_to_pdf(data: bytes | bytearray) -> bytes:
+    """
+    Convert an in-memory plain text (.txt) payload into clean A4 Portrait PDF bytes.
+
+    Supports UTF-8 (with/without BOM), UTF-16 BOM, and Turkish Windows CP1254.
+    Enforces MAX_TXT_BYTES (5 MB) and MAX_OFFICE_PAGES (50).
+    """
+    if isinstance(data, (bytearray, memoryview)):
+        raw_bytes = bytes(data)
+    elif isinstance(data, bytes):
+        raw_bytes = data
+    else:
+        raise OfficeConversionError(
+            f"Text payload must be bytes or bytearray, got {type(data).__name__}."
+        )
+
+    import pymupdf
+
+    decoded = _decode_txt_bytes(raw_bytes)
+    normalized = decoded.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+
+    margin = 42.0
+    usable_width = PDF_A4_PORTRAIT_WIDTH - (2.0 * margin)
+    fontsize = 10.0
+    line_height = 14.0
+    footer_fontsize = 8.5
+    max_baseline_y = PDF_A4_PORTRAIT_HEIGHT - margin
+
+    body_font = _load_pdf_font(bold=False, monospace=True)
+    footer_font = _load_pdf_font(bold=False, monospace=False)
+
+    sections = normalized.split("\x0c")
+    if len(sections) > 1 and sections[-1] == "":
+        sections = sections[:-1]
+
+    pages_lines: list[list[str]] = []
+    for section in sections:
+        section_lines = _wrap_pdf_text(section, body_font, fontsize, usable_width)
+        current_page: list[str] = []
+        baseline_y = margin + fontsize
+        for line in section_lines:
+            if baseline_y > max_baseline_y and current_page:
+                pages_lines.append(current_page)
+                if len(pages_lines) >= MAX_OFFICE_PAGES:
+                    raise OfficeConversionError(
+                        f"Metin dosyası izin verilen maksimum sayfa sınırını ({MAX_OFFICE_PAGES}) aşıyor."
+                    )
+                current_page = []
+                baseline_y = margin + fontsize
+            current_page.append(line)
+            baseline_y += line_height
+        pages_lines.append(current_page)
+        if len(pages_lines) > MAX_OFFICE_PAGES:
+            raise OfficeConversionError(
+                f"Metin dosyası izin verilen maksimum sayfa sınırını ({MAX_OFFICE_PAGES}) aşıyor."
+            )
+
+    if not pages_lines:
+        pages_lines = [[""]]
+
+    total_pages = len(pages_lines)
+    doc = pymupdf.open()
+    try:
+        for page_idx, page_lines in enumerate(pages_lines):
+            page = doc.new_page(
+                width=PDF_A4_PORTRAIT_WIDTH,
+                height=PDF_A4_PORTRAIT_HEIGHT,
+            )
+            tw = pymupdf.TextWriter(page.rect)
+            baseline_y = margin + fontsize
+            for line in page_lines:
+                if line:
+                    tw.append(
+                        (margin, baseline_y), line, font=body_font, fontsize=fontsize
+                    )
+                baseline_y += line_height
+            tw.write_text(page, color=(0.08, 0.09, 0.11))
+
+            footer_text = f"Sayfa {page_idx + 1} / {total_pages}"
+            footer_w = _pdf_text_width(footer_text, footer_font, footer_fontsize)
+            ftw = pymupdf.TextWriter(page.rect)
+            ftw.append(
+                (
+                    PDF_A4_PORTRAIT_WIDTH - margin - footer_w,
+                    PDF_A4_PORTRAIT_HEIGHT - 20.0,
+                ),
+                footer_text,
+                font=footer_font,
+                fontsize=footer_fontsize,
+            )
+            ftw.write_text(page, color=(0.45, 0.48, 0.52))
+
+        with contextlib.suppress(Exception):
+            doc.subset_fonts()
+        return bytes(doc.tobytes(deflate=True, ascii=True))
+    finally:
+        doc.close()
+
+
+def _excel_col_to_index(col_letters: str) -> int:
+    """Convert Excel column letters ('A' -> 0, 'Z' -> 25, 'AA' -> 26) to 0-based index."""
+    idx = 0
+    for ch in col_letters.upper():
+        if "A" <= ch <= "Z":
+            idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return max(0, idx - 1)
+
+
+def _parse_cell_ref(ref: str) -> tuple[int, int] | None:
+    """Parse an A1-style Excel cell reference into 0-based (row, col) indices."""
+    if not ref:
+        return None
+    m = _CELL_REF_RE.match(ref.strip())
+    if not m:
+        return None
+    col_idx = _excel_col_to_index(m.group(1))
+    row_idx = max(0, int(m.group(2)) - 1)
+    return row_idx, col_idx
+
+
+def _format_excel_number(raw_val: str) -> str:
+    """Format an Excel numeric string cleanly without IEEE-754 float tail artifacts."""
+    text = raw_val.strip()
+    if not text:
+        return ""
+    try:
+        val = float(text)
+    except ValueError:
+        return text
+
+    if not math.isfinite(val):
+        return text
+    if abs(val) < 1e-12:
+        return "0"
+    if abs(val - round(val)) < 1e-9 and abs(val) < 1e15:
+        return str(round(val))
+    if 0 < abs(val) < 1e-6 or abs(val) >= 1e15:
+        return f"{val:.10g}"
+    cleaned = float(f"{val:.12g}")
+    if cleaned.is_integer() and abs(cleaned) < 1e15:
+        return str(int(cleaned))
+    return f"{cleaned:.12g}"
+
+
+def _parse_shared_strings(zf: zipfile.ZipFile, member_map: dict[str, str]) -> list[str]:
+    """Parse xl/sharedStrings.xml (<si><t> and rich <si><r><t>) in memory."""
+    ss_member = member_map.get("xl/sharedstrings.xml")
+    if not ss_member:
+        return []
+    root = _safe_parse_xml(zf.read(ss_member), source_name=ss_member)
+    strings: list[str] = []
+    for si in root:
+        if _local_name(si.tag) != "si":
+            continue
+        parts: list[str] = []
+        for child in si:
+            cname = _local_name(child.tag)
+            if cname == "t" and child.text:
+                parts.append(child.text)
+            elif cname == "r":
+                for sub in child:
+                    if _local_name(sub.tag) == "t" and sub.text:
+                        parts.append(sub.text)
+        strings.append("".join(parts))
+    return strings
+
+
+def _resolve_workbook_sheets(
+    zf: zipfile.ZipFile, member_map: dict[str, str]
+) -> list[tuple[str, str]]:
+    """Return ordered list of (sheet_name, archive_member_name) for visible sheets."""
+    wb_member = member_map.get("xl/workbook.xml")
+    if not wb_member:
+        raise OfficeConversionError("Geçersiz XLSX yapısı: 'xl/workbook.xml' eksik.")
+
+    wb_root = _safe_parse_xml(zf.read(wb_member), source_name=wb_member)
+    rels_map = _parse_rels_map(
+        zf, "xl/_rels/workbook.xml.rels", "xl", member_map=member_map
+    )
+
+    all_sheets: list[tuple[str, str, str]] = []
+    for idx, elem in enumerate(wb_root.iter(), start=1):
+        if _local_name(elem.tag) != "sheet":
+            continue
+        name = (
+            elem.attrib.get("name", f"Sayfa {len(all_sheets) + 1}").strip()
+            or f"Sayfa {len(all_sheets) + 1}"
+        )
+        state = elem.attrib.get("state", "visible").strip().lower()
+        rid = ""
+        for attr_k, attr_v in elem.attrib.items():
+            if _local_name(attr_k) == "id":
+                rid = attr_v
+                break
+
+        target_norm = rels_map.get(rid, "")
+        actual_member = member_map.get(target_norm) if target_norm else None
+        if not actual_member and target_norm:
+            stripped_rel = target_norm.removeprefix("xl/")
+            actual_member = member_map.get(stripped_rel)
+        if not actual_member:
+            actual_member = member_map.get(
+                f"xl/worksheets/sheet{len(all_sheets) + 1}.xml"
+            )
+        if not actual_member:
+            actual_member = member_map.get(f"xl/worksheets/sheet{idx}.xml")
+
+        if actual_member:
+            all_sheets.append((name, state, actual_member))
+
+    if not all_sheets:
+        fallback_sheets: list[tuple[int, str, str]] = []
+        for norm, actual in member_map.items():
+            m = _SHEET_XML_RE.match(norm)
+            if m:
+                fallback_sheets.append((int(m.group(1)), f"Sayfa {m.group(1)}", actual))
+        fallback_sheets.sort(key=lambda item: item[0])
+        if not fallback_sheets:
+            raise OfficeConversionError(
+                "Geçersiz XLSX yapısı: çalışma sayfası bulunamadı."
+            )
+        return [(name, actual) for _, name, actual in fallback_sheets]
+
+    visible = [
+        (name, member)
+        for name, state, member in all_sheets
+        if state not in ("hidden", "veryhidden")
+    ]
+    if visible:
+        return visible
+    return [(name, member) for name, _state, member in all_sheets]
+
+
+def _parse_worksheet(
+    xml_bytes: bytes,
+    source_name: str,
+    shared_strings: list[str],
+) -> tuple[dict[tuple[int, int], str], list[tuple[int, int, int, int]], int, int]:
+    """
+    Parse a worksheet XML into sparse cell text dict, merge regions, and trimmed dimensions.
+
+    Returns:
+        (cells_dict, merges_list, row_count, col_count)
+    """
+    root = _safe_parse_xml(xml_bytes, source_name=source_name)
+    cells: dict[tuple[int, int], str] = {}
+    merges: list[tuple[int, int, int, int]] = []
+
+    next_row = 0
+    for elem in root.iter():
+        ename = _local_name(elem.tag)
+        if ename == "row":
+            raw_r = elem.attrib.get("r")
+            if raw_r and raw_r.isdigit():
+                row_idx = max(0, int(raw_r) - 1)
+            else:
+                row_idx = next_row
+            next_row = row_idx + 1
+            next_col = 0
+
+            for cell in elem:
+                if _local_name(cell.tag) != "c":
+                    continue
+                ref = cell.attrib.get("r", "")
+                parsed_ref = _parse_cell_ref(ref)
+                if parsed_ref is not None:
+                    c_row, c_col = parsed_ref
+                else:
+                    c_row, c_col = row_idx, next_col
+                next_col = c_col + 1
+
+                cell_type = cell.attrib.get("t", "n").strip()
+                v_text: str | None = None
+                inline_parts: list[str] = []
+                for sub in cell:
+                    sname = _local_name(sub.tag)
+                    if sname == "v" and sub.text is not None:
+                        v_text = sub.text
+                    elif sname == "is":
+                        for t_node in sub.iter():
+                            if _local_name(t_node.tag) == "t" and t_node.text:
+                                inline_parts.append(t_node.text)
+
+                value_str = ""
+                if cell_type == "s":
+                    if v_text is not None and v_text.strip().isdigit():
+                        ss_idx = int(v_text.strip())
+                        if 0 <= ss_idx < len(shared_strings):
+                            value_str = shared_strings[ss_idx]
+                elif cell_type == "inlineStr":
+                    value_str = "".join(inline_parts)
+                elif cell_type == "b":
+                    if v_text is not None:
+                        value_str = (
+                            "DOĞRU"
+                            if v_text.strip().lower() in ("1", "true")
+                            else "YANLIŞ"
+                        )
+                elif cell_type in ("str", "e"):
+                    value_str = v_text or ""
+                else:
+                    if v_text is not None:
+                        value_str = _format_excel_number(v_text)
+
+                if value_str != "":
+                    cells[(c_row, c_col)] = value_str
+
+        elif ename == "mergeCell":
+            ref_range = elem.attrib.get("ref", "")
+            if ":" in ref_range:
+                start_ref, end_ref = ref_range.split(":", 1)
+                start_rc = _parse_cell_ref(start_ref)
+                end_rc = _parse_cell_ref(end_ref)
+                if start_rc is not None and end_rc is not None:
+                    r0, c0 = min(start_rc[0], end_rc[0]), min(start_rc[1], end_rc[1])
+                    r1, c1 = max(start_rc[0], end_rc[0]), max(start_rc[1], end_rc[1])
+                    merges.append((r0, c0, r1, c1))
+
+    if not cells:
+        return {}, [], 0, 0
+
+    max_row = max(r for r, _c in cells)
+    max_col = max(c for _r, c in cells)
+    for r0, c0, r1, c1 in merges:
+        if (r0, c0) in cells:
+            max_row = max(max_row, r1)
+            max_col = max(max_col, c1)
+
+    return cells, merges, max_row + 1, max_col + 1
+
+
+def _compute_band_column_widths(
+    cells: dict[tuple[int, int], str],
+    row_count: int,
+    col_start: int,
+    col_end: int,
+    usable_width: float,
+    header_font: object,
+    cell_font: object,
+    fontsize: float,
+    cell_pad_x: float,
+) -> list[float]:
+    """Compute proportional column widths in points for a horizontal column band."""
+    band_cols = col_end - col_start
+    if band_cols <= 0:
+        return []
+
+    min_w = max(36.0, usable_width / max(band_cols * 2.2, 1.0))
+    max_w = max(min_w, usable_width * 0.45)
+    sample_rows = min(row_count, 200)
+
+    desired: list[float] = []
+    for c in range(col_start, col_end):
+        best_w = min_w
+        for r in range(sample_rows):
+            val = cells.get((r, c), "")
+            if not val:
+                continue
+            font = header_font if r == 0 else cell_font
+            longest_line = max(val.split("\n"), key=len)
+            w = _pdf_text_width(longest_line, font, fontsize) + (2.0 * cell_pad_x) + 4.0
+            best_w = max(best_w, w)
+        desired.append(min(max_w, max(min_w, best_w)))
+
+    total = sum(desired)
+    if total <= 0:
+        return [usable_width / band_cols] * band_cols
+
+    scale = usable_width / total
+    widths = [w * scale for w in desired]
+    floor_w = 30.0
+    if any(w < floor_w for w in widths) and floor_w * band_cols <= usable_width:
+        widths = [max(floor_w, w) for w in widths]
+        renorm = usable_width / sum(widths)
+        widths = [w * renorm for w in widths]
+    return widths
+
+
+def _convert_xlsx_to_pdf(zf: zipfile.ZipFile) -> bytes:
+    """Render Excel (.xlsx) sheets into clean, paginated A4 Portrait/Landscape PDF bytes in RAM."""
+    import pymupdf
+
+    member_map = _build_archive_member_map(zf)
+    shared_strings = _parse_shared_strings(zf, member_map)
+    sheet_defs = _resolve_workbook_sheets(zf, member_map)
+
+    parsed_sheets: list[
+        tuple[
+            str, dict[tuple[int, int], str], list[tuple[int, int, int, int]], int, int
+        ]
+    ] = []
+    for sheet_name, sheet_member in sheet_defs:
+        cells, merges, row_count, col_count = _parse_worksheet(
+            zf.read(sheet_member),
+            source_name=sheet_member,
+            shared_strings=shared_strings,
+        )
+        if row_count > 0 and col_count > 0:
+            parsed_sheets.append((sheet_name, cells, merges, row_count, col_count))
+
+    title_font = _load_pdf_font(bold=True, monospace=False)
+    header_font = _load_pdf_font(bold=True, monospace=False)
+    cell_font = _load_pdf_font(bold=False, monospace=False)
+    footer_font = _load_pdf_font(bold=False, monospace=False)
+
+    doc = pymupdf.open()
+    try:
+        if not parsed_sheets:
+            first_name = sheet_defs[0][0] if sheet_defs else "Sayfa1"
+            page = doc.new_page(
+                width=PDF_A4_PORTRAIT_WIDTH,
+                height=PDF_A4_PORTRAIT_HEIGHT,
+            )
+            tw = pymupdf.TextWriter(page.rect)
+            tw.append((42.0, 56.0), first_name, font=title_font, fontsize=12.0)
+            tw.append(
+                (42.0, 82.0),
+                "(Boş çalışma sayfası)",
+                font=cell_font,
+                fontsize=10.0,
+            )
+            tw.write_text(page, color=(0.15, 0.17, 0.20))
+            with contextlib.suppress(Exception):
+                doc.subset_fonts()
+            return bytes(doc.tobytes(deflate=True, ascii=True))
+
+        margin_x = 36.0
+        margin_top = 36.0
+        margin_bottom = 38.0
+        title_fontsize = 11.5
+        footer_fontsize = 8.5
+        cell_pad_x = 4.0
+        cell_pad_y = 3.0
+        header_bg = (241.0 / 255.0, 243.0 / 255.0, 246.0 / 255.0)
+        grid_border_color = (0.72, 0.75, 0.80)
+        text_color = (0.08, 0.09, 0.11)
+
+        total_pages = 0
+        page_dimensions: list[tuple[float, float]] = []
+
+        def open_sheet_page(pw: float, ph: float, heading: str) -> tuple[Any, float]:
+            nonlocal total_pages
+            if total_pages >= MAX_OFFICE_PAGES:
+                raise OfficeConversionError(
+                    f"Excel dosyası izin verilen maksimum sayfa sınırını ({MAX_OFFICE_PAGES}) aşıyor."
+                )
+            total_pages += 1
+            pg = doc.new_page(width=pw, height=ph)
+            page_dimensions.append((pw, ph))
+            htw = pymupdf.TextWriter(pg.rect)
+            htw.append(
+                (margin_x, margin_top + title_fontsize),
+                heading,
+                font=title_font,
+                fontsize=title_fontsize,
+            )
+            htw.write_text(pg, color=(0.06, 0.08, 0.12))
+            return pg, margin_top + title_fontsize + 10.0
+
+        for sheet_name, cells, merges, row_count, col_count in parsed_sheets:
+            if col_count <= 5:
+                page_w, page_h = PDF_A4_PORTRAIT_WIDTH, PDF_A4_PORTRAIT_HEIGHT
+            else:
+                page_w, page_h = PDF_A4_LANDSCAPE_WIDTH, PDF_A4_LANDSCAPE_HEIGHT
+
+            usable_w = page_w - (2.0 * margin_x)
+            max_y = page_h - margin_bottom
+
+            if col_count <= 12:
+                bands = [(0, col_count)]
+            else:
+                band_size = 10
+                bands = [
+                    (start, min(start + band_size, col_count))
+                    for start in range(0, col_count, band_size)
+                ]
+
+            if total_pages + len(bands) > MAX_OFFICE_PAGES:
+                raise OfficeConversionError(
+                    f"Excel dosyası izin verilen maksimum sayfa sınırını ({MAX_OFFICE_PAGES}) aşıyor."
+                )
+
+            horiz_merges: dict[tuple[int, int], int] = {}
+            for r0, c0, r1, c1 in merges:
+                if c1 > c0:
+                    for mr in range(r0, r1 + 1):
+                        horiz_merges[(mr, c0)] = max(horiz_merges.get((mr, c0), c0), c1)
+
+            for col_start, col_end in bands:
+                band_col_count = col_end - col_start
+                fontsize = 9.0 if band_col_count <= 8 else 8.0
+                line_height = fontsize * 1.32
+
+                col_widths = _compute_band_column_widths(
+                    cells=cells,
+                    row_count=row_count,
+                    col_start=col_start,
+                    col_end=col_end,
+                    usable_width=usable_w,
+                    header_font=header_font,
+                    cell_font=cell_font,
+                    fontsize=fontsize,
+                    cell_pad_x=cell_pad_x,
+                )
+
+                def measure_row(
+                    r_idx: int,
+                    *,
+                    _cells: dict[tuple[int, int], str] = cells,
+                    _col_start: int = col_start,
+                    _col_end: int = col_end,
+                    _col_widths: list[float] = col_widths,
+                    _fontsize: float = fontsize,
+                    _line_height: float = line_height,
+                    _horiz_merges: dict[tuple[int, int], int] = horiz_merges,
+                ) -> tuple[list[tuple[int, int, list[str]]], float]:
+                    font = header_font if r_idx == 0 else cell_font
+                    cell_specs: list[tuple[int, int, list[str]]] = []
+                    max_lines = 1
+                    c = _col_start
+                    while c < _col_end:
+                        merge_end = min(_horiz_merges.get((r_idx, c), c), _col_end - 1)
+                        span_cols = max(1, merge_end - c + 1)
+                        span_w = sum(
+                            _col_widths[c - _col_start : c - _col_start + span_cols]
+                        )
+                        val = _cells.get((r_idx, c), "")
+                        lines = _wrap_pdf_text(
+                            val,
+                            font=font,
+                            fontsize=_fontsize,
+                            max_width=max(12.0, span_w - (2.0 * cell_pad_x)),
+                        )
+                        max_lines = max(max_lines, len(lines))
+                        cell_specs.append((c, span_cols, lines))
+                        c += span_cols
+                    row_h = (max_lines * _line_height) + (2.0 * cell_pad_y)
+                    return cell_specs, row_h
+
+                def draw_row(
+                    pg: Any,
+                    y_top: float,
+                    r_idx: int,
+                    cell_specs: list[tuple[int, int, list[str]]],
+                    row_h: float,
+                    *,
+                    _col_start: int = col_start,
+                    _col_widths: list[float] = col_widths,
+                    _fontsize: float = fontsize,
+                    _line_height: float = line_height,
+                ) -> None:
+                    is_header = r_idx == 0
+                    font = header_font if is_header else cell_font
+                    tw = pymupdf.TextWriter(pg.rect)
+                    x_cursor = margin_x
+                    for c_idx, span_cols, lines in cell_specs:
+                        local_idx = c_idx - _col_start
+                        cell_w = sum(_col_widths[local_idx : local_idx + span_cols])
+                        rect = pymupdf.Rect(
+                            x_cursor, y_top, x_cursor + cell_w, y_top + row_h
+                        )
+                        pg.draw_rect(
+                            rect,
+                            color=grid_border_color,
+                            fill=header_bg if is_header else None,
+                            width=0.5,
+                        )
+                        line_y = y_top + cell_pad_y + _fontsize
+                        for line in lines:
+                            if line:
+                                tw.append(
+                                    (x_cursor + cell_pad_x, line_y),
+                                    line,
+                                    font=font,
+                                    fontsize=_fontsize,
+                                )
+                            line_y += _line_height
+                        x_cursor += cell_w
+                    tw.write_text(pg, color=text_color)
+
+                band_suffix = (
+                    f" (Sütun {col_start + 1}-{col_end})" if len(bands) > 1 else ""
+                )
+                header_specs, header_h = measure_row(0)
+
+                page, cursor_y = open_sheet_page(
+                    page_w, page_h, f"{sheet_name}{band_suffix}"
+                )
+                draw_row(page, cursor_y, 0, header_specs, header_h)
+                cursor_y += header_h
+                table_content_top = cursor_y
+
+                for r_idx in range(1, row_count):
+                    row_specs, row_h = measure_row(r_idx)
+                    if cursor_y + row_h > max_y and cursor_y > table_content_top:
+                        page, cursor_y = open_sheet_page(
+                            page_w,
+                            page_h,
+                            f"{sheet_name}{band_suffix} (devam)",
+                        )
+                        draw_row(page, cursor_y, 0, header_specs, header_h)
+                        cursor_y += header_h
+                        table_content_top = cursor_y
+
+                    draw_row(page, cursor_y, r_idx, row_specs, row_h)
+                    cursor_y += row_h
+
+        for idx, (pw, ph) in enumerate(page_dimensions):
+            pg = doc[idx]
+            footer_text = f"Sayfa {idx + 1} / {total_pages}"
+            footer_w = _pdf_text_width(footer_text, footer_font, footer_fontsize)
+            ftw = pymupdf.TextWriter(pg.rect)
+            ftw.append(
+                (pw - margin_x - footer_w, ph - 18.0),
+                footer_text,
+                font=footer_font,
+                fontsize=footer_fontsize,
+            )
+            ftw.write_text(pg, color=(0.45, 0.48, 0.52))
+
+        with contextlib.suppress(Exception):
+            doc.subset_fonts()
+        return bytes(doc.tobytes(deflate=True, ascii=True))
+    finally:
+        doc.close()
+
+
+def convert_office_to_pdf(
+    data: bytes | bytearray,
+    file_type: str = "",
+    *,
+    ext: str | None = None,
+) -> bytes:
     """
     Convert an in-memory .docx or .pptx payload into flattened, macro-free PDF bytes.
 
@@ -905,17 +1714,24 @@ def convert_office_to_pdf(data: bytes | bytearray, file_type: str) -> bytes:
     if not raw_bytes:
         raise OfficeConversionError("Office document payload is empty (0 bytes).")
 
-    norm_type = (file_type or "").strip().lower().lstrip(".")
-    if norm_type not in ("docx", "pptx"):
+    norm_type = (
+        (ext if ext is not None else file_type or "").strip().lower().lstrip(".")
+    )
+    if norm_type not in ("docx", "pptx", "xlsx", "txt"):
         raise OfficeConversionError(
-            f"Unsupported Office conversion type: '{file_type}' (expected 'docx' or 'pptx')."
+            f"Unsupported Office conversion type: '{norm_type or file_type}' (expected 'docx', 'pptx', 'xlsx', or 'txt')."
         )
+
+    if norm_type == "txt":
+        return convert_txt_to_pdf(raw_bytes)
 
     try:
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
             _inspect_zip_security(zf)
             if norm_type == "docx":
                 return _convert_docx_to_pdf(zf)
+            if norm_type == "xlsx":
+                return _convert_xlsx_to_pdf(zf)
             return _convert_pptx_to_pdf(zf)
     except OfficeConversionError:
         raise

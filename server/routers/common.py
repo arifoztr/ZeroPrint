@@ -345,7 +345,7 @@ def _process_uploaded_payload(
                     raise HTTPException(
                         status_code=400, detail=f"Image enhancement error: {exc}"
                     )
-        elif file_type in ("docx", "pptx"):
+        elif file_type in ("docx", "pptx", "xlsx", "txt"):
             try:
                 from core.office_converter import (
                     OfficeConversionError,
@@ -369,7 +369,7 @@ def _process_uploaded_payload(
             pages = 1
 
     else:
-        # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX)
+        # Multi-file upload: validate magic bytes for all items (PDF, PNG, JPG, JPEG, DOCX, PPTX, XLSX, TXT)
         normalized_items: list[tuple[str, bytes]] = []
         for idx, (item_name, item_data) in enumerate(read_items):
             if not item_data:
@@ -474,8 +474,11 @@ def _process_uploaded_payload(
                             detail=f"Image enhancement error in '{item_name}': {exc}",
                         )
                 normalized_items.append((item_name, item_data))
-            elif item_data.startswith(b"PK\x03\x04") and lower_fn.endswith(
-                (".docx", ".pptx")
+            elif (
+                item_data.startswith(b"PK\x03\x04")
+                and lower_fn.endswith((".docx", ".pptx", ".xlsx"))
+            ) or lower_fn.endswith(
+                (".xlsm", ".xlsb", ".xltm", ".xlam", ".xls", ".xlsx", ".txt")
             ):
                 try:
                     item_type = sanitizer.validate_magic_bytes(item_data, item_name)
@@ -501,7 +504,7 @@ def _process_uploaded_payload(
             else:
                 raise HTTPException(
                     status_code=415,
-                    detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, DOCX, PPTX, PNG, JPG/JPEG permitted)",
+                    detail=f"Unsupported file format for document merge: '{item_name}' (only PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG/JPEG permitted)",
                 )
 
         from core.pdf_engine import (
@@ -769,16 +772,27 @@ async def execute_print_job(
                 try:
                     payload_buf = job.decrypt_payload()
                     if (
-                        file_type in ("docx", "pptx")
-                        or (filename and filename.lower().endswith((".docx", ".pptx")))
+                        file_type in ("docx", "pptx", "xlsx", "txt")
+                        or (
+                            filename
+                            and filename.lower().endswith(
+                                (".docx", ".pptx", ".xlsx", ".txt")
+                            )
+                        )
                     ) and not payload_buf.startswith(b"%PDF-"):
                         from core.office_converter import convert_office_to_pdf
 
                         ext_type = (
                             file_type
-                            if file_type in ("docx", "pptx")
+                            if file_type in ("docx", "pptx", "xlsx", "txt")
                             else (
-                                "docx" if filename.lower().endswith(".docx") else "pptx"
+                                "docx"
+                                if filename.lower().endswith(".docx")
+                                else "pptx"
+                                if filename.lower().endswith(".pptx")
+                                else "xlsx"
+                                if filename.lower().endswith(".xlsx")
+                                else "txt"
                             )
                         )
                         converted_buf = bytearray(
@@ -788,11 +802,13 @@ async def execute_print_job(
                         payload_buf = converted_buf
 
                     is_pdf = (
-                        file_type in ("pdf", "docx", "pptx")
+                        file_type in ("pdf", "docx", "pptx", "xlsx", "txt")
                         or payload_buf.startswith(b"%PDF-")
                         or (
                             filename
-                            and filename.lower().endswith((".pdf", ".docx", ".pptx"))
+                            and filename.lower().endswith(
+                                (".pdf", ".docx", ".pptx", ".xlsx", ".txt")
+                            )
                         )
                     )
                     if is_pdf:

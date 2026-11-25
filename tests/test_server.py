@@ -1126,7 +1126,7 @@ def test_multi_file_upload_combined_oversize_413() -> None:
 
 
 def test_multi_file_upload_unsupported_format_415() -> None:
-    """Multi-file upload containing non-PDF/image (e.g. text/docx) must return 415."""
+    """Multi-file upload containing an unsupported format (e.g. .ods) must return 415."""
     client, state, _ = make_test_environment()
     token = state.qr_manager.current_token()
     ch = client.get("/api/challenge").json()
@@ -1137,7 +1137,10 @@ def test_multi_file_upload_unsupported_format_415() -> None:
 
     files = [
         ("files", ("doc.pdf", pdf, "application/pdf")),
-        ("files", ("notes.txt", text_data, "text/plain")),
+        (
+            "files",
+            ("sheet.ods", text_data, "application/vnd.oasis.opendocument.spreadsheet"),
+        ),
     ]
     data = {
         "token": token,
