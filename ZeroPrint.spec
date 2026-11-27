@@ -55,6 +55,7 @@ hiddenimports = [
     "core.snmp_supplies",
     "core.autopilot",
     "core.image_scanner",
+    "core.status_tracker",
     "spooler.win_spooler",
     "pymupdf",
     "fitz",

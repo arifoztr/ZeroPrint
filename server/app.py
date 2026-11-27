@@ -12,7 +12,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from .routers.common import is_tunnel_request
@@ -52,7 +52,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
             try:
                 state = get_state()
-                state.cleanup_expired(ttl_seconds=180.0)
+                expired_count = state.cleanup_expired(ttl_seconds=180.0)
+                if expired_count > 0:
+                    await state.notify_customer_status_subscribers()
             except Exception as exc:  # noqa: BLE001
                 logger.error("Periodic TTL cleanup failed: %s", exc)
 
@@ -267,6 +269,36 @@ def create_app(kiosk_manager: KioskConnectionManager | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             logger.debug("Station WebSocket error: %s", exc)
             manager.disconnect(websocket)
+
+    @app.websocket("/ws/job-status")
+    async def websocket_job_status(
+        websocket: WebSocket, token: str = Query(default="")
+    ) -> None:
+        clean_token = (token or "").strip()
+        if len(clean_token) < 16 or len(clean_token) > 128:
+            await websocket.close(code=1008)
+            return
+        state = get_state()
+        snapshot = state.customer_status_tracker.get_snapshot(clean_token, state.store)
+        if snapshot is None:
+            await websocket.close(code=1008)
+            return
+        manager = state.customer_ws_manager
+        accepted = await manager.connect(clean_token, websocket, max_per_token=3)
+        if not accepted:
+            await websocket.close(code=1008)
+            return
+        try:
+            await websocket.send_json(snapshot)
+            manager.record_pushed_snapshot(clean_token, snapshot)
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Customer status WebSocket error: %s", exc)
+        finally:
+            manager.disconnect(clean_token, websocket)
 
     return app
 

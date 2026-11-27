@@ -17,8 +17,9 @@ from core.accounting import AccountingStore, get_accounting_store
 from core.autopilot import AutoPilotManager
 from core.memory_store import EphemeralMemoryStore
 from core.sanitizer import FileSanitizer
+from core.status_tracker import CustomerStatusTracker
 from core.supplies import SuppliesTracker, get_supplies_tracker, reset_supplies_tracker
-from server.websocket import KioskConnectionManager
+from server.websocket import CustomerStatusWSManager, KioskConnectionManager
 from spooler.win_spooler import WindowsSpooler
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,12 @@ class AppState:
     station_ws_manager: KioskConnectionManager = field(
         default_factory=KioskConnectionManager
     )
+    customer_status_tracker: CustomerStatusTracker = field(
+        default_factory=CustomerStatusTracker
+    )
+    customer_ws_manager: CustomerStatusWSManager = field(
+        default_factory=CustomerStatusWSManager
+    )
     job_clients: dict[str, str] = field(default_factory=dict)
     job_pages: dict[str, int | None] = field(default_factory=dict)
     public_base_url: str | None = field(default_factory=_default_public_base_url)
@@ -104,6 +111,13 @@ class AppState:
         with self._printing_lock:
             self.printing_jobs.discard(job_id)
 
+    async def notify_customer_status_subscribers(self) -> None:
+        """Push changed queue-status snapshots to connected customer WebSockets."""
+        await self.customer_ws_manager.notify_subscribers(
+            self.customer_status_tracker,
+            self.store,
+        )
+
     def cleanup_expired(self, ttl_seconds: float = 180.0) -> int:
         """Shreds expired print jobs from store and releases their quota reservation."""
         now = time.time()
@@ -121,6 +135,7 @@ class AppState:
         checked_bundles: set[tuple[str, str]] = set()
         for job in expired_jobs:
             jid = job.job_id
+            self.customer_status_tracker.mark_expired(jid, now=now)
             client_id = self.job_clients.pop(jid, None)
             self.job_pages.pop(jid, None)
             if not client_id or self.quota_manager is None:
@@ -144,6 +159,7 @@ class AppState:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed to release quota for %s: %s", client_id, exc)
 
+        self.customer_status_tracker.prune(now=now)
         return len(expired_jobs)
 
 

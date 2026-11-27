@@ -725,6 +725,9 @@ async def execute_print_job(
         alerts: list[dict[str, Any]] = []
         print_succeeded = False
 
+        state.customer_status_tracker.mark_printing(job_id)
+        await state.notify_customer_status_subscribers()
+
         try:
             pref_low = str(pref_printer).strip().lower()
             needs_color = bool(job.color or getattr(job, "color_pages", 0) > 0)
@@ -1012,6 +1015,11 @@ async def execute_print_job(
             client_id = state.job_clients.pop(job_id, None)
             _release_quota_if_bundle_done(state, client_id, job_bundle_id)
             state.job_pages.pop(job_id, None)
+            if print_succeeded:
+                state.customer_status_tracker.mark_completed(job_id)
+            else:
+                state.customer_status_tracker.mark_failed(job_id)
+            await state.notify_customer_status_subscribers()
             if print_succeeded:
                 await state.ws_manager.broadcast_json(
                     {

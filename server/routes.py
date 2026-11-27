@@ -38,6 +38,7 @@ from server.routers.common import (
 from server.routers.jobs import (
     cancel_bundle,
     cancel_job,
+    get_public_job_status,
     list_bundles,
     list_jobs,
     move_job_route,
@@ -100,6 +101,7 @@ __all__ = [
     "get_kiosk_tunnel",
     "get_local_lan_ip",
     "get_print_history",
+    "get_public_job_status",
     "get_state",
     "health_check",
     "is_tunnel_request",

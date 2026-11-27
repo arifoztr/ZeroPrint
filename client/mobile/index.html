@@ -362,6 +362,31 @@
             </div>
         </div>
 
+        <div id="live-queue-panel" class="live-queue-panel is-queued" style="display: none;" role="region" aria-live="polite" aria-label="Canlı Sıra Durumu">
+            <div class="live-queue-head">
+                <div class="live-status-row">
+                    <span id="live-status-dot" class="live-status-dot" aria-hidden="true"></span>
+                    <span id="live-status-label" class="live-status-label">Sıra durumu bağlanıyor...</span>
+                </div>
+                <span class="live-queue-badge">Canlı Takip</span>
+            </div>
+            <div id="live-status-meta" class="live-status-meta">Canlı sıra bağlantısı kuruluyor</div>
+            <ol id="live-queue-stepper" class="live-queue-stepper">
+                <li class="live-step" data-step="queued">
+                    <span class="live-step-bar"></span>
+                    <span class="live-step-text">1. Sırada</span>
+                </li>
+                <li class="live-step" data-step="printing">
+                    <span class="live-step-bar"></span>
+                    <span class="live-step-text">2. Yazdırılıyor</span>
+                </li>
+                <li class="live-step" data-step="completed">
+                    <span class="live-step-bar"></span>
+                    <span class="live-step-text">3. Hazır</span>
+                </li>
+            </ol>
+        </div>
+
         <div class="ttl-badge">
             <span>Kalan İşlem Süresi:</span>
             <strong id="ttl-countdown">03:00</strong>

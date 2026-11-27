@@ -95,6 +95,19 @@ let selectedOrientation = "auto";
 let selectedNup = 1;
 let autoNupFromLandscape = false;
 let autoResetTimer = null;
+
+// Canlı Sıra Durumu Takip State (Sadece bellek içi, kalıcı depolama yok)
+let activeStatusToken = null;
+let jobStatusWs = null;
+let jobStatusWsReconnectTimer = null;
+let jobStatusPollTimer = null;
+let jobStatusWsRetries = 0;
+let jobStatusLastTerminal = false;
+let jobStatusGeneration = 0;
+const JOB_STATUS_POLL_INTERVAL_MS = 3500;
+const JOB_STATUS_WS_RECONNECT_MS = 3000;
+const JOB_STATUS_WS_MAX_RETRIES = 6;
+const TERMINAL_JOB_STATUSES = new Set(["completed", "cancelled", "failed", "expired"]);
 let autoResetAt = 0;
 let activeCropObjectUrl = null;
 let isCustomRangeMode = false;
@@ -161,6 +174,11 @@ const uploadView = document.getElementById("upload-view");
 const resultView = document.getElementById("result-view");
 const tagNumber = document.getElementById("tag-number");
 const resetCountdown = document.getElementById("reset-countdown");
+const liveQueuePanel = document.getElementById("live-queue-panel");
+const liveQueueStepper = document.getElementById("live-queue-stepper");
+const liveStatusDot = document.getElementById("live-status-dot");
+const liveStatusLabel = document.getElementById("live-status-label");
+const liveStatusMeta = document.getElementById("live-status-meta");
 const btnReset = document.getElementById("btn-reset");
 const headerBundleBadge = document.getElementById("header-bundle-badge");
 const activeBundleBanner = document.getElementById("active-bundle-banner");
@@ -1732,7 +1750,296 @@ function closeCropModal() {
     revokeCropObjectUrl();
 }
 
+// =========================================================================
+// Canlı Sıra Durumu Takibi (WebSocket + HTTP Fallback)
+// =========================================================================
+function stopJobStatusPolling() {
+    if (jobStatusPollTimer) {
+        clearInterval(jobStatusPollTimer);
+        jobStatusPollTimer = null;
+    }
+}
+
+function stopJobStatusTracking(resetUi = true) {
+    jobStatusGeneration++;
+    activeStatusToken = null;
+    if (jobStatusWsReconnectTimer) {
+        clearTimeout(jobStatusWsReconnectTimer);
+        jobStatusWsReconnectTimer = null;
+    }
+    stopJobStatusPolling();
+    if (jobStatusWs) {
+        jobStatusWs.onopen = null;
+        jobStatusWs.onmessage = null;
+        jobStatusWs.onerror = null;
+        jobStatusWs.onclose = null;
+        try {
+            jobStatusWs.close();
+        } catch (e) {}
+        jobStatusWs = null;
+    }
+    jobStatusWsRetries = 0;
+
+    if (resetUi) {
+        jobStatusLastTerminal = false;
+        if (liveQueuePanel) {
+            liveQueuePanel.style.display = "none";
+            liveQueuePanel.classList.remove("is-queued", "is-printing", "is-completed", "is-error");
+        }
+        if (liveQueueStepper) {
+            liveQueueStepper.querySelectorAll(".live-step").forEach((stepEl) => {
+                stepEl.classList.remove("is-active", "is-done", "is-error");
+            });
+        }
+        if (liveStatusLabel) {
+            liveStatusLabel.textContent = "Sıra durumu bağlanıyor...";
+        }
+        if (liveStatusMeta) {
+            liveStatusMeta.textContent = "";
+        }
+    }
+}
+
+function renderJobStatusSnapshot(snapshot) {
+    if (!liveQueuePanel || !snapshot || typeof snapshot !== "object") return;
+
+    const status = String(snapshot.status || "queued").toLowerCase();
+    liveQueuePanel.style.display = "flex";
+    liveQueuePanel.classList.remove("is-queued", "is-printing", "is-completed", "is-error");
+
+    const stepQueued = liveQueueStepper ? liveQueueStepper.querySelector('[data-step="queued"]') : null;
+    const stepPrinting = liveQueueStepper ? liveQueueStepper.querySelector('[data-step="printing"]') : null;
+    const stepCompleted = liveQueueStepper ? liveQueueStepper.querySelector('[data-step="completed"]') : null;
+    [stepQueued, stepPrinting, stepCompleted].forEach((el) => {
+        if (el) el.classList.remove("is-active", "is-done", "is-error");
+    });
+
+    let fallbackLabel = "Sırada Bekliyor";
+    if (status === "queued") {
+        liveQueuePanel.classList.add("is-queued");
+        if (stepQueued) stepQueued.classList.add("is-active");
+        fallbackLabel = "Sırada Bekliyor";
+    } else if (status === "printing") {
+        liveQueuePanel.classList.add("is-printing");
+        if (stepQueued) stepQueued.classList.add("is-done");
+        if (stepPrinting) stepPrinting.classList.add("is-active");
+        fallbackLabel = "Yazdırılıyor";
+    } else if (status === "completed") {
+        liveQueuePanel.classList.add("is-completed");
+        if (stepQueued) stepQueued.classList.add("is-done");
+        if (stepPrinting) stepPrinting.classList.add("is-done");
+        if (stepCompleted) stepCompleted.classList.add("is-active");
+        fallbackLabel = "Hazır — Kasadan teslim alabilirsiniz";
+    } else {
+        liveQueuePanel.classList.add("is-error");
+        if (stepQueued) stepQueued.classList.add("is-error");
+        if (status === "cancelled") fallbackLabel = "Sipariş İptal Edildi";
+        else if (status === "expired") fallbackLabel = "Süre Doldu";
+        else fallbackLabel = "Baskı Hatası Oluştu";
+    }
+
+    if (liveStatusLabel) {
+        liveStatusLabel.textContent = snapshot.label_tr ? String(snapshot.label_tr) : fallbackLabel;
+    }
+
+    if (liveStatusMeta) {
+        const aheadCount = Number(snapshot.ahead_count);
+        const queuePosition = Number(snapshot.queue_position);
+        const totalFiles = Number(snapshot.total_files) || 1;
+        const printedFiles = Number(snapshot.printed_files) || 0;
+
+        if (status === "queued") {
+            if (aheadCount === 0) {
+                liveStatusMeta.textContent = "Sıranız geldi, operatör onayı bekleniyor";
+            } else if (Number.isFinite(queuePosition) && queuePosition > 0) {
+                liveStatusMeta.textContent = `Tahmini sıra: ${queuePosition}. sırada`;
+            } else {
+                liveStatusMeta.textContent = "Sırada bekleniyor";
+            }
+        } else if (status === "printing") {
+            if (totalFiles > 1) {
+                liveStatusMeta.textContent = `${printedFiles} / ${totalFiles} dosya tamamlandı`;
+            } else {
+                liveStatusMeta.textContent = "Yazıcıya aktarıldı, lütfen kasaya yaklaşın";
+            }
+        } else if (status === "completed") {
+            liveStatusMeta.textContent = "Çıktınız hazır — belgeniz bellekten kalıcı olarak silindi";
+        } else {
+            liveStatusMeta.textContent = "Yeni yükleme yapabilir veya görevliye danışabilirsiniz";
+        }
+    }
+
+    if (TERMINAL_JOB_STATUSES.has(status)) {
+        jobStatusLastTerminal = true;
+        stopJobStatusTracking(false);
+        activeBundleId = null;
+        activeBundleTag = null;
+        updateBundleUI();
+    }
+}
+
+async function fetchJobStatusOnce(expectedGen = jobStatusGeneration) {
+    if (expectedGen !== jobStatusGeneration || !activeStatusToken || jobStatusLastTerminal) {
+        return;
+    }
+    const tokenSnapshot = activeStatusToken;
+    try {
+        const res = await fetch(`/api/public/job-status?token=${encodeURIComponent(tokenSnapshot)}`, {
+            cache: "no-store"
+        });
+        if (expectedGen !== jobStatusGeneration || !activeStatusToken || jobStatusLastTerminal) {
+            return;
+        }
+        if (res.status === 404) {
+            renderJobStatusSnapshot({
+                status: "expired",
+                label_tr: "Süre Doldu — Belge Bellekten Silindi"
+            });
+            return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (expectedGen !== jobStatusGeneration || !activeStatusToken || jobStatusLastTerminal) {
+            return;
+        }
+        renderJobStatusSnapshot(data);
+    } catch (e) {
+        // Sessizce sonraki yoklamayı bekle
+    }
+}
+
+function startJobStatusPolling(gen) {
+    if (gen !== jobStatusGeneration || jobStatusLastTerminal || !activeStatusToken) return;
+    fetchJobStatusOnce(gen);
+    if (jobStatusPollTimer) return;
+    jobStatusPollTimer = setInterval(() => {
+        fetchJobStatusOnce(gen);
+    }, JOB_STATUS_POLL_INTERVAL_MS);
+}
+
+function scheduleJobStatusWsReconnect(gen) {
+    if (gen !== jobStatusGeneration || jobStatusLastTerminal || !activeStatusToken) return;
+    if (jobStatusWsReconnectTimer) return;
+    if (jobStatusWsRetries >= JOB_STATUS_WS_MAX_RETRIES) return;
+    jobStatusWsRetries++;
+    jobStatusWsReconnectTimer = setTimeout(() => {
+        jobStatusWsReconnectTimer = null;
+        connectJobStatusWs(gen);
+    }, JOB_STATUS_WS_RECONNECT_MS);
+}
+
+function connectJobStatusWs(gen) {
+    if (gen !== jobStatusGeneration || !activeStatusToken || jobStatusLastTerminal) return;
+    if (typeof WebSocket === "undefined") {
+        startJobStatusPolling(gen);
+        return;
+    }
+    if (jobStatusWs) {
+        jobStatusWs.onopen = null;
+        jobStatusWs.onmessage = null;
+        jobStatusWs.onerror = null;
+        jobStatusWs.onclose = null;
+        try {
+            jobStatusWs.close();
+        } catch (e) {}
+        jobStatusWs = null;
+    }
+
+    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${wsProtocol}//${window.location.host}/ws/job-status?token=${encodeURIComponent(activeStatusToken)}`;
+
+    let ws = null;
+    try {
+        ws = new WebSocket(wsUrl);
+    } catch (e) {
+        startJobStatusPolling(gen);
+        scheduleJobStatusWsReconnect(gen);
+        return;
+    }
+
+    jobStatusWs = ws;
+
+    ws.onopen = () => {
+        if (gen !== jobStatusGeneration || jobStatusWs !== ws) {
+            try { ws.close(); } catch (e) {}
+            return;
+        }
+        jobStatusWsRetries = 0;
+        stopJobStatusPolling();
+    };
+
+    ws.onmessage = (event) => {
+        if (gen !== jobStatusGeneration || jobStatusWs !== ws) return;
+        try {
+            const payload = JSON.parse(event.data);
+            if (payload && (payload.type === "job_status" || payload.status)) {
+                renderJobStatusSnapshot(payload);
+            }
+        } catch (e) {
+            // Geçersiz çerçeveyi yoksay
+        }
+    };
+
+    ws.onerror = () => {
+        if (gen !== jobStatusGeneration || jobStatusWs !== ws) return;
+        if (!jobStatusLastTerminal && activeStatusToken) {
+            startJobStatusPolling(gen);
+        }
+    };
+
+    ws.onclose = () => {
+        if (gen !== jobStatusGeneration || jobStatusWs !== ws) return;
+        jobStatusWs = null;
+        if (jobStatusLastTerminal || !activeStatusToken) return;
+        startJobStatusPolling(gen);
+        scheduleJobStatusWsReconnect(gen);
+    };
+}
+
+function startJobStatusTracking(statusToken) {
+    stopJobStatusTracking(true);
+    if (!statusToken || typeof statusToken !== "string") return;
+
+    const gen = ++jobStatusGeneration;
+    activeStatusToken = statusToken;
+    jobStatusLastTerminal = false;
+    jobStatusWsRetries = 0;
+
+    if (liveQueuePanel) {
+        liveQueuePanel.style.display = "flex";
+        liveQueuePanel.classList.remove("is-printing", "is-completed", "is-error");
+        liveQueuePanel.classList.add("is-queued");
+    }
+    if (liveQueueStepper) {
+        liveQueueStepper.querySelectorAll(".live-step").forEach((stepEl) => {
+            stepEl.classList.remove("is-active", "is-done", "is-error");
+            if (stepEl.dataset.step === "queued") {
+                stepEl.classList.add("is-active");
+            }
+        });
+    }
+    if (liveStatusLabel) {
+        liveStatusLabel.textContent = "Sıra durumu bağlanıyor...";
+    }
+    if (liveStatusMeta) {
+        liveStatusMeta.textContent = "Canlı sıra bağlantısı kuruluyor";
+    }
+
+    connectJobStatusWs(gen);
+}
+
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && activeStatusToken && !jobStatusLastTerminal) {
+        const gen = jobStatusGeneration;
+        fetchJobStatusOnce(gen);
+        if (!jobStatusWs && !jobStatusWsReconnectTimer && jobStatusWsRetries < JOB_STATUS_WS_MAX_RETRIES) {
+            connectJobStatusWs(gen);
+        }
+    }
+});
+
 function resetStationForm(clearBundle = true) {
+    stopJobStatusTracking(true);
     autoResetAt = 0;
     if (autoResetTimer) {
         clearInterval(autoResetTimer);
@@ -2491,6 +2798,12 @@ btnSubmit.addEventListener("click", async () => {
         uploadView.style.display = "none";
         resultView.style.display = "flex";
         tagNumber.textContent = activeBundleTag || "#---";
+
+        if (upData && upData.status_token) {
+            startJobStatusTracking(upData.status_token);
+        } else {
+            stopJobStatusTracking(true);
+        }
 
         // 15 saniye sonra bir sonraki müşteri için otomatik sıfırla (duvar saati tabanlı)
         autoResetAt = Date.now() + 15000;

@@ -54,6 +54,7 @@ REQUIRED_SOURCE_PATHS: tuple[str, ...] = (
     "core/snmp_supplies.py",
     "core/autopilot.py",
     "core/image_scanner.py",
+    "core/status_tracker.py",
     "spooler/win_spooler.py",
 )
 
@@ -87,6 +88,7 @@ REQUIRED_SPEC_TOKENS: tuple[str, ...] = (
     "core.snmp_supplies",
     "core.autopilot",
     "core.image_scanner",
+    "core.status_tracker",
     "spooler.win_spooler",
     "pymupdf",
     "fitz",

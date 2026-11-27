@@ -1120,6 +1120,226 @@ select:focus-visible,
     line-height: 1.45;
 }
 
+/* Live Queue Tracker Card */
+@keyframes zpStationStatusPulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.4;
+        transform: scale(0.86);
+    }
+}
+
+.live-queue-panel {
+    width: 100%;
+    max-width: 440px;
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-align: left;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.live-queue-panel.is-queued {
+    border-color: var(--accent);
+}
+
+.live-queue-panel.is-printing {
+    border-color: var(--warning);
+}
+
+.live-queue-panel.is-completed {
+    border-color: var(--success);
+    background-color: var(--success-soft);
+}
+
+.live-queue-panel.is-error {
+    border-color: var(--danger);
+    background-color: var(--danger-soft);
+}
+
+.live-queue-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.live-status-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.live-status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--accent);
+    flex-shrink: 0;
+}
+
+.live-queue-panel.is-queued .live-status-dot {
+    background-color: var(--accent);
+    animation: zpStationStatusPulse 1.8s ease-in-out infinite;
+}
+
+.live-queue-panel.is-printing .live-status-dot {
+    background-color: var(--warning);
+    animation: zpStationStatusPulse 1.4s ease-in-out infinite;
+}
+
+.live-queue-panel.is-completed .live-status-dot {
+    background-color: #10b981;
+    animation: none;
+}
+
+.live-queue-panel.is-error .live-status-dot {
+    background-color: #ef4444;
+    animation: none;
+}
+
+.live-status-label {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.live-queue-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.live-status-meta {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    min-height: 1.2em;
+}
+
+.live-queue-panel.is-completed .live-status-meta {
+    color: var(--text);
+}
+
+.live-queue-panel.is-error .live-status-meta {
+    color: var(--danger);
+}
+
+.live-queue-stepper {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.live-step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.live-step-bar {
+    height: 4px;
+    width: 100%;
+    border-radius: 999px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.live-step-text {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.live-queue-panel.is-queued .live-step[data-step="queued"] .live-step-bar {
+    background-color: var(--accent);
+    border-color: var(--accent);
+}
+
+.live-queue-panel.is-queued .live-step[data-step="queued"] .live-step-text {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.live-queue-panel.is-printing .live-step[data-step="queued"] .live-step-bar {
+    background-color: var(--success);
+    border-color: var(--success);
+}
+
+.live-queue-panel.is-printing .live-step[data-step="queued"] .live-step-text {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.live-queue-panel.is-printing .live-step[data-step="printing"] .live-step-bar {
+    background-color: var(--warning);
+    border-color: var(--warning);
+}
+
+.live-queue-panel.is-printing .live-step[data-step="printing"] .live-step-text {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.live-queue-panel.is-completed .live-step .live-step-bar {
+    background-color: #10b981;
+    border-color: #10b981;
+}
+
+.live-queue-panel.is-completed .live-step .live-step-text {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.live-queue-panel.is-completed .live-step[data-step="completed"] .live-step-text {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.live-queue-panel.is-error .live-step[data-step="queued"] .live-step-bar {
+    background-color: #ef4444;
+    border-color: #ef4444;
+}
+
+.live-queue-panel.is-error .live-step[data-step="queued"] .live-step-text {
+    color: var(--danger);
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live-queue-panel.is-queued .live-status-dot,
+    .live-queue-panel.is-printing .live-status-dot {
+        animation: none;
+    }
+}
+
 .auto-reset-bar {
     font-size: 15px;
     color: var(--text-muted);

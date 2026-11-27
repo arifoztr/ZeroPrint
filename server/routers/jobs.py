@@ -10,7 +10,16 @@ import time
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse
 
 from core.pdf_engine import PDFInvalidPasswordError, PDFPasswordRequiredError
@@ -1210,6 +1219,12 @@ async def upload_document(
             _release_bundle_pending()
             committed = True
 
+        status_token = state.customer_status_tracker.register_order(
+            tag=created_jobs[0].tag,
+            job_ids=[j.job_id for j in created_jobs],
+            bundle_id=effective_bundle_id,
+        )
+
         # 8. Broadcast to kiosk
         for summary in created_summaries:
             await state.ws_manager.broadcast_json(
@@ -1218,6 +1233,8 @@ async def upload_document(
                     **summary,
                 }
             )
+
+        await state.notify_customer_status_subscribers()
 
         # 8b. Auto-pilot auto-print hook if active
         if state.autopilot.is_active:
@@ -1263,6 +1280,7 @@ async def upload_document(
             "nup": first["nup"],
             "is_vip": first["is_vip"],
             "order_index": first["order_index"],
+            "status_token": status_token,
         }
         if len(created_summaries) > 1:
             response_payload["jobs"] = created_summaries
@@ -1308,6 +1326,24 @@ async def upload_document(
         if reserved_bundle_pending > 0:
             with state._bundle_quota_lock:
                 _release_bundle_pending()
+
+
+@router.get("/public/job-status", response_model=None)
+async def get_public_job_status(
+    response: Response,
+    token: str = Query(..., min_length=16, max_length=128),
+) -> dict[str, Any] | JSONResponse:
+    """Return anonymous live queue status snapshot for a capability status_token."""
+    response.headers["Cache-Control"] = "no-store"
+    state = _routes_attr("get_state", get_state)()
+    snapshot = state.customer_status_tracker.get_snapshot(token, state.store)
+    if snapshot is None:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Sıra kaydı bulunamadı veya süresi doldu."},
+            headers={"Cache-Control": "no-store"},
+        )
+    return snapshot
 
 
 @router.get("/jobs")
@@ -1447,6 +1483,10 @@ async def cancel_bundle(bundle_id: str) -> dict[str, Any]:
                 exc,
             )
 
+    for jid in job_ids:
+        state.customer_status_tracker.mark_cancelled(jid)
+    await state.notify_customer_status_subscribers()
+
     released_clients: set[str] = set()
     for jid in job_ids:
         client_id = state.job_clients.pop(jid, None)
@@ -1499,6 +1539,7 @@ async def set_bundle_vip_route(
     if not updated:
         raise HTTPException(status_code=404, detail="Bundle not found")
 
+    await state.notify_customer_status_subscribers()
     tag = updated[0].tag
     queue_order = [j.job_id for j in state.store.list_jobs()]
     await state.ws_manager.broadcast_json(
@@ -1659,6 +1700,8 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
             "Accounting record failed during job cancel for %s: %s", job_id, exc
         )
     state.store.shred_job(job_id)
+    state.customer_status_tracker.mark_cancelled(job_id)
+    await state.notify_customer_status_subscribers()
     client_id = state.job_clients.pop(job_id, None)
     _release_quota_if_bundle_done(state, client_id, job_bundle_id)
     state.job_pages.pop(job_id, None)
@@ -1690,6 +1733,7 @@ async def set_job_vip_route(
 
     is_vip = body.is_vip if body is not None else True
     state.store.set_job_vip(job_id, is_vip)
+    await state.notify_customer_status_subscribers()
 
     # Broadcast WebSocket notification
     await state.ws_manager.broadcast_json(
@@ -1725,6 +1769,8 @@ async def move_job_route(job_id: str, body: JobMoveRequest) -> dict[str, Any]:
         )
 
     success = state.store.move_job(job_id, direction)
+    if success:
+        await state.notify_customer_status_subscribers()
 
     # Broadcast WebSocket notification
     await state.ws_manager.broadcast_json(
@@ -1752,6 +1798,8 @@ async def reorder_jobs_route(body: JobReorderRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="job_ids list cannot be empty")
 
     success = state.store.reorder_jobs(body.job_ids)
+    if success:
+        await state.notify_customer_status_subscribers()
     if not success:
         raise HTTPException(
             status_code=404,
