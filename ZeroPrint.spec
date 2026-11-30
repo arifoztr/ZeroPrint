@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller single-file executable specification for ZeroPrint (ZeroPrint.exe)."""
+"""PyInstaller directory-bundle (--onedir) executable specification for ZeroPrint (dist/ZeroPrint/ZeroPrint.exe)."""
 
 import os
 from pathlib import Path
@@ -15,12 +15,7 @@ datas = [
     (str(PROJECT_ROOT / "client" / "station"), os.path.join("client", "station")),
 ]
 
-# Embed cloudflared into the single-file bundle when present so moving ZeroPrint.exe
-# to another folder (e.g. C:\ZeroPrint\) preserves automatic mobile QR tunneling.
-for _cf_name in ("cloudflared.exe", "cloudflared"):
-    _cf_path = PROJECT_ROOT / "tools" / _cf_name
-    if _cf_path.is_file():
-        datas.append((str(_cf_path), "tools"))
+# cloudflared.exe is distributed externally in tools/cloudflared.exe next to ZeroPrint.exe.
 
 hiddenimports = [
     "uvicorn.logging",
@@ -75,34 +70,69 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        "setuptools",
+        "pkg_resources",
+        "distutils",
+        "_distutils_hack",
+        "pymupdf.layout",
+        "pymupdf_layout",
+        "pymupdf4llm",
+        "onnxruntime",
+        "opentelemetry.sdk",
+        "opentelemetry.exporter",
+        "unittest",
+    ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
     noarchive=False,
 )
 
+_EXCLUDED_TOC_PREFIXES = (
+    "pymupdf/layout/",
+    "pymupdf/mupdf-devel/",
+    "tools/cloudflared",
+)
+
+
+def _keep_toc_entry(entry: tuple[str, ...]) -> bool:
+    dest = str(entry[0]).replace("\\", "/").lstrip("/").lower()
+    if dest in ("pymupdf/layout", "pymupdf/mupdf-devel"):
+        return False
+    return not dest.startswith(_EXCLUDED_TOC_PREFIXES)
+
+
+a.datas[:] = [entry for entry in a.datas if _keep_toc_entry(entry)]
+a.binaries[:] = [entry for entry in a.binaries if _keep_toc_entry(entry)]
+
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="ZeroPrint",
     icon=str(PROJECT_ROOT / "client" / "assets" / "zeroprint.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="ZeroPrint",
 )

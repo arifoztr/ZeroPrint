@@ -4,7 +4,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================================================
-echo   ZeroPrint - Tek Parca Calistirilabilir Paket (ZeroPrint.exe) Insa Araci
+echo   ZeroPrint - --onedir Paket (dist\ZeroPrint\ZeroPrint.exe) Insa Araci
 echo ============================================================================
 echo.
 
@@ -25,7 +25,7 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo [2/2] PyInstaller ile dist\ZeroPrint.exe uretiliyor...
+echo [2/2] PyInstaller (--onedir) ile dist\ZeroPrint\ZeroPrint.exe uretiliyor...
 call ".venv\Scripts\python.exe" scripts\build_exe.py %*
 set "BUILD_EXIT=%errorlevel%"
 
@@ -40,16 +40,16 @@ if %BUILD_EXIT% equ 2 (
 
 if %BUILD_EXIT% neq 0 (
     echo.
-    echo [HATA] ZeroPrint.exe olusturulurken hata meydana geldi (Kod: %BUILD_EXIT%).
+    echo [HATA] ZeroPrint --onedir paketi olusturulurken hata meydana geldi (Kod: %BUILD_EXIT%).
     if "%NO_PAUSE%"=="" pause
     exit /b %BUILD_EXIT%
 )
 
 echo.
 echo ============================================================================
-echo   [BASARILI] dist\ZeroPrint.exe hazir!
-echo   Not: tools\cloudflared.exe mevcutsa otomatik olarak ZeroPrint.exe icine
-echo   gomulur (istege bagli olarak exe yanindaki tools\ klasorunden ezilebilir).
+echo   [BASARILI] dist\ZeroPrint\ZeroPrint.exe hazir!
+echo   Not: tools\cloudflared.exe mevcutsa otomatik olarak
+echo   dist\ZeroPrint\tools\cloudflared.exe konumuna harici olarak kopyalanir.
 echo ============================================================================
 if "%NO_PAUSE%"=="" pause
 exit /b 0

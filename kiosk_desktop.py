@@ -31,14 +31,18 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
-
-import uvicorn
+from typing import Any, Self
 
 HOST = "0.0.0.0"
 PORT = 8000
 KIOSK_URL = f"http://127.0.0.1:{PORT}/kiosk/"
 STATION_URL = f"http://127.0.0.1:{PORT}/station/"
+SINGLE_INSTANCE_MUTEX_NAME = "Local\\ZeroPrint_SingleInstance_Mutex"
+_WAIT_OBJECT_0 = 0x00000000
+_WAIT_ABANDONED = 0x00000080
+_WAIT_TIMEOUT = 0x00000102
 
 
 def get_app_base_dir() -> Path:
@@ -84,13 +88,82 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
-def is_port_in_use(host: str = "127.0.0.1", port: int = PORT) -> bool:
+def is_port_in_use(
+    host: str = "127.0.0.1", port: int = PORT, timeout: float = 0.05
+) -> bool:
     """Belirtilen portun halihazırda dinlenip dinlenmediğini kontrol eder."""
     try:
-        with socket.create_connection((host, port), timeout=0.4):
+        with socket.create_connection((host, port), timeout=timeout):
             return True
     except OSError:
         return False
+
+
+class SingleInstanceMutex:
+    """Windows Named Mutex ile çoklu tıklama ve eşzamanlı başlatma yarışını engeller."""
+
+    def __init__(self, name: str = SINGLE_INSTANCE_MUTEX_NAME) -> None:
+        self.name = name
+        self._handle: Any = None
+        self._owned = False
+        self._kernel32: Any = None
+
+    def acquire(self) -> bool:
+        if self._handle is not None:
+            return self._owned
+        if sys.platform != "win32":
+            self._owned = True
+            return True
+
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [
+            wintypes.LPVOID,
+            wintypes.BOOL,
+            wintypes.LPCWSTR,
+        ]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+        kernel32.ReleaseMutex.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.CreateMutexW(None, False, self.name)
+        if not handle:
+            return True
+
+        wait_res = kernel32.WaitForSingleObject(handle, 0)
+        if wait_res in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+            self._kernel32 = kernel32
+            self._handle = handle
+            self._owned = True
+            return True
+
+        kernel32.CloseHandle(handle)
+        return False
+
+    def release(self) -> None:
+        if self._handle is not None:
+            try:
+                if self._owned and self._kernel32 is not None:
+                    self._kernel32.ReleaseMutex(self._handle)
+            finally:
+                if self._kernel32 is not None:
+                    self._kernel32.CloseHandle(self._handle)
+                self._handle = None
+                self._owned = False
+                self._kernel32 = None
+
+    def __enter__(self) -> Self:
+        self.acquire()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.release()
 
 
 def is_zeroprint_running(
@@ -283,14 +356,45 @@ def launch_app_browser(url: str) -> None:
     webbrowser.open(url)
 
 
-def run_server() -> None:
+def run_server(
+    ready_event: threading.Event | None = None,
+    on_ready: Callable[[], None] | None = None,
+) -> None:
     """Uvicorn ASGI sunucusunu başlatır."""
+    import uvicorn
+
     if getattr(sys, "frozen", False):
+        app_dir = get_app_base_dir()
+        os.environ.setdefault(
+            "ZEROPRINT_DB_PATH", str(app_dir / "data" / "zeroprint.db")
+        )
+        os.environ.setdefault(
+            "ZEROPRINT_SNMP_CONFIG_PATH", str(app_dir / "data" / "snmp_config.json")
+        )
         from server.main import app as fastapi_app
 
-        uvicorn.run(fastapi_app, host=HOST, port=PORT, log_level="info")
+        app_target: Any = fastapi_app
     else:
-        uvicorn.run("server.app:app", host=HOST, port=PORT, log_level="info")
+        app_target = "server.app:app"
+
+    config = uvicorn.Config(app_target, host=HOST, port=PORT, log_level="info")
+
+    class _SignalingServer(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets=sockets)
+            if self.started:
+                if ready_event is not None:
+                    ready_event.set()
+                if on_ready is not None:
+                    on_ready()
+
+    server = _SignalingServer(config=config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(3)
 
 
 def main() -> None:
@@ -313,14 +417,13 @@ def main() -> None:
     print(f"  * Mobil Yükleme (Wi-Fi)   : http://{lan_ip}:{PORT}/mobile/")
     print("=" * 64)
 
-    # 1. ZeroPrint zaten arka planda çalışıyorsa çökmeden doğrudan pencereyi aç;
-    #    port başka bir uygulama tarafından kullanılıyorsa yanlış uygulamaya tarayıcı açma.
-    if is_zeroprint_running("127.0.0.1", PORT):
-        if not silent_mode:
-            launch_app_browser(target_url)
-        return
-
+    # 1. Önce 50 ms TCP yoklaması ile portun açık olup olmadığını kontrol et;
+    #    kapalıysa /api/health HTTP zaman aşımını atla. Açıksa ZeroPrint olduğunu doğrula.
     if is_port_in_use("127.0.0.1", PORT):
+        if is_zeroprint_running("127.0.0.1", PORT):
+            if not silent_mode:
+                launch_app_browser(target_url)
+            return
         conflict_msg = (
             f"[HATA] 127.0.0.1:{PORT} portu başka bir uygulama tarafından kullanılıyor "
             "(ZeroPrint /api/health doğrulanamadı). Tarayıcı açılmadı."
@@ -338,37 +441,68 @@ def main() -> None:
                 )
         sys.exit(1)
 
-    # 2. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
-    if silent_mode:
-        run_server()
-        return
-
-    # 3. PyWebView varsa native pencerede çalıştır
-    try:
-        import webview  # type: ignore
-
-        server_thread = threading.Thread(target=run_server, daemon=True)
-        server_thread.start()
-        wait_for_server()
-        webview.create_window(
-            window_title,
-            target_url,
-            width=1280,
-            height=820,
-            min_size=(960, 640),
+    # 2. Çoklu tıklama ve eşzamanlı başlatma yarışını Windows Named Mutex ile engelle
+    mutex = SingleInstanceMutex()
+    if not mutex.acquire():
+        if is_port_in_use("127.0.0.1", PORT) and is_zeroprint_running(
+            "127.0.0.1", PORT
+        ):
+            if not silent_mode:
+                launch_app_browser(target_url)
+            return
+        if station_mode and wait_for_server("127.0.0.1", PORT, timeout=10.0):
+            if is_zeroprint_running("127.0.0.1", PORT):
+                launch_app_browser(target_url)
+            return
+        print(
+            "[ZeroPrint] Başka bir başlatma örneği zaten çalışıyor; çoklu tıklama engellendi."
         )
-        webview.start()
         return
-    except ImportError:
-        pass
 
-    # 4. PyWebView yoksa tarayıcıyı --app modunda aç ve sunucuyu ana thread'de tut
-    def _open_when_ready() -> None:
-        if wait_for_server():
-            launch_app_browser(target_url)
+    try:
+        # 3. Sessiz / Arka Plan modu (--silent / --background): sadece sunucuyu çalıştır
+        if silent_mode:
+            run_server()
+            return
 
-    threading.Thread(target=_open_when_ready, daemon=True).start()
-    run_server()
+        # 4. PyWebView varsa native pencerede çalıştır
+        try:
+            import webview  # type: ignore
+
+            ready_event = threading.Event()
+            server_thread = threading.Thread(
+                target=run_server,
+                kwargs={"ready_event": ready_event},
+                daemon=True,
+            )
+            server_thread.start()
+            while server_thread.is_alive() and not ready_event.wait(timeout=0.05):
+                pass
+            if not ready_event.is_set():
+                return
+            webview.create_window(
+                window_title,
+                target_url,
+                width=1280,
+                height=820,
+                min_size=(960, 640),
+            )
+            webview.start()
+            return
+        except ImportError:
+            pass
+
+        # 5. PyWebView yoksa tarayıcıyı sunucu hazır sinyaliyle --app modunda aç
+        def _on_server_ready() -> None:
+            threading.Thread(
+                target=launch_app_browser,
+                args=(target_url,),
+                daemon=True,
+            ).start()
+
+        run_server(on_ready=_on_server_ready)
+    finally:
+        mutex.release()
 
 
 if __name__ == "__main__":

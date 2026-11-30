@@ -3325,16 +3325,17 @@ if (btnHeaderMenu && headerMenuDropdown) {
 // =========================================================================
 window.addEventListener("DOMContentLoaded", async () => {
     loadPosStats();
-    await fetchPrinters();
-    await fetchQR();
-    startQRCountdown();
-    await fetchJobs();
-    await fetchAccountingReport();
-    await fetchClosureBannerStatus();
-    await fetchHistory();
-    await fetchSupplies();
-    await checkAutopilotStatus();
     connectWebSocket();
+    await Promise.allSettled([
+        fetchPrinters(),
+        fetchQR().finally(() => startQRCountdown()),
+        fetchJobs(),
+        fetchAccountingReport(),
+        fetchClosureBannerStatus(),
+        fetchHistory(),
+        fetchSupplies(),
+        checkAutopilotStatus(),
+    ]);
 
     // Resilient queue & accounting & supplies sync
     setInterval(fetchJobs, 2000);
