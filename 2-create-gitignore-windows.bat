@@ -27,10 +27,11 @@ echo *$py.class
 echo.
 echo # Testing ^& Coverage
 echo .pytest_cache/
+echo .ruff_cache/
 echo .coverage
 echo htmlcov/
 echo.
-echo # ZeroPrint Gecici Baskı Dosyalari
+echo # ZeroPrint Gecici Baski Dosyalari
 echo *.tmp
 echo *.prn
 echo /storage/temp/
@@ -40,6 +41,7 @@ echo # Build ^& Distribution
 echo dist/
 echo build/
 echo *.spec
+echo !ZeroPrint.spec
 echo *.egg-info/
 echo.
 echo # Environment ^& Secrets
@@ -54,6 +56,16 @@ echo.
 echo # IDE ^& Editors
 echo .vscode/
 echo .idea/
+echo.
+echo # Tools ^& Local Binaries
+echo tools/*
+echo !tools/*.py
+echo *.exe
+echo.
+echo # Accounting SQLite Database ^& Backups
+echo data/
+echo *.db
+echo *.db.bak
 ) > "%GITIGNORE%"
 
 echo [OK] %GITIGNORE% basariyla olusturuldu/guncellendi.
